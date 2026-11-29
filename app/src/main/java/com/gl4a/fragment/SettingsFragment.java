@@ -283,8 +283,16 @@ public class SettingsFragment extends PreferenceFragmentCompat implements
             shareLogs();
             return true;
         } else if (pref == mDebugClearPref) {
-            DebugLogger.get().clear();
-            Toast.makeText(getContext(), R.string.debug_logs_cleared, Toast.LENGTH_SHORT).show();
+            // Asked first: it's easy to tap by accident, and can't be undone (#357)
+            new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setMessage(R.string.debug_clear_logs_confirm)
+                    .setPositiveButton(R.string.debug_clear_logs_action, (dialog, which) -> {
+                        DebugLogger.get().clear();
+                        Toast.makeText(getContext(), R.string.debug_logs_cleared,
+                                Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
             return true;
         }
         return false;

@@ -394,31 +394,74 @@ public class ServiceFactory {
                 .connectTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .build();
+        // A new folder (#356): the old one could hold refusals kept for good; it's removed in
+        // the background, so no request at start-up can still be answered from it
+        Cache imageCache = new Cache(new File(context.getCacheDir(), "image-http-2"), twentyMB);
         sImageHttpClient = sApiHttpClient.newBuilder()
-                .cache(new Cache(new File(context.getCacheDir(), "image-http"), twentyMB))
+                .cache(imageCache)
+                // Before anything else: no request to a server still asking to wait, nor for
+                // a picture just refused to the same account (#356)
+                .addInterceptor(new com.gl4a.utils.PictureRequestGate(
+                        ServiceFactory::imageAccountFor))
                 .addInterceptor(chain -> {
                     okhttp3.Request req = chain.request();
-                    String host = req.url().host();
-                    String activeInstanceHost = android.net.Uri.parse(
-                            Gl4Application.get().getInstanceUrl()).getHost();
-                    String login;
-                    if (host != null && host.equals(activeInstanceHost)) {
-                        login = Gl4Application.get().getAuthLogin();
-                    } else if (host != null) {
-                        // Image requests aren't only for the active account — the drawer
-                        // shows avatars for every logged-in account, which may be on a
-                        // different instance than whichever one is currently active.
-                        java.util.List<String> matches =
-                                Gl4Application.get().getLoginsForInstanceHost(host);
-                        login = matches.isEmpty() ? null : matches.get(0);
-                    } else {
-                        login = null;
-                    }
+                    String login = imageAccountFor(req);
                     if (login != null) {
                         return proceedAsAccount(chain, req.newBuilder(), login);
                     }
                     return chain.proceed(req);
                 })
+                // Pictures and logos in the debug log too, with GitLab's answer: their
+                // downloads were missing from it, so a failing one couldn't be told apart
+                .addInterceptor(new com.gl4a.utils.DebugLoggingInterceptor())
+                // Only pictures are kept, never a refusal or an error (#356): the store is by
+                // address, whichever account asked, and GitLab answers "not changed" (304) to
+                // a later check by the file's date, so a 404 kept once was shown for good,
+                // to every account, though the logo was readable
+                .addNetworkInterceptor(chain -> {
+                    okhttp3.Response response = chain.proceed(chain.request());
+                    if (response.isSuccessful() || response.code() == 304) return response;
+                    return response.newBuilder()
+                            .header("Cache-Control", "no-store")
+                            .removeHeader("Expires")
+                            .build();
+                })
                 .build();
+        removeOldImageAnswers(context);
+    }
+
+    /** Removes the image client's previous answers folder, if still there (#356). */
+    private static void removeOldImageAnswers(Context context) {
+        File old = new File(context.getCacheDir(), "image-http");
+        if (!old.exists()) return;
+        new Thread(() -> deleteTree(old), "ImageCacheClear").start();
+    }
+
+    private static void deleteTree(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) deleteTree(child);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    /**
+     * The account a picture request goes as: the active one on its server, else the first
+     * account on that server, since the drawer shows every account's picture; null when none.
+     */
+    static String imageAccountFor(okhttp3.Request req) {
+        String host = req.url().host();
+        String activeInstanceHost = android.net.Uri.parse(
+                Gl4Application.get().getInstanceUrl()).getHost();
+        if (host == null) return null;
+        if (host.equals(activeInstanceHost)) {
+            return Gl4Application.get().getAuthLogin();
+        }
+        // Image requests aren't only for the active account — the drawer
+        // shows avatars for every logged-in account, which may be on a
+        // different instance than whichever one is currently active.
+        java.util.List<String> matches = Gl4Application.get().getLoginsForInstanceHost(host);
+        return matches.isEmpty() ? null : matches.get(0);
     }
 }

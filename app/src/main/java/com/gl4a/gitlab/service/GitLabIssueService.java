@@ -185,6 +185,15 @@ public interface GitLabIssueService {
             @Query("per_page") int perPage
     );
 
+    /** A page of the project's labels whose name contains {@code search}; all if null (#354). */
+    @GET("projects/{id}/labels")
+    Single<Response<List<GitLabLabel>>> getLabels(
+            @Path("id") long projectId,
+            @Query("search") String search,
+            @Query("page") int page,
+            @Query("per_page") int perPage
+    );
+
     @POST("projects/{id}/labels")
     Single<Response<GitLabLabel>> createLabel(
             @Path("id") long projectId,
@@ -209,6 +218,16 @@ public interface GitLabIssueService {
     Single<Response<List<GitLabMilestone>>> getMilestones(
             @Path("id") long projectId,
             @Query("state") String state,       // "active" | "closed"
+            @Query("page") int page,
+            @Query("per_page") int perPage
+    );
+
+    /** A page of milestones whose title or description contains {@code search}; all if null (#354). */
+    @GET("projects/{id}/milestones")
+    Single<Response<List<GitLabMilestone>>> getMilestones(
+            @Path("id") long projectId,
+            @Query("state") String state,       // "active" | "closed"
+            @Query("search") String search,
             @Query("page") int page,
             @Query("per_page") int perPage
     );
@@ -256,4 +275,19 @@ public interface GitLabIssueService {
     /** Notifications about the issue again, e.g. undoing an unsubscribe (#289). */
     @POST("projects/{id}/issues/{iid}/subscribe")
     Single<Response<Void>> subscribe(@Path("id") long projectId, @Path("iid") long iid);
+
+    /** Sets the time estimate (#348); body "duration" in GitLab's words, e.g. "2h 30m". */
+    @POST("projects/{id}/issues/{iid}/time_estimate")
+    Single<Response<GitLabIssue.TimeStats>> setTimeEstimate(@Path("id") long projectId,
+            @Path("iid") int iid, @Body Map<String, Object> body);
+
+    /** Removes the time estimate (#348). */
+    @POST("projects/{id}/issues/{iid}/reset_time_estimate")
+    Single<Response<GitLabIssue.TimeStats>> resetTimeEstimate(@Path("id") long projectId,
+            @Path("iid") int iid);
+
+    /** Adds time spent (#348); body "duration" in GitLab's words, e.g. "1h". */
+    @POST("projects/{id}/issues/{iid}/add_spent_time")
+    Single<Response<GitLabIssue.TimeStats>> addSpentTime(@Path("id") long projectId,
+            @Path("iid") int iid, @Body Map<String, Object> body);
 }

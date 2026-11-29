@@ -7,7 +7,6 @@ import com.gl4a.gitlab.model.GitLabLabel;
 import com.gl4a.gitlab.model.GitLabMergeRequest;
 import com.gl4a.gitlab.model.GitLabProject;
 import com.gl4a.gitlab.model.GitLabTodo;
-import com.gl4a.gitlab.service.GitLabIssueService;
 import com.gl4a.gitlab.service.GitLabMergeRequestService;
 import com.gl4a.gitlab.service.GitLabTodoService;
 import com.gl4a.model.NotificationHolder;
@@ -115,15 +114,15 @@ public class SingleFactory {
 
     /**
      * Fetches a single merge request by owner/repo path and internal issue number (iid).
-     * Label colours are enriched by a follow-up call to GET /projects/{id}/labels because
-     * the single MR endpoint silently ignores the with_labels_details parameter.
+     * The single MR endpoint ignores with_labels_details, so label colours come from the MR
+     * list endpoint by iid, which honours it: GitLab's own details for exactly this MR's labels.
+     * Matching against the project's first 100 labels left the rest grey on big projects such
+     * as gitlab-org/gitlab (#354).
      */
     public static Single<GitLabMergeRequest> getMergeRequest(String repoOwner, String repoName,
             int iid, boolean bypassCache) {
         GitLabMergeRequestService mrService =
                 ServiceFactory.get(GitLabMergeRequestService.class, bypassCache);
-        GitLabIssueService issueService =
-                ServiceFactory.get(GitLabIssueService.class, bypassCache);
 
         return ProjectLookup.byPath(encodedPath(repoOwner, repoName), bypassCache)
                 .map(ApiHelpers::throwOnFailure)
@@ -133,10 +132,18 @@ public class SingleFactory {
                             if (mr.labelNames == null || mr.labelNames.isEmpty()) {
                                 return Single.just(mr);
                             }
-                            return issueService.getLabels(project.id, 1, 100)
+                            return mrService.getMergeRequestsByIidsAsIssues(project.id,
+                                            Collections.singletonList(iid), true, 1)
                                     .map(r -> {
                                         if (r.isSuccessful() && r.body() != null) {
-                                            enrichLabelColors(mr.labelNames, r.body());
+                                            for (com.gl4a.gitlab.model.GitLabIssue detailed
+                                                    : r.body()) {
+                                                if (detailed.iid == iid
+                                                        && detailed.labelNames != null) {
+                                                    enrichLabelColors(mr.labelNames,
+                                                            detailed.labelNames);
+                                                }
+                                            }
                                         }
                                         return mr;
                                     })
@@ -145,9 +152,9 @@ public class SingleFactory {
     }
 
     private static void enrichLabelColors(List<GitLabLabel> mrLabels,
-            List<GitLabLabel> projectLabels) {
+            List<GitLabLabel> detailedLabels) {
         Map<String, GitLabLabel> byName = new HashMap<>();
-        for (GitLabLabel pl : projectLabels) {
+        for (GitLabLabel pl : detailedLabels) {
             if (pl.name != null) byName.put(pl.name, pl);
         }
         for (GitLabLabel ml : mrLabels) {

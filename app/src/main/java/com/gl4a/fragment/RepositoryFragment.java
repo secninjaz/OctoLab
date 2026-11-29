@@ -62,7 +62,6 @@ import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.StringUtils;
 import com.gl4a.utils.UiUtils;
 import com.gl4a.widget.OverviewRow;
-import com.vdurmont.emoji.EmojiParser;
 
 import java.net.HttpURLConnection;
 import java.util.Locale;
@@ -394,7 +393,7 @@ public class RepositoryFragment extends LoadingFragmentBase implements
             if (stringId != 0) {
                 view.setText(getString(stringId, text));
             } else {
-                view.setText(EmojiParser.parseToUnicode(text));
+                view.setText(StringUtils.withEmoji(text));
             }
             view.setVisibility(View.VISIBLE);
         } else {
@@ -907,6 +906,9 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         s.setBuiltInZoomControls(false);
         s.setLoadsImagesAutomatically(true);
         mReadmeView.setBackgroundColor(0); // transparent
+        // A sideways drag on a wide code block or table scrolls it, not the project's tabs;
+        // elsewhere a swipe still switches tabs (#353)
+        com.gl4a.utils.SidewaysDrags.keepOnScrollingBlocks(mReadmeView);
         mReadmeView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {

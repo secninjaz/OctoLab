@@ -16,6 +16,7 @@
 package com.gl4a.fragment;
 import com.gl4a.gitlab.service.GitLabIssueService;
 import com.gl4a.gitlab.model.GitLabMilestone;
+import com.gl4a.gitlab.model.GitLabPage;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -34,11 +35,10 @@ import com.gl4a.utils.ActivityResultHelpers;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.SingleFactory;
 
-import java.util.List;
-
 import io.reactivex.Single;
+import retrofit2.Response;
 
-public class IssueMilestoneListFragment extends ListDataBaseFragment<GitLabMilestone> implements
+public class IssueMilestoneListFragment extends PagedDataBaseFragment<GitLabMilestone> implements
         RootAdapter.OnItemClickListener<GitLabMilestone> {
     private String mRepoOwner;
     private String mRepoName;
@@ -98,13 +98,20 @@ public class IssueMilestoneListFragment extends ListDataBaseFragment<GitLabMiles
         mEditMilestoneLauncher.launch(intent);
     }
 
+    /** A page of 100, the next as the list is scrolled: the first 100 were all it showed (#354). */
     @Override
-    protected Single<List<GitLabMilestone>> onCreateDataSingle(boolean bypassCache) {
+    protected Single<Response<GitLabPage<GitLabMilestone>>> loadPage(int page, boolean bypassCache) {
         final GitLabIssueService service = ServiceFactory.get(GitLabIssueService.class, bypassCache);
         final String targetState = mShowClosed ? "closed" : "active";
 
         return SingleFactory.getProjectId(mRepoOwner, mRepoName)
-                .flatMap(projectId -> service.getMilestones(projectId, targetState, 1, 100)
-                        .map(ApiHelpers::throwOnFailure));
+                .flatMap(projectId -> service.getMilestones(projectId, targetState, page, 100))
+                .map(response -> {
+                    if (!response.isSuccessful() || response.body() == null) {
+                        return Response.<GitLabPage<GitLabMilestone>>error(
+                                response.errorBody(), response.raw());
+                    }
+                    return Response.success(ApiHelpers.toPage(response));
+                });
     }
 }

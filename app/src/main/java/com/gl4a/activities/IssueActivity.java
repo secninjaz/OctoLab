@@ -469,18 +469,29 @@ public class IssueActivity extends BaseActivity implements
                     // project, for the title and everything opened from here (#205)
                     // (opened without one, from a list, the project lookup below sets it)
                     String[] current = ApiHelpers.projectFromWebUrl(mIssue.webUrl);
-                    if (current != null && mRepoOwner != null && mRepoName != null
-                            && !(current[0].equals(mRepoOwner) && current[1].equals(mRepoName))) {
+                    // Opened from a list with only the project's number: the path from the
+                    // issue's web address now, before the page is built, as the description
+                    // already does; it was only set later by a lookup, so the page, Edit and
+                    // the menus started without it (locked comments, null paths) (#348)
+                    boolean hadNoPath = mRepoOwner == null || mRepoName == null;
+                    if (current != null && (hadNoPath
+                            || !(current[0].equals(mRepoOwner) && current[1].equals(mRepoName)))) {
                         mRepoOwner = current[0];
                         mRepoName = current[1];
                         if (getSupportActionBar() != null) {
                             getSupportActionBar().setSubtitle(getActionBarSubtitle());
                         }
+                        if (hadNoPath && !Boolean.TRUE.equals(mIsCollaborator)) {
+                            // Taken as no access without a path: asked properly now, and the
+                            // page waits for the answer
+                            mIsCollaborator = null;
+                            loadCollaboratorStatus(false);
+                        }
                     }
                     // When opened via the projectId-only path (from issue list), owner/repo
                     // are null. Fetch the project to get the display name (nameWithNamespace)
                     // so the subtitle matches the issue list exactly.
-                    if ((mRepoOwner == null || mRepoName == null) && mProjectId > 0) {
+                    if (hadNoPath && mProjectId > 0) {
                         ServiceFactory.get(
                                 com.gl4a.gitlab.service.GitLabProjectService.class, false)
                             .getProject(mProjectId)
@@ -493,7 +504,10 @@ public class IssueActivity extends BaseActivity implements
                                     // split at the last '/' to get the full owner namespace path
                                     // and repo name — works correctly for nested groups.
                                     // namespace.path only returns the immediate parent, not full path.
-                                    if (proj.pathWithNamespace != null
+                                    boolean stillNoPath = mRepoOwner == null || mRepoName == null;
+                                    if (!stillNoPath) {
+                                        // Path known from the web address: only the name
+                                    } else if (proj.pathWithNamespace != null
                                             && proj.pathWithNamespace.contains("/")) {
                                         int slash = proj.pathWithNamespace.lastIndexOf('/');
                                         mRepoOwner = proj.pathWithNamespace.substring(0, slash);
@@ -506,7 +520,7 @@ public class IssueActivity extends BaseActivity implements
                                     // Owner/repo now resolved — reload true collaborator status.
                                     // The initial load set mIsCollaborator=false because owner was
                                     // null; this corrects that so edit/close buttons appear.
-                                    if (!Boolean.TRUE.equals(mIsCollaborator)) {
+                                    if (stillNoPath && !Boolean.TRUE.equals(mIsCollaborator)) {
                                         mIsCollaborator = null;
                                         loadCollaboratorStatus(false);
                                     }

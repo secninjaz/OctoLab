@@ -34,7 +34,6 @@ import com.gl4a.utils.FileUtils;
 import com.gl4a.utils.IntentUtils;
 import com.gl4a.utils.StringUtils;
 import com.gl4a.utils.UiUtils;
-import com.vdurmont.emoji.EmojiParser;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -351,14 +350,14 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
                 ? commitDetail.message() : "";
         int pos = message.indexOf('\n');
         String title = pos > 0 ? message.substring(0, pos) : message;
-        title = EmojiParser.parseToUnicode(title);
+        title = StringUtils.withEmoji(title);
         int length = message.length();
         while (pos > 0 && pos < length && Character.isWhitespace(message.charAt(pos))) {
             pos++;
         }
         message = pos > 0 && pos < length ? message.substring(pos) : null;
         if (message != null) {
-            message = EmojiParser.parseToUnicode(message);
+            message = StringUtils.withEmoji(message);
         }
 
         tvTitle.setText(title);

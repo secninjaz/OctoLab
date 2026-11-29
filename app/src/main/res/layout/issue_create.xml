@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <merge
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools">
 
     <include
@@ -17,6 +18,8 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
+        <!-- Every field the issue page shows, in GitLab's order, empty ones too, so they can be
+             set (#348); the work item's rows only where GitLab offers them -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -26,10 +29,90 @@
             android:paddingRight="@dimen/content_padding"
             android:paddingTop="@dimen/floating_action_button_margin_mini">
 
+            <!-- Status: as GitLab allows it for an issue there (paid tiers) -->
+            <RelativeLayout
+                android:id="@+id/status_container"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:minHeight="72dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_status"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginRight="16dp"
+                    android:padding="10dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/circle"
+                    app:tint="@color/icon_foreground" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_status_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_toRightOf="@id/iv_status"
+                    android:text="@string/issue_status"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_status"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_status_label"
+                    android:layout_toRightOf="@id/iv_status"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small"
+                    tools:text="In progress" />
+
+            </RelativeLayout>
+
+            <!-- Assignees -->
+            <RelativeLayout
+                android:id="@+id/assignee_container"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:minHeight="72dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_assignee"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginRight="16dp"
+                    android:src="@drawable/assignee" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_assignee_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_toRightOf="@id/iv_assignee"
+                    android:text="@string/issue_assignee_hint"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <LinearLayout
+                    android:id="@+id/assignee_list"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_assignee_label"
+                    android:layout_toRightOf="@id/iv_assignee"
+                    android:orientation="vertical" />
+
+            </RelativeLayout>
+
+            <!-- Labels -->
             <RelativeLayout
                 android:id="@+id/label_container"
                 android:layout_width="match_parent"
                 android:layout_height="72dp"
+                android:minHeight="72dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:gravity="center_vertical">
@@ -61,44 +144,12 @@
 
             </RelativeLayout>
 
-            <RelativeLayout
-                android:id="@+id/assignee_container"
-                android:layout_width="match_parent"
-                android:layout_height="72dp"
-                android:background="?attr/selectableItemBackground"
-                android:clickable="true"
-                android:gravity="center_vertical">
-
-                <ImageView
-                    android:id="@+id/iv_assignee"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginRight="16dp"
-                    android:src="@drawable/assignee" />
-
-                <com.gl4a.widget.LinkHandlingTextView
-                    android:id="@+id/tv_assignee_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_toRightOf="@id/iv_assignee"
-                    android:text="@string/issue_assignee_hint"
-                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
-                    android:textColor="?android:attr/textColorPrimary" />
-
-                <LinearLayout
-                    android:id="@+id/assignee_list"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_below="@id/tv_assignee_label"
-                    android:layout_toRightOf="@id/iv_assignee"
-                    android:orientation="vertical" />
-
-            </RelativeLayout>
-
+            <!-- Milestone -->
             <RelativeLayout
                 android:id="@+id/milestone_container"
                 android:layout_width="match_parent"
                 android:layout_height="72dp"
+                android:minHeight="72dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:gravity="center_vertical">
@@ -127,6 +178,354 @@
                     android:layout_toRightOf="@id/iv_milestone"
                     android:textAppearance="@style/TextAppearance.AppCompat.Small"
                     tools:text="v10.1.2" />
+
+            </RelativeLayout>
+
+            <!-- Parent: an epic or other parent GitLab allows -->
+            <RelativeLayout
+                android:id="@+id/parent_container"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:minHeight="72dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_parent"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginRight="16dp"
+                    android:padding="3dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/epic" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_parent_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_toRightOf="@id/iv_parent"
+                    android:text="@string/epic_parent"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_parent"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_parent_label"
+                    android:layout_toRightOf="@id/iv_parent"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small"
+                    tools:text="F-06: Automated Incident Logging" />
+
+            </RelativeLayout>
+
+            <!-- Weight, a number; empty for none -->
+            <RelativeLayout
+                android:id="@+id/weight_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="72dp"
+                android:visibility="gone"
+                tools:visibility="visible"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_weight"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginRight="16dp"
+                    android:padding="6dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/size_small"
+                    app:tint="@color/icon_foreground" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_weight_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_toRightOf="@id/iv_weight"
+                    android:text="@string/issue_weight"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <EditText
+                    android:id="@+id/et_weight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_weight_label"
+                    android:layout_toRightOf="@id/iv_weight"
+                    android:hint="@string/issue_edit_none"
+                    android:importantForAutofill="no"
+                    android:inputType="number"
+                    android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small" />
+
+            </RelativeLayout>
+
+            <!-- Iteration -->
+            <RelativeLayout
+                android:id="@+id/iteration_container"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:minHeight="72dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_iteration"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginRight="16dp"
+                    android:padding="6dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/icon_timeline"
+                    app:tint="@color/icon_foreground" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_iteration_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_toRightOf="@id/iv_iteration"
+                    android:text="@string/issue_iteration"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_iteration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_iteration_label"
+                    android:layout_toRightOf="@id/iv_iteration"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small"
+                    tools:text="3–9 Nov" />
+
+            </RelativeLayout>
+
+            <!-- Start date, through the work item's dates -->
+            <RelativeLayout
+                android:id="@+id/start_date_container"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:minHeight="72dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_start_date"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginRight="16dp"
+                    android:padding="6dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/icon_calendar"
+                    app:tint="@color/icon_foreground" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_start_date_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_toRightOf="@id/iv_start_date"
+                    android:text="@string/issue_start_date"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_start_date"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_start_date_label"
+                    android:layout_toRightOf="@id/iv_start_date"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small"
+                    tools:text="1 Nov 2026" />
+
+            </RelativeLayout>
+
+            <!-- Due date -->
+            <RelativeLayout
+                android:id="@+id/due_date_container"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:minHeight="72dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_due_date"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginRight="16dp"
+                    android:padding="6dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/icon_calendar"
+                    app:tint="@color/icon_foreground" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_due_date_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_toRightOf="@id/iv_due_date"
+                    android:text="@string/issue_due_date"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_due_date"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_due_date_label"
+                    android:layout_toRightOf="@id/iv_due_date"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small"
+                    tools:text="30 Nov 2026" />
+
+            </RelativeLayout>
+
+            <!-- Health status -->
+            <RelativeLayout
+                android:id="@+id/health_container"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:minHeight="72dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_health"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginRight="16dp"
+                    android:padding="6dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/reaction_heart"
+                    app:tint="@color/icon_foreground" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_health_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_toRightOf="@id/iv_health"
+                    android:text="@string/issue_health_status"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_health"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_health_label"
+                    android:layout_toRightOf="@id/iv_health"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small"
+                    tools:text="On track" />
+
+            </RelativeLayout>
+
+            <!-- Time tracking: the estimate, and time spent to add, in GitLab's words ("2h 30m") -->
+            <RelativeLayout
+                android:id="@+id/time_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="72dp"
+                android:visibility="gone"
+                tools:visibility="visible"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_time"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginRight="16dp"
+                    android:padding="6dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/due_small"
+                    app:tint="@color/icon_foreground" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_time_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_toRightOf="@id/iv_time"
+                    android:text="@string/issue_time_tracking"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_time"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_time_label"
+                    android:layout_toRightOf="@id/iv_time"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small"
+                    tools:text="Spent 2h of 5h estimate" />
+
+                <EditText
+                    android:id="@+id/et_time_estimate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/tv_time"
+                    android:layout_toRightOf="@id/iv_time"
+                    android:hint="@string/issue_edit_time_estimate_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small" />
+
+                <EditText
+                    android:id="@+id/et_time_spent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/et_time_estimate"
+                    android:layout_toRightOf="@id/iv_time"
+                    android:hint="@string/issue_edit_time_spent_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Small" />
+
+            </RelativeLayout>
+
+            <!-- Confidential -->
+            <RelativeLayout
+                android:id="@+id/confidential_container"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:minHeight="72dp"
+                android:visibility="gone"
+                tools:visibility="visible"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/iv_confidential"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginRight="16dp"
+                    android:padding="6dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/icon_private"
+                    app:tint="@color/icon_foreground" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/confidential_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_centerVertical="true"
+                    android:layout_toRightOf="@id/iv_confidential"
+                    android:text="@string/issue_confidential"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                    android:textColor="?android:attr/textColorPrimary" />
 
             </RelativeLayout>
 

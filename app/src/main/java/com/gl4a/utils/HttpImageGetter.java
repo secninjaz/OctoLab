@@ -1021,42 +1021,10 @@ public class HttpImageGetter {
     /**
      * A sideways drag in a table or code block scrolls it, instead of being taken over by the
      * list around the web view part way through, which made it stop and start (#251). Vertical
-     * drags still scroll the list.
+     * drags still scroll the list. The shared SidewaysDrags (#353).
      */
     private static void keepSidewaysDragsInWebView(android.webkit.WebView webView) {
-        final int touchSlop = android.view.ViewConfiguration.get(webView.getContext())
-                .getScaledTouchSlop();
-        final float[] down = new float[2];
-        final boolean[] decided = new boolean[1];
-        webView.setOnTouchListener((v, event) -> {
-            switch (event.getActionMasked()) {
-                case android.view.MotionEvent.ACTION_DOWN:
-                    down[0] = event.getX();
-                    down[1] = event.getY();
-                    decided[0] = false;
-                    break;
-                case android.view.MotionEvent.ACTION_UP:
-                    if (!decided[0]) {
-                        markRowTapped(v);
-                    }
-                    break;
-                case android.view.MotionEvent.ACTION_MOVE:
-                    if (!decided[0]) {
-                        float dx = Math.abs(event.getX() - down[0]);
-                        float dy = Math.abs(event.getY() - down[1]);
-                        if (dx > touchSlop || dy > touchSlop) {
-                            decided[0] = true;
-                            if (dx > dy && v.getParent() != null) {
-                                v.getParent().requestDisallowInterceptTouchEvent(true);
-                            }
-                        }
-                    }
-                    break;
-                default:
-                    break;
-            }
-            return false; // the web view still handles every touch itself
-        });
+        SidewaysDrags.keep(webView, () -> markRowTapped(webView));
     }
 
     private String rewriteRawUrl(String url, String instanceUrl) {

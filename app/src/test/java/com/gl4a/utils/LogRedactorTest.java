@@ -48,6 +48,15 @@ public class LogRedactorTest {
             "10-14 20:36:00.000 [UI] Opened profile of " + NAME + " (@" + USER + ")",
             "10-14 20:37:00.000 [API] GET https://" + USER + ":" + TOKEN + "@" + SERVER
                     + "/api/v4/user?private_token=" + TOKEN + " → 401",
+            // Picture and logo downloads and the picture gate's lines (#356)
+            "11-27 21:06:11.802 [API] GET https://" + SERVER + "/api/v4/groups/5/avatar?s=158"
+                    + " → 404 (33B)",
+            "11-27 21:06:12.000 [Image] Waiting 60 s before asking " + SERVER
+                    + " for pictures and files again (too many requests)",
+            "11-27 21:06:13.000 [Image] Not asking again (refused 404 recently):"
+                    + " /api/v4/groups/5/avatar",
+            "11-27 21:06:14.000 [Image] Not a picture (33 bytes): https://" + SERVER
+                    + "/api/v4/groups/5/avatar?s=158",
             "10-14 20:38:00.000 [Future] something new mentions " + SERVER.toUpperCase()
                     + " and fe80:0:0:0:200:f8ff:fe21:67cf and someone@" + SERVER,
     };

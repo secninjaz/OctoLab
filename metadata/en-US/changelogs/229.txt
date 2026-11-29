@@ -1,0 +1,9 @@
+Added:
+• A user's profile picture opens large when tapped, over the profile; tap beside it or Back to close it
+Changed:
+• Settings → Clear logs asks before clearing the debug log
+• When GitLab refuses something with a reason, such as a label that already exists, the message gives GitLab's reason
+Fixed:
+• Activity → Your projects keeps loading past GitLab's first 20 items as you scroll, from your most active projects
+…
+All changes: github.com/secninjaz/OctoLab/releases

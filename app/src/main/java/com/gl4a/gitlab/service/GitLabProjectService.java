@@ -103,6 +103,15 @@ public interface GitLabProjectService {
             @Query("per_page") int perPage
     );
 
+    /** A page of all members whose name, username or email matches {@code query}; all if null (#354). */
+    @GET("projects/{id}/members/all")
+    Single<Response<List<GitLabUser>>> getAllMembers(
+            @Path("id") long projectId,
+            @Query("query") String query,
+            @Query("page") int page,
+            @Query("per_page") int perPage
+    );
+
     @GET("projects/{id}/forks")
     Single<Response<List<GitLabProject>>> getForks(
             @Path("id") long projectId,

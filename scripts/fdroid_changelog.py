@@ -109,19 +109,26 @@ def trim(lines, version):
     return text
 
 
+def whats_new(version, root=ROOT):
+    """The file's content for a version, from CHANGELOG.md under root (also used by
+    check_release.py); exits when the version has no section or an empty one."""
+    with open(os.path.join(root, "CHANGELOG.md"), encoding="utf-8") as f:
+        lines = blocks(section(f.read(), version))
+    if not lines:
+        sys.exit("The section for %s is empty" % version)
+    return trim(lines, version) + "\n"
+
+
 def main():
     if len(sys.argv) != 3 or not sys.argv[2].isdigit():
         sys.exit(__doc__)
     version, code = sys.argv[1], sys.argv[2]
-    with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
-        lines = blocks(section(f.read(), version))
-    if not lines:
-        sys.exit("The section for %s is empty" % version)
+    text = whats_new(version)
     out_dir = os.path.join(ROOT, "metadata", "en-US", "changelogs")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, code + ".txt")
     with open(path, "w", encoding="utf-8") as f:
-        f.write(trim(lines, version) + "\n")
+        f.write(text)
     print(path)
 
 

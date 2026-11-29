@@ -31,7 +31,6 @@ import com.gl4a.gitlab.model.GitLabProject;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;
 import com.gl4a.utils.StringUtils;
-import com.vdurmont.emoji.EmojiParser;
 
 import java.util.Locale;
 
@@ -106,7 +105,7 @@ public class RepositoryAdapter extends RootAdapter<GitLabProject, RepositoryAdap
 
         if (!StringUtils.isBlank(repository.description())) {
             holder.tvDesc.setVisibility(View.VISIBLE);
-            holder.tvDesc.setText(EmojiParser.parseToUnicode(repository.description()));
+            holder.tvDesc.setText(StringUtils.withEmoji(repository.description()));
         } else {
             holder.tvDesc.setVisibility(View.GONE);
         }

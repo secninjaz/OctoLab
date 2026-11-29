@@ -57,7 +57,6 @@ import com.gl4a.fragment.ConfirmationDialogFragment;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.UiUtils;
-import com.gl4a.widget.StringTrackingFloatingActionButton;
 import com.gl4a.widget.MarkdownButtonsBar;
 import com.gl4a.widget.MarkdownPreviewWebView;
 
@@ -71,7 +70,8 @@ import retrofit2.Response;
 
 public class IssueMilestoneEditActivity extends BasePagerActivity implements
         View.OnClickListener, View.OnFocusChangeListener,
-        AppBarLayout.OnOffsetChangedListener, ConfirmationDialogFragment.Callback {
+        AppBarLayout.OnOffsetChangedListener, ConfirmationDialogFragment.Callback,
+        com.gl4a.fragment.DatePickerDialogFragment.Callback {
     public static Intent makeEditIntent(Context context, String repoOwner, String repoName,
             GitLabMilestone milestone, boolean fromPullRequest) {
         return makeCreateIntent(context, repoOwner, repoName, fromPullRequest)
@@ -113,7 +113,7 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
     private GitLabMilestone mMilestone;
 
     private View mRootView;
-    private StringTrackingFloatingActionButton mSaveFab;
+    private com.google.android.material.floatingactionbutton.FloatingActionButton mSaveFab;
     private TextInputLayout mTitleWrapper;
     private EditText mTitleView;
     private MarkdownButtonsBar mMarkdownButtons;
@@ -150,7 +150,9 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         preview.setEditText(mDescriptionView);
 
         CoordinatorLayout rootLayout = getRootLayout();
-        mSaveFab = (StringTrackingFloatingActionButton)
+        // accept_fab is an IssueStateTrackingFloatingActionButton; cast to the unrelated
+        // StringTrackingFloatingActionButton, the screen crashed on opening (#360)
+        mSaveFab = (com.google.android.material.floatingactionbutton.FloatingActionButton)
                 getLayoutInflater().inflate(R.layout.accept_fab, rootLayout, false);
         mSaveFab.setOnClickListener(this);
         rootLayout.addView(mSaveFab);
@@ -172,7 +174,9 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
                 } else {
                     mTitleWrapper.setErrorEnabled(false);
                 }
-                mSaveFab.setEnabled(!isEmpty);
+                // Hidden while there's no title, as on the issue edit screen: shown greyed
+                // out, it sat under the tabs, the error line making the header taller (#360)
+                mSaveFab.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
             }
         });
 
@@ -180,6 +184,9 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         mDescriptionView.setText(mMilestone.description());
         updateHighlightColor();
         updateLabels();
+        // The save button at the header's edge with the tabs moved aside for it, as on the
+        // issue edit screen: it sat over the tabs (#360)
+        adjustTabsForHeaderAlignedFab(true);
         setToolbarScrollable(false);
         adjustTabsForHeaderAlignedFab(true);
     }
@@ -249,8 +256,10 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
     @Override
     public void onClick(View view) {
         if (view.getId() == R.id.due_container) {
-            DialogFragment newFragment = new DatePickerFragment();
-            newFragment.show(getSupportFragmentManager(), "datePicker");
+            // The shared date picker (#348)
+            Date dueOn = mMilestone.dueOn();
+            com.gl4a.fragment.DatePickerDialogFragment.show(this, "datePicker", dueOn != null
+                    ? new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(dueOn) : null);
         } else if (view == mSaveFab) {
             String title = mTitleView.getText().toString();
             String desc = mDescriptionView.getText() != null ?
@@ -321,7 +330,6 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         boolean closed = "closed".equals(mMilestone.state());
         transitionHeaderToColor(closed ? R.attr.colorIssueClosed : R.attr.colorIssueOpen,
                 closed ? R.attr.colorIssueClosedDark : R.attr.colorIssueOpenDark);
-        mSaveFab.setState(mMilestone.state());
     }
 
     private void setDueOn(int year, int month, int day) {
@@ -361,7 +369,6 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         Map<String, Object> body = new HashMap<>();
         body.put("title", title);
         body.put("description", desc);
-        if (mMilestone.state() != null) body.put("state_event", mMilestone.state());
         if (mMilestone.dueOn() != null) body.put("due_date", new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(mMilestone.dueOn()));
         return service.createMilestone(mProjectId, body);
     }
@@ -371,7 +378,8 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         Map<String, Object> body = new HashMap<>();
         body.put("title", title);
         body.put("description", desc);
-        if (mMilestone.state() != null) body.put("state_event", mMilestone.state());
+        // No state_event: GitLab takes "activate" or "close" there, not the state ("active"),
+        // so every save of an edited milestone was refused; Close / Reopen sends it (#360)
         if (mMilestone.dueOn() != null) body.put("due_date", new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(mMilestone.dueOn()));
         return service.editMilestone(mProjectId, mMilestone.id(), body);
     }
@@ -453,54 +461,14 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
                 }, error -> handleActionFailure("Updating milestone failed", error));
     }
 
-    public static class DatePickerFragment extends DialogFragment
-            implements DatePickerDialog.OnDateSetListener, DialogInterface.OnClickListener {
-        private boolean mStopping;
-
-        @Override
-        public @NonNull Dialog onCreateDialog(@NonNull Bundle savedInstanceState) {
-            final IssueMilestoneEditActivity activity = (IssueMilestoneEditActivity) getActivity();
-            final Calendar c = Calendar.getInstance();
-
-            int year = c.get(Calendar.YEAR);
-            int month = c.get(Calendar.MONTH);
-            int day = c.get(Calendar.DAY_OF_MONTH);
-
-            Date dueOn = activity.mMilestone.dueOn();
-            if (dueOn != null) {
-                c.setTime(dueOn);
-                year = c.get(Calendar.YEAR);
-                month = c.get(Calendar.MONTH);
-                day = c.get(Calendar.DAY_OF_MONTH);
-            }
-            DatePickerDialog dialog = new DatePickerDialog(activity, this, year, month, day) {
-                @Override
-                protected void onStop() {
-                    mStopping = true;
-                    super.onStop();
-                    mStopping = false;
-                }
-            };
-            dialog.setButton(DialogInterface.BUTTON_NEUTRAL, getString(R.string.unset), this);
-            return dialog;
-        }
-
-        @Override
-        public void onClick(DialogInterface dialog, int which) {
-            if (which == DialogInterface.BUTTON_NEUTRAL) {
-                getEditActivity().resetDueOn();
-            }
-        }
-
-        @Override
-        public void onDateSet(DatePicker view, int year, int month, int day) {
-            if (!mStopping) {
-                getEditActivity().setDueOn(year, month, day);
-            }
-        }
-
-        private IssueMilestoneEditActivity getEditActivity() {
-            return (IssueMilestoneEditActivity) getActivity();
+    @Override
+    public void onDatePicked(String tag, @Nullable String date) {
+        if (date == null) {
+            resetDueOn();
+        } else {
+            setDueOn(Integer.parseInt(date.substring(0, 4)),
+                    Integer.parseInt(date.substring(5, 7)) - 1,
+                    Integer.parseInt(date.substring(8, 10)));
         }
     }
 

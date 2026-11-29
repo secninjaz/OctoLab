@@ -84,7 +84,11 @@ public class ApiRequestException extends RuntimeException {
      * (#322, #350).
      */
     public static Long retryAfterSeconds(Response<?> response) {
-        String header = response.headers().get("Retry-After");
+        return retryAfterSeconds(response.headers().get("Retry-After"));
+    }
+
+    /** {@link #retryAfterSeconds(Response)} from the header itself, e.g. for OkHttp answers. */
+    public static Long retryAfterSeconds(String header) {
         try {
             if (header != null) return Long.parseLong(header.trim());
         } catch (NumberFormatException ignored) {
@@ -109,6 +113,18 @@ public class ApiRequestException extends RuntimeException {
         mErrorBody = parsed;
     }
 
+    /**
+     * GitLab refused a GraphQL request: it answers 200 with its reasons as "errors", so they're
+     * shown as a REST refusal's are, as GitLab's reason (#348, #156).
+     */
+    public ApiRequestException(String gitLabReason) {
+        mStatus = 422;
+        mRetryAfterSeconds = null;
+        ErrorBody body = new ErrorBody();
+        body.message = gitLabReason;
+        mErrorBody = body;
+    }
+
     public int getStatus() {
         return mStatus;
     }
@@ -128,6 +144,27 @@ public class ApiRequestException extends RuntimeException {
      */
     public ErrorBody getResponse() {
         return mErrorBody;
+    }
+
+    /**
+     * GitLab's own reason for refusing a request, as it words it (e.g. "Label already exists"),
+     * when it gave one and it's about the request itself (4xx); null otherwise. Signing-in
+     * problems (401) and "too many requests" (429) have their own messages.
+     */
+    @androidx.annotation.Nullable
+    public String getGitLabReason() {
+        if (mErrorBody == null || mStatus < 400 || mStatus >= 500
+                || mStatus == 401 || mStatus == 429) {
+            return null;
+        }
+        String message = mErrorBody.message();
+        if (TextUtils.isEmpty(message)) message = text(mErrorBody.error);
+        List<String> fieldErrors = mErrorBody.errors();
+        if (fieldErrors != null && !fieldErrors.isEmpty()) {
+            String fields = TextUtils.join(", ", fieldErrors);
+            return TextUtils.isEmpty(message) ? fields : message + ": " + fields;
+        }
+        return TextUtils.isEmpty(message) ? null : message;
     }
 
     @Override

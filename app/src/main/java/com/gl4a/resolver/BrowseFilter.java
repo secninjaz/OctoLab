@@ -103,7 +103,9 @@ public class BrowseFilter extends AppCompatActivity {
                 long userId = app.getUserIdForLogin(login);
                 String url = app.getAvatarUrlForLogin(login);
                 if (userId > 0 && url != null) {
-                    com.gl4a.utils.AvatarHandler.assignAvatar(avatar, login, userId, url);
+                    // Kept under the account's own server: its user id is that server's (#356)
+                    com.gl4a.utils.AvatarHandler.assignAvatar(avatar, login, userId, url,
+                            app.getInstanceUrlForLogin(login));
                 } else {
                     avatar.setImageDrawable(
                             new com.gl4a.utils.AvatarHandler.DefaultAvatarDrawable(login, null));

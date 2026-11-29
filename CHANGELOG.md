@@ -5,6 +5,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.4] - 2026-11-29
+
+### Added
+- A user's profile picture opens large when tapped, over the profile; tap beside it or Back to close it (#358)
+- The issue edit and create screen has every field the issue page shows, empty ones too: status, parent, weight, iteration, dates, health status, time tracking and confidential, where GitLab offers them (#348)
+
+### Changed
+- Settings → Clear logs asks before clearing the debug log (#357)
+- When GitLab refuses something with a reason, such as a label that already exists, the message gives GitLab's reason (#156)
+- Manage labels looks and works like GitLab's: each label with its description, search, and its own screen to create or edit a label with GitLab's colours and a preview (#359)
+
+### Fixed
+- Activity → Your projects keeps loading past GitLab's first 20 items as you scroll, from your most active projects (#339)
+- Wherever Markdown is shown (README, descriptions, comments, previews), a sideways swipe on a wide code block or table scrolls it at any speed instead of switching tabs (#353)
+- Projects with many labels, milestones or members show all of them: filters and an issue's labels, milestone and assignees load more as you scroll and have a search box that asks GitLab, and the project's Labels and Milestones screens load more as you scroll; saving an issue no longer drops labels beyond the first 100, merge request labels show their colours on big projects, and search results show label colours (#354, [GitHub #3](https://github.com/secninjaz/OctoLab/issues/3))
+- Profile pictures and logos no longer get mixed up between accounts on different GitLab servers that share a user, project or group number; a logo or picture that couldn't be fetched once is no longer kept missing for good, and when GitLab asks the app to wait, it waits instead of asking again (#356)
+- Manage labels → + no longer closes the screen (#156)
+- Deleting a label no longer says it failed when it worked, and the list updates (#359)
+- The New milestone and Edit milestone screens no longer close the app on opening, saving an edited milestone works, and its due date shows when opened again (#360)
+- Editing an issue: removing its milestone works, and saving after turning the screen works (#348)
+- Labels use GitLab's own text colour, so e.g. white text on mid blue labels, as on GitLab
+- An issue opened from a list shows its status, start date, health status and "Edited by" straight away, not only after a refresh; on a locked issue, Developers can comment and react without refreshing first (#348)
+
 ## [1.6.3] - 2026-11-26
 
 ### Added

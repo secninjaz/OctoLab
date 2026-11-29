@@ -12,6 +12,13 @@ public class GitLabLabel implements Parcelable {
     @Json(name = "description") public String description;
     @Json(name = "open_issues_count") public Integer openIssuesCount;
     @Json(name = "closed_issues_count") public Integer closedIssuesCount;
+    /** False for a group's label listed in a project: edited on the group, not here (#359). */
+    @Json(name = "is_project_label") public Boolean isProjectLabel;
+
+    /** Whether this project's label screen can edit or delete it, as on GitLab (#359). */
+    public boolean isEditableInProject() {
+        return !Boolean.FALSE.equals(isProjectLabel);
+    }
 
     public long id() { return id; }
     public String name() { return name; }
@@ -39,6 +46,8 @@ public class GitLabLabel implements Parcelable {
         openIssuesCount = raw == -1 ? null : raw;
         raw = in.readInt();
         closedIssuesCount = raw == -1 ? null : raw;
+        raw = in.readInt();
+        isProjectLabel = raw == -1 ? null : raw == 1;
     }
 
     @Override
@@ -50,6 +59,7 @@ public class GitLabLabel implements Parcelable {
         dest.writeString(description);
         dest.writeInt(openIssuesCount != null ? openIssuesCount : -1);
         dest.writeInt(closedIssuesCount != null ? closedIssuesCount : -1);
+        dest.writeInt(isProjectLabel == null ? -1 : isProjectLabel ? 1 : 0);
     }
 
     @Override

@@ -48,6 +48,13 @@ import java.util.regex.Pattern;
  * The Class StringUtils.
  */
 public class StringUtils {
+    /**
+     * THE way text gets GitLab's emoji codes (":tada:") as emoji (#156): empty for no text,
+     * where the library itself crashed, e.g. on a new label with no name yet.
+     */
+    public static String withEmoji(@androidx.annotation.Nullable String text) {
+        return text != null ? EmojiParser.parseToUnicode(text) : "";
+    }
     private static final Pattern HUNK_START_PATTERN =
             Pattern.compile("@@ -(\\d+),\\d+ \\+(\\d+),\\d+.*");
 
@@ -195,7 +202,7 @@ public class StringUtils {
                                                GitLabLabel label) {
         int pos = text.toString().indexOf("[label]");
         if (label != null && pos >= 0) {
-            String labelName = EmojiParser.parseToUnicode(label.name());
+            String labelName = withEmoji(label.name());
             int length = labelName.length();
             text.replace(pos, pos + 7, labelName);
             text.setSpan(new IssueLabelSpan(context, label, false), pos, pos + length, 0);

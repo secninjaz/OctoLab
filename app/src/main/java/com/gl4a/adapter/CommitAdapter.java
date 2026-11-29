@@ -32,7 +32,6 @@ import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;
 import com.gl4a.utils.StringUtils;
-import com.vdurmont.emoji.EmojiParser;
 
 public class CommitAdapter extends RootAdapter<GitLabCommit, CommitAdapter.ViewHolder> {
     public CommitAdapter(Context context) {
@@ -58,7 +57,7 @@ public class CommitAdapter extends RootAdapter<GitLabCommit, CommitAdapter.ViewH
         if (pos > 0) {
             message = message.substring(0, pos);
         }
-        message = EmojiParser.parseToUnicode(message);
+        message = StringUtils.withEmoji(message);
 
         holder.tvDesc.setText(message);
         String sha = commit.sha();

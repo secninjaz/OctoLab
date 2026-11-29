@@ -642,7 +642,12 @@ public class SearchFragment extends PagedDataBaseFragment<Object> implements
         boolean mergeRequests = "merge_requests".equals(scope);
         java.util.Set<Long> ownIds = mergeRequests ? mOwnMergeRequestIds : mOwnIssueIds;
         GitLabSearchService service = ServiceFactory.get(GitLabSearchService.class, bypassCache);
-        Single<Response<List<GitLabIssue>>> others = service.searchIssues(scope, mQuery, page, 25);
+        // GitLab's search sends labels as names only: their colours in one query (#354)
+        Single<Response<List<GitLabIssue>>> others = service.searchIssues(scope, mQuery, page, 25)
+                .map(response -> {
+                    if (response.isSuccessful()) com.gl4a.utils.LabelColors.attach(response.body());
+                    return response;
+                });
         if (page > 1) {
             return others.<Response<GitLabPage<Object>>>map(response -> {
                 if (!response.isSuccessful() && response.code() != 422) {
@@ -704,6 +709,8 @@ public class SearchFragment extends PagedDataBaseFragment<Object> implements
             filter.put("state", "all");
             filter.put("order_by", "updated_at");
             filter.put("sort", "desc");
+            // Labels with their colours (#354)
+            filter.put("with_labels_details", "true");
             Single<Response<List<GitLabIssue>>> call = mergeRequests
                     ? mrs.listMergeRequestsAsIssues(filter, 1, 20)
                     : issues.listIssuesWithParams(filter, 1, 20);

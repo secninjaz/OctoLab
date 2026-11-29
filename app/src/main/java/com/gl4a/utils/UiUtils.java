@@ -25,7 +25,6 @@ import android.widget.TextView;
 
 import com.gl4a.R;
 import com.gl4a.widget.IssueLabelSpan;
-import com.vdurmont.emoji.EmojiParser;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -59,16 +58,36 @@ public class UiUtils {
         imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
     }
 
+    /**
+     * Text on a label's colour, as GitLab decides it (lib/gitlab/color.rb, Color#contrast):
+     * WCAG relative luminance, white unless it contrasts below 2.4 and less than GitLab's dark
+     * text does; for labels GitLab sent no text_color for, e.g. a colour being picked. GitLab's
+     * own text_color comes first where given (IssueLabelSpan). Before, a simpler formula gave
+     * dark text on mid blues (#6699cc) where GitLab has white.
+     */
     public static int textColorForBackground(Context context, int backgroundColor) {
-        int red = Color.red(backgroundColor);
-        int green = Color.green(backgroundColor);
-        int blue = Color.blue(backgroundColor);
-        int luminance = Math.round(0.213F * red + 0.715F * green + 0.072F * blue);
+        double luminance = relativeLuminance(Color.red(backgroundColor),
+                Color.green(backgroundColor), Color.blue(backgroundColor));
+        double lightLuminance = relativeLuminance(255, 255, 255);
+        double darkLuminance = relativeLuminance(0x1F, 0x1E, 0x24);
+        double contrastLight = (lightLuminance + 0.05) / (luminance + 0.05);
+        double contrastDark = (luminance + 0.05) / (darkLuminance + 0.05);
+        boolean light = !(contrastLight >= 2.4 || contrastLight > contrastDark);
+        return light ? GITLAB_LABEL_TEXT_DARK : GITLAB_LABEL_TEXT_LIGHT;
+    }
 
-        if (luminance >= 128) {
-            return ContextCompat.getColor(context, R.color.label_fg_dark);
-        }
-        return ContextCompat.getColor(context, R.color.label_fg_light);
+    // GitLab's two label text colours (Gitlab::Color::Constants DARK and LIGHT)
+    private static final int GITLAB_LABEL_TEXT_DARK = 0xFF1F1E24;
+    private static final int GITLAB_LABEL_TEXT_LIGHT = 0xFFFFFFFF;
+
+    private static double relativeLuminance(int red, int green, int blue) {
+        return 0.2126 * toSrgb(red) + 0.7152 * toSrgb(green) + 0.0722 * toSrgb(blue);
+    }
+
+    private static double toSrgb(int value) {
+        double normalized = value / 255.0;
+        return normalized <= 0.03928 ? normalized / 12.92
+                : Math.pow((normalized + 0.055) / 1.055, 2.4);
     }
 
     public static void updateViewVisibility(View view, boolean animate, boolean show) {
@@ -349,7 +368,7 @@ public class UiUtils {
         for (GitLabLabel label : labels) {
             int pos = builder.length();
             IssueLabelSpan span = new IssueLabelSpan(context, label, true);
-            String labelName = EmojiParser.parseToUnicode(label.name());
+            String labelName = StringUtils.withEmoji(label.name());
             builder.append(labelName);
             builder.setSpan(span, pos, pos + labelName.length(), 0);
         }

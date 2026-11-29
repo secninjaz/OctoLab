@@ -473,66 +473,41 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
                 if (!iidsByProject.isEmpty()) {
                     GitLabIssueService labelService =
                             ServiceFactory.get(GitLabIssueService.class, false);
-                    if (mIsMR) {
-                        // MR iids cannot be used with the issues endpoint to get label colours.
-                        // Fetch all project labels (name + colour) and match by name — same
-                        // approach as SingleFactory.getMergeRequest for the MR detail view.
-                        java.util.Map<Long, java.util.Map<String, com.gl4a.gitlab.model.GitLabLabel>>
-                                projectLabelsByName = new java.util.HashMap<>();
-                        for (long projectId : iidsByProject.keySet()) {
-                            try {
-                                retrofit2.Response<java.util.List<com.gl4a.gitlab.model.GitLabLabel>> resp =
-                                        labelService.getLabels(projectId, 1, 100).blockingGet();
-                                if (resp.isSuccessful() && resp.body() != null) {
-                                    java.util.Map<String, com.gl4a.gitlab.model.GitLabLabel> byName =
-                                            new java.util.HashMap<>();
-                                    for (com.gl4a.gitlab.model.GitLabLabel l : resp.body()) {
-                                        if (l.name != null) byName.put(l.name, l);
-                                    }
-                                    projectLabelsByName.put(projectId, byName);
+                    com.gl4a.gitlab.service.GitLabMergeRequestService mrService =
+                            ServiceFactory.get(
+                                    com.gl4a.gitlab.service.GitLabMergeRequestService.class,
+                                    false);
+                    // Issues and MRs alike: iids[] with with_labels_details=true, one
+                    // request per project, GitLab's own colours for exactly these labels.
+                    // MRs matched names against the project's first 100 labels, so the rest
+                    // were grey on big projects (#354).
+                    java.util.Map<Long, java.util.Map<Integer, java.util.List<com.gl4a.gitlab.model.GitLabLabel>>>
+                            labelMap = new java.util.HashMap<>();
+                    for (java.util.Map.Entry<Long, java.util.List<Integer>> entry
+                            : iidsByProject.entrySet()) {
+                        try {
+                            retrofit2.Response<java.util.List<GitLabIssue>> resp =
+                                    (mIsMR
+                                            ? mrService.getMergeRequestsByIidsAsIssues(
+                                                    entry.getKey(), entry.getValue(), true, 100)
+                                            : labelService.getIssuesByIids(
+                                                    entry.getKey(), entry.getValue(), true, 100))
+                                            .blockingGet();
+                            if (resp.isSuccessful() && resp.body() != null) {
+                                java.util.Map<Integer, java.util.List<com.gl4a.gitlab.model.GitLabLabel>> m =
+                                        new java.util.HashMap<>();
+                                for (GitLabIssue ei : resp.body()) {
+                                    if (ei.labelNames != null) m.put(ei.iid, ei.labelNames);
                                 }
-                            } catch (Exception ignored) {}
-                        }
-                        for (GitLabIssue issue : issues) {
-                            java.util.Map<String, com.gl4a.gitlab.model.GitLabLabel> byName =
-                                    projectLabelsByName.get(issue.projectId);
-                            if (byName != null && issue.labelNames != null) {
-                                for (com.gl4a.gitlab.model.GitLabLabel ml : issue.labelNames) {
-                                    com.gl4a.gitlab.model.GitLabLabel full = byName.get(ml.name);
-                                    if (full != null) {
-                                        ml.color = full.color;
-                                        ml.textColor = full.textColor;
-                                    }
-                                }
+                                labelMap.put(entry.getKey(), m);
                             }
-                        }
-                    } else {
-                        // Issues: use iids[] with with_labels_details=true for batch enrichment.
-                        java.util.Map<Long, java.util.Map<Integer, java.util.List<com.gl4a.gitlab.model.GitLabLabel>>>
-                                labelMap = new java.util.HashMap<>();
-                        for (java.util.Map.Entry<Long, java.util.List<Integer>> entry
-                                : iidsByProject.entrySet()) {
-                            try {
-                                retrofit2.Response<java.util.List<GitLabIssue>> resp =
-                                        labelService.getIssuesByIids(
-                                                entry.getKey(), entry.getValue(), true, 100)
-                                                .blockingGet();
-                                if (resp.isSuccessful() && resp.body() != null) {
-                                    java.util.Map<Integer, java.util.List<com.gl4a.gitlab.model.GitLabLabel>> m =
-                                            new java.util.HashMap<>();
-                                    for (GitLabIssue ei : resp.body()) {
-                                        if (ei.labelNames != null) m.put(ei.iid, ei.labelNames);
-                                    }
-                                    labelMap.put(entry.getKey(), m);
-                                }
-                            } catch (Exception ignored) {}
-                        }
-                        for (GitLabIssue issue : issues) {
-                            java.util.Map<Integer, java.util.List<com.gl4a.gitlab.model.GitLabLabel>> m =
-                                    labelMap.get(issue.projectId);
-                            if (m != null && m.containsKey(issue.iid)) {
-                                issue.labelNames = m.get(issue.iid);
-                            }
+                        } catch (Exception ignored) {}
+                    }
+                    for (GitLabIssue issue : issues) {
+                        java.util.Map<Integer, java.util.List<com.gl4a.gitlab.model.GitLabLabel>> m =
+                                labelMap.get(issue.projectId);
+                        if (m != null && m.containsKey(issue.iid)) {
+                            issue.labelNames = m.get(issue.iid);
                         }
                     }
                 }
@@ -560,8 +535,11 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
             final GitLabSearchService service = ServiceFactory.get(GitLabSearchService.class, bypassCache);
             return service.searchIssues("issues", mQuery, page, 25)
                     .map(response -> {
-                        if (response.isSuccessful())
+                        if (response.isSuccessful()) {
+                            // Labels as names only: their colours in one query (#354)
+                            com.gl4a.utils.LabelColors.attach(response.body());
                             return Response.success(ApiHelpers.toPage(response));
+                        }
                         return Response.<GitLabPage<GitLabIssue>>error(response.errorBody(), response.raw());
                     });
         }

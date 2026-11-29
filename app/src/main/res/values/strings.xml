@@ -67,7 +67,6 @@
     <string name="other_info">Other information</string>
     <string name="view">View</string>
     <string name="readme">README</string>
-    <string name="save">Save</string>
     <string name="delete">Delete</string>
     <string name="reply">Reply</string>
     <string name="reply_selected">Reply (Selected)</string>
@@ -152,6 +151,17 @@
     <string name="issue_time_spent_of_estimate">Spent %1$s of %2$s estimate</string>
     <string name="issue_time_spent">Spent %1$s</string>
     <string name="issue_time_estimate">Estimate %1$s</string>
+    <!-- The issue edit and create screen's fields (#348) -->
+    <string name="issue_edit_none">None</string>
+    <string name="issue_edit_no_parent">No parent</string>
+    <string name="issue_edit_no_iteration">No iteration</string>
+    <string name="issue_start_date">Start date</string>
+    <string name="issue_due_date">Due date</string>
+    <string name="issue_confidential">Confidential</string>
+    <string name="issue_edit_time_estimate_hint">Estimate, e.g. 2h 30m</string>
+    <string name="issue_edit_time_spent_hint">Add time spent, e.g. 1h</string>
+    <string name="issue_edit_no_time">No time spent or estimate</string>
+    <string name="issue_edit_weight_invalid">A whole number, or empty for none</string>
     <string name="link_not_openable">Link could not be opened</string>
     <string name="download_created">Created %1$s</string>
     <string name="download_mobile_warning_title">Mobile connection download</string>
@@ -525,9 +535,37 @@
     <string name="issue_error_edit_milestone">Editing milestone \'%1$s\' failed</string>
     <string name="issue_error_delete_milestone">Deletion of milestone failed</string>
     <string name="issue_error_milestone_title">Please enter a title</string>
-    <string name="issue_label_new">New Label</string>
-    <string name="issue_milestone_new">New Milestone</string>
-    <string name="issue_milestone_edit">Edit Milestone</string>
+    <string name="issue_label_new">New label</string>
+    <!-- The Labels page and New / Edit label, as on GitLab (#359) -->
+    <string name="issue_label_edit">Edit label</string>
+    <string name="label_actions">Label actions</string>
+    <string name="label_create">Create label</string>
+    <string name="label_save_changes">Save changes</string>
+    <string name="label_description">Description (optional)</string>
+    <string name="label_background_color">Background colour</string>
+    <string name="label_color_hex">Colour, as #rrggbb</string>
+    <string name="label_error_color">Enter a colour as #rrggbb, e.g. #6699cc</string>
+    <string name="label_custom_color">Custom colour</string>
+    <string name="label_preview_placeholder">Label</string>
+    <!-- GitLab's suggested label colours, in the order of LabelEditActivity.SUGGESTED_COLORS -->
+    <string-array name="label_suggested_color_names">
+        <item>Magenta-pink</item>
+        <item>Crimson</item>
+        <item>Rose red</item>
+        <item>Dark coral</item>
+        <item>Carrot orange</item>
+        <item>Titanium yellow</item>
+        <item>Green-cyan</item>
+        <item>Dark sea green</item>
+        <item>Blue-gray</item>
+        <item>Lavender</item>
+        <item>Dark violet</item>
+        <item>Deep violet</item>
+        <item>Charcoal grey</item>
+        <item>Gray</item>
+    </string-array>
+    <string name="issue_milestone_new">New milestone</string>
+    <string name="issue_milestone_edit">Edit milestone</string>
     <string name="issue_milestone_open_issues">%d open</string>
     <string name="issue_milestone_closed_issues">%d closed</string>
     <string name="issue_milestone_close_message">Do you really want to close this milestone?</string>
@@ -549,6 +587,15 @@
     <string name="issue_clear_milestone">No milestone</string>
     <string name="issue_clear_assignee">No assignee</string>
     <string name="issue_no_labels">No labels assigned</string>
+    <!-- The shared label, milestone and member picker (#354) -->
+    <string name="picker_nothing_found">Nothing found</string>
+    <string name="picker_none_labels">No labels in this project</string>
+    <string name="picker_none_milestones">No open milestones in this project</string>
+    <string name="picker_none_members">No members in this project</string>
+    <string name="picker_none_statuses">No statuses for this item</string>
+    <string name="picker_none_iterations">No open iterations in this group</string>
+    <string name="picker_none_parents">No open epics in this group</string>
+    <string name="picker_load_failed">Couldn\'t load from GitLab. Tap to try again.</string>
     <string name="issue_milestone_due_date">Due Date</string>
     <string name="issue_milestone_due_unset">No date set</string>
     <string name="issue_comment_hint">Comment on this issue</string>
@@ -816,6 +863,8 @@
     <string name="debug_clear_logs">Clear logs</string>
     <string name="debug_no_logs">No log entries — enable logging and reproduce the issue first</string>
     <string name="debug_logs_cleared">Logs cleared</string>
+    <string name="debug_clear_logs_confirm">Clear the debug log? It can\'t be undone.</string>
+    <string name="debug_clear_logs_action">Clear</string>
     <!-- Groups (#103) -->
     <string name="group">Group</string>
     <string name="group_projects">Projects</string>
@@ -884,6 +933,8 @@
     <string name="media_full_screen">Full screen</string>
     <!-- Project About, as on GitLab web (#271) -->
     <string name="commit_author_avatar">Commit author\'s avatar</string>
+    <!-- A user's picture, opened large when tapped (#358) -->
+    <string name="profile_picture">Profile picture</string>
     <string name="repo_created_on">Created on %1$s</string>
     <string name="repo_shortcut_license">License</string>
     <string name="repo_last_commit_meta">%1$s · %2$s</string>

@@ -98,8 +98,10 @@ public final class MarkdownStyle {
     public static String webViewPage(Context context, String html, String extraCss) {
         String body = html.replaceAll("(?i)<table\\b", "<div class=\"table-scroll\"><table")
                 .replaceAll("(?i)</table>", "</table></div>");
+        // Where its wide blocks are, so a fast swipe on one isn't taken by tabs (#353)
         return "<html><head><style>" + of(context).webViewCss() + extraCss
-                + "</style></head><body>" + body + "</body></html>";
+                + "</style></head><body>" + body
+                + "<script>" + SidewaysDrags.BLOCKS_SCRIPT + "</script></body></html>";
     }
 
     /**

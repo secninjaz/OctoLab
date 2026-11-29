@@ -191,6 +191,18 @@ public class RxUtils {
                 if (error instanceof IOException) {
                     snackbar.setText(context.getString(R.string.snackbar_network_error, errorMessage))
                             .setAction(R.string.retry, view -> retryProcessor.onNext(0));
+                } else if (error instanceof ApiRequestException
+                        && ((ApiRequestException) error).getGitLabReason() != null) {
+                    // GitLab's own reason, e.g. "Label already exists": not the app's error,
+                    // so not the "copy the log for the developers" text (#156)
+                    snackbar
+                        .setText(context.getString(R.string.snackbar_gitlab_api_error, errorMessage,
+                                ((ApiRequestException) error).getGitLabReason()))
+                        .setDuration(LONG_ERROR_SNACKBAR_DURATION_MS)
+                        .setAction(
+                            R.string.snackbar_copy_error_msg_action,
+                            view -> IntentUtils.copyToClipboard(context, "GitLab error", error.getMessage())
+                        );
                 } else if (error instanceof ApiRequestException) {
                     snackbar
                         .setText(context.getString(R.string.snackbar_application_error, errorMessage))

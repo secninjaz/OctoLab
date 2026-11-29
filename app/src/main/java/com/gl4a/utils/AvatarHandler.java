@@ -79,11 +79,15 @@ public class AvatarHandler {
         return size * LOGO_CORNER_FRACTION;
     }
 
-    private static LruCache<Long, Bitmap> sCache;
+    // Keyed by cacheKey(): server and id, not the id alone (#356)
+    private static LruCache<String, Bitmap> sCache;
     private static int sNextRequestId = 1;
 
     private static class Request {
         long id;
+        // The GitLab server the picture belongs to (instanceFolder) and its cache key (#356)
+        String instance;
+        String key;
         String url;
         String email;        // used to call /api/v4/avatar?email= if primary URL fails
         String fallbackUrl;  // Gravatar URL, tried if Avatar API also fails
@@ -109,10 +113,11 @@ public class AvatarHandler {
 
     /** Shows {@code request}'s saved picture as soon as it's read, before any download. */
     private static void readFromDisk(int requestId, Request request) {
+        String instance = request.instance;
         long id = request.id;
         request.disk = sDiskReader.submit(() -> {
             Context ctx = com.gl4a.Gl4Application.get();
-            Bitmap bitmap = ctx != null ? loadAvatarFromDisk(ctx, id) : null;
+            Bitmap bitmap = ctx != null ? loadAvatarFromDisk(ctx, instance, id) : null;
             if (bitmap != null) {
                 sHandler.obtainMessage(MSG_DISK_LOADED, requestId, 0, bitmap).sendToTarget();
             }
@@ -320,7 +325,7 @@ public class AvatarHandler {
             // Seed LruCache so same-session requests for this id get an instant hit.
             synchronized (AvatarHandler.class) {
                 if (sCache == null) return;
-                if (sCache.get(request.id) == null) sCache.put(request.id, diskBitmap);
+                if (sCache.get(request.key) == null) sCache.put(request.key, diskBitmap);
             }
             // Apply the same logo treatment as processResult so disk-cache hits render
             // identically to network-loaded bitmaps (fixes first-load circle crop).
@@ -342,7 +347,7 @@ public class AvatarHandler {
             if (request != null) {
                 if (bitmap != null) {
                     synchronized (AvatarHandler.class) {
-                        sCache.put(request.id, bitmap);
+                        sCache.put(request.key, bitmap);
                     }
                     if (changed) {
                         for (ViewDelegate view : request.views) {
@@ -360,15 +365,16 @@ public class AvatarHandler {
                     // stay on initials when a cached avatar exists from a previous session.
                     Bitmap fallback;
                     synchronized (AvatarHandler.class) {
-                        fallback = (sCache != null) ? sCache.get(request.id) : null;
+                        fallback = (sCache != null) ? sCache.get(request.key) : null;
                     }
                     if (fallback == null) {
                         Context ctx = com.gl4a.Gl4Application.get();
-                        fallback = (ctx != null) ? loadAvatarFromDisk(ctx, request.id) : null;
+                        fallback = (ctx != null)
+                                ? loadAvatarFromDisk(ctx, request.instance, request.id) : null;
                         if (fallback != null) {
                             synchronized (AvatarHandler.class) {
-                                if (sCache != null && sCache.get(request.id) == null) {
-                                    sCache.put(request.id, fallback);
+                                if (sCache != null && sCache.get(request.key) == null) {
+                                    sCache.put(request.key, fallback);
                                 }
                             }
                         }
@@ -421,6 +427,17 @@ public class AvatarHandler {
     }
 
     /**
+     * {@link #assignAvatar(ImageView, String, long, String)} for a picture of another server
+     * than the active account's, e.g. an account in an account picker: kept under that
+     * server, as its ids are its own (#356). {@code instanceUrl} null → the active server.
+     */
+    public static void assignAvatar(ImageView view, String userName, long userId, String url,
+            @Nullable String instanceUrl) {
+        assignAvatarInternal(new ImageViewDelegate(view), userName, userId, url, null, false,
+                instanceUrl);
+    }
+
+    /**
      * Like {@link #assignAvatar} but uses a rounded-rectangle clip (20% corner radius) instead
      * of a full circle. Use for project/group logos whose content extends to the image corners.
      */
@@ -462,7 +479,10 @@ public class AvatarHandler {
         ImageViewDelegate delegate = new ImageViewDelegate(view);
         removeOldRequest(delegate);
 
-        Bitmap cached = loadBitmapFromCache(view.getContext(), cacheId);
+        // The active account's server: the address is looked up there (#356)
+        String instance = instanceFolder(null);
+        String key = cacheKey(instance, cacheId);
+        Bitmap cached = loadBitmapFromCache(view.getContext(), key);
         if (cached != null) {
             applyAvatarToView(delegate, cached, false);
             return;
@@ -470,7 +490,7 @@ public class AvatarHandler {
 
         view.setImageDrawable(new DefaultAvatarDrawable(userName, email));
 
-        Request existing = getRequestForId(cacheId);
+        Request existing = getRequestForKey(key);
         if (existing != null) {
             existing.views.add(delegate);
             return;
@@ -479,6 +499,8 @@ public class AvatarHandler {
         int requestId = sNextRequestId++;
         Request request = new Request();
         request.id = cacheId;
+        request.instance = instance;
+        request.key = key;
         request.url = buildGravatarUrl(email); // Gravatar as fallback when API fails
         request.email = email;
         request.apiFirst = true;
@@ -627,7 +649,10 @@ public class AvatarHandler {
         ImageViewDelegate delegate = new ImageViewDelegate(view);
         removeOldRequest(delegate);
 
-        Bitmap cached = loadBitmapFromCache(view.getContext(), cacheId);
+        // Project ids are per server: the active account's (#356)
+        String instance = instanceFolder(null);
+        String key = cacheKey(instance, cacheId);
+        Bitmap cached = loadBitmapFromCache(view.getContext(), key);
         if (cached != null) {
             // Project avatar — rounded-square clip (20% radius), matching RepositoryAdapter.
             Bitmap logo = fitLogoToSquare(cached);
@@ -638,7 +663,7 @@ public class AvatarHandler {
 
         view.setImageDrawable(new DefaultAvatarDrawable(projectName, projectId, true));
 
-        Request existing = getRequestForId(cacheId);
+        Request existing = getRequestForKey(key);
         if (existing != null) {
             existing.views.add(delegate);
             return;
@@ -647,6 +672,8 @@ public class AvatarHandler {
         int requestId = sNextRequestId++;
         Request request = new Request();
         request.id = cacheId;
+        request.instance = instance;
+        request.key = key;
         request.projectId = projectId;
         request.apiFirst = true; // worker checks projectId > 0 and uses project path
         request.isLogo = true; // project avatar — rounded-square, not a full circle
@@ -826,29 +853,43 @@ public class AvatarHandler {
         // Resolving it here, before it reaches the shared fetch pipeline, means every
         // other caller (project logos, comment authors, etc., which pass usernames that
         // aren't necessarily one of the app's own logged-in accounts) is unaffected.
+        String instanceUrl = com.gl4a.Gl4Application.get().getInstanceUrlForLogin(userName);
         if (avatarUrl != null && avatarUrl.startsWith("/")) {
-            avatarUrl = com.gl4a.Gl4Application.get().getInstanceUrlForLogin(userName) + avatarUrl;
+            avatarUrl = instanceUrl + avatarUrl;
         }
-        assignAvatarInternal(new MenuItemDelegate(context, item), userName, userId, avatarUrl, null);
+        // Kept under the account's own server too: its user id is that server's (#356)
+        assignAvatarInternal(new MenuItemDelegate(context, item), userName, userId, avatarUrl,
+                null, false, instanceUrl);
     }
 
     public static Bitmap loadUserAvatarSynchronously(Context context, GitLabUser user) {
+        return loadUserAvatarSynchronously(context, user, null);
+    }
+
+    /**
+     * @param instanceUrl the server {@code user} is on (a notification's own account's), as
+     *                    user ids are per server (#356); null → the active account's
+     */
+    public static Bitmap loadUserAvatarSynchronously(Context context, GitLabUser user,
+            @Nullable String instanceUrl) {
         if (user == null) {
             return null;
         }
-        Bitmap cachedBitmap = loadBitmapFromCache(context, user.id());
+        String instance = instanceFolder(instanceUrl);
+        String key = cacheKey(instance, user.id());
+        Bitmap cachedBitmap = loadBitmapFromCache(context, key);
         if (cachedBitmap != null) {
             return cachedBitmap;
         }
         try {
-            String avatarUrl = makeUrl(user.avatarUrl(), user.id());
+            String avatarUrl = makeUrl(onServer(user.avatarUrl(), instanceUrl), user.id());
             if (avatarUrl == null) return null;
             Bitmap bitmap = fetchBitmap(avatarUrl);
             if (bitmap != null) {
                 synchronized (AvatarHandler.class) {
-                    sCache.put(user.id(), bitmap);
+                    sCache.put(key, bitmap);
                 }
-                saveToDisk(user.id(), bitmap);
+                saveToDisk(instance, user.id(), bitmap);
             }
             return bitmap;
         } catch (Exception e) {
@@ -856,14 +897,137 @@ public class AvatarHandler {
         }
     }
 
-    private static Bitmap loadBitmapFromCache(Context context, long id) {
+    /**
+     * The picture {@code view} shows, or null when it shows initials or nothing: what a
+     * {@link com.gl4a.fragment.PicturePreviewDialogFragment} starts from at once (#358).
+     */
+    @Nullable
+    public static Bitmap shownBitmap(ImageView view) {
+        Drawable d = view.getDrawable();
+        if (d instanceof TransitionDrawable) {
+            // Crossfading from initials: the picture is the last layer
+            TransitionDrawable transition = (TransitionDrawable) d;
+            d = transition.getDrawable(transition.getNumberOfLayers() - 1);
+        }
+        if (d instanceof RoundedBitmapDrawable) {
+            return ((RoundedBitmapDrawable) d).getBitmap();
+        }
+        if (d instanceof android.graphics.drawable.BitmapDrawable) {
+            return ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
+        }
+        return null;
+    }
+
+    /**
+     * A picture's large version, about {@code sizePx} on its longer side, for a preview (#358).
+     * Blocking, so call it off the main thread; one request, and not kept in the avatar caches
+     * or on disk, which are for small avatars.
+     */
+    public static Bitmap fetchLargePicture(String avatarUrl, int sizePx) throws IOException {
+        String url = largePictureUrl(avatarUrl, sizePx);
+        if (url == null) {
+            throw new IOException("No picture URL");
+        }
+        return fetchBitmap(url, com.gl4a.Gl4Application.get().getInstanceUrl(), sizePx);
+    }
+
+    /**
+     * {@code url} asking for the picture large: GitLab's ?width= (and any s= or size=) dropped,
+     * so GitLab sends the uploaded picture as it is; Gravatar asked for {@code sizePx} (#358).
+     */
+    @Nullable
+    static String largePictureUrl(@Nullable String url, int sizePx) {
+        if (url == null || url.isEmpty()) {
+            return null;
+        }
+        if (url.startsWith("/")) {
+            url = com.gl4a.Gl4Application.get().getInstanceUrl() + url;
+        }
+        Uri uri = Uri.parse(url);
+        Uri.Builder builder = uri.buildUpon().clearQuery();
+        for (String name : uri.getQueryParameterNames()) {
+            if (name.equals("width") || name.equals("s") || name.equals("size")) {
+                continue;
+            }
+            for (String value : uri.getQueryParameters(name)) {
+                builder.appendQueryParameter(name, value);
+            }
+        }
+        String host = uri.getHost();
+        if (host != null && host.endsWith("gravatar.com")) {
+            // Gravatar's largest size is 2048
+            builder.appendQueryParameter("s", String.valueOf(Math.min(sizePx, 2048)));
+        }
+        return builder.toString();
+    }
+
+    private static Bitmap loadBitmapFromCache(Context context, String key) {
         synchronized (AvatarHandler.class) {
             if (sCache == null) {
                 initialize(context);
             }
-            return sCache.get(id);
+            return sCache.get(key);
         }
     }
+
+    // ── Per-server keys (#356) ───────────────────────────────────────────────
+    // User, project and group ids are per GitLab server: user 1 on gitlab.com and user 1 on a
+    // self-hosted server are different people. Pictures were kept by id alone, so two accounts
+    // on different servers sharing a number showed one picture, flipping between them. Every
+    // picture is now kept under its server and its id: in memory, in flight and on the phone.
+    // Only where it is kept changes; the id itself (and the initials' colour) stays as it was.
+
+    // instanceUrl → instanceFolder(), worked out once per address
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> sInstanceFolders =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The server a picture belongs to, as a folder name ("gitlab.com",
+     * "git.example.org_8443"): scheme, host, port and path, lower case. {@code instanceUrl}
+     * null → the active account's server.
+     */
+    private static String instanceFolder(@Nullable String instanceUrl) {
+        if (instanceUrl == null) instanceUrl = com.gl4a.Gl4Application.get().getInstanceUrl();
+        String folder = sInstanceFolders.get(instanceUrl);
+        if (folder == null) {
+            folder = toInstanceFolder(instanceUrl);
+            sInstanceFolders.put(instanceUrl, folder);
+        }
+        return folder;
+    }
+
+    private static String toInstanceFolder(String instanceUrl) {
+        String trimmed = instanceUrl.trim();
+        Uri uri = Uri.parse(trimmed);
+        String host = uri.getHost();
+        StringBuilder name = new StringBuilder();
+        if (host == null || host.isEmpty()) {
+            name.append(trimmed);
+        } else {
+            String scheme = uri.getScheme();
+            if (scheme != null && !"https".equalsIgnoreCase(scheme)) {
+                name.append(scheme).append('_');
+            }
+            name.append(host);
+            if (uri.getPort() != -1) name.append('_').append(uri.getPort());
+            // A server under a path (https://example.org/gitlab) is a server of its own
+            String path = uri.getPath();
+            if (path != null) {
+                while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
+                name.append(path);
+            }
+        }
+        String folder = name.toString().toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9.-]", "_");
+        // Never "", "." or "..": always a folder inside avatars/
+        return folder.isEmpty() || folder.startsWith(".") ? "_" + folder : folder;
+    }
+
+    /** The key of the picture with cache id {@code id} on server {@code instance}. */
+    private static String cacheKey(String instance, long id) {
+        return instance + "/" + id;
+    }
+    // ── end per-server keys ──────────────────────────────────────────────────
 
     private static void assignAvatarInternal(ViewDelegate view,
             String userName, long userId, String url, String email) {
@@ -872,9 +1036,18 @@ public class AvatarHandler {
 
     private static void assignAvatarInternal(ViewDelegate view,
             String userName, long userId, String url, String email, boolean isLogo) {
+        assignAvatarInternal(view, userName, userId, url, email, isLogo, null);
+    }
+
+    /** @param instanceUrl the server the picture is of; null → the active account's (#356) */
+    private static void assignAvatarInternal(ViewDelegate view,
+            String userName, long userId, String url, String email, boolean isLogo,
+            @Nullable String instanceUrl) {
         removeOldRequest(view);
 
-        Bitmap bitmap = loadBitmapFromCache(view.getContext(), userId);
+        String instance = instanceFolder(instanceUrl);
+        String key = cacheKey(instance, userId);
+        Bitmap bitmap = loadBitmapFromCache(view.getContext(), key);
         if (bitmap != null) {
             if (isLogo) {
                 Bitmap logo = fitLogoToSquare(bitmap);
@@ -893,13 +1066,13 @@ public class AvatarHandler {
             return;
         }
 
-        Request request = getRequestForId(userId);
+        Request request = getRequestForKey(key);
         if (request != null) {
             request.views.add(view);
             return;
         }
 
-        String resolvedUrl = makeUrl(url, userId);
+        String resolvedUrl = makeUrl(onServer(url, instanceUrl), userId);
         // Gravatar fallback: used when the primary URL is unavailable or auth-restricted.
         String gravatarFallback = buildGravatarUrl(email);
         if (resolvedUrl == null && gravatarFallback == null) {
@@ -913,6 +1086,8 @@ public class AvatarHandler {
         int requestId = sNextRequestId++;
         request = new Request();
         request.id = userId;
+        request.instance = instance;
+        request.key = key;
         request.url = resolvedUrl;
         request.email = (email != null && !email.trim().isEmpty()) ? email.trim() : null;
         request.fallbackUrl = gravatarFallback;
@@ -937,9 +1112,9 @@ public class AvatarHandler {
         // Use 10% of the available memory or 1MB for the cache, whatever is larger
         final int limit = Math.max(maxMemory / 10, 1024);
 
-        sCache = new LruCache<Long, Bitmap>(limit) {
+        sCache = new LruCache<String, Bitmap>(limit) {
             @Override
-            protected int sizeOf(Long key, Bitmap value) {
+            protected int sizeOf(String key, Bitmap value) {
                 final long sizeInBytes = value.getAllocationByteCount();
                 return (int) (sizeInBytes / 1024);
             }
@@ -1019,7 +1194,7 @@ public class AvatarHandler {
     }
 
     private static String fetchJsonString(OkHttpClient client, String url) throws IOException {
-        okhttp3.Request req = new okhttp3.Request.Builder().url(url).build();
+        okhttp3.Request req = PictureRequestGate.pictureRequest().url(url).build();
         try (okhttp3.Response resp = client.newCall(req).execute()) {
             if (!resp.isSuccessful() || resp.body() == null) return null;
             return resp.body().string();
@@ -1082,7 +1257,7 @@ public class AvatarHandler {
                 + android.net.Uri.encode(email) + "&per_page=1";
 
         OkHttpClient client = ServiceFactory.getImageHttpClient();
-        okhttp3.Request request = new okhttp3.Request.Builder().url(apiUrl).build();
+        okhttp3.Request request = PictureRequestGate.pictureRequest().url(apiUrl).build();
 
         try (okhttp3.Response response = client.newCall(request).execute()) {
             if (!response.isSuccessful()) throw new IOException("Users API HTTP " + response.code());
@@ -1144,7 +1319,7 @@ public class AvatarHandler {
                 + android.net.Uri.encode(email) + "&size=" + sMaxImageSizePx;
 
         OkHttpClient client = ServiceFactory.getImageHttpClient();
-        okhttp3.Request request = new okhttp3.Request.Builder().url(apiUrl).build();
+        okhttp3.Request request = PictureRequestGate.pictureRequest().url(apiUrl).build();
 
         try (okhttp3.Response response = client.newCall(request).execute()) {
             if (!response.isSuccessful()) {
@@ -1178,6 +1353,18 @@ public class AvatarHandler {
         } catch (java.security.NoSuchAlgorithmException e) {
             return null;
         }
+    }
+
+    /**
+     * {@code url} made absolute against {@code instanceUrl}, the server the picture is of, when
+     * it's relative (/uploads/…); unchanged otherwise, or with no server given (#356): it was
+     * completed with the active server's address, so another server's user N got this one's.
+     */
+    private static String onServer(@Nullable String url, @Nullable String instanceUrl) {
+        if (url == null || instanceUrl == null || !url.startsWith("/")) return url;
+        String base = instanceUrl.endsWith("/")
+                ? instanceUrl.substring(0, instanceUrl.length() - 1) : instanceUrl;
+        return base + url;
     }
 
     private static String makeUrl(String url, long userId) {
@@ -1255,11 +1442,11 @@ public class AvatarHandler {
         view.setDrawable(d);
     }
 
-    private static Request getRequestForId(long id) {
+    private static Request getRequestForKey(String key) {
         int count = sRequests.size();
         for (int i = 0; i < count; i++) {
             Request request = sRequests.valueAt(i);
-            if (request.id == id) {
+            if (key.equals(request.key)) {
                 return request;
             }
         }
@@ -1288,13 +1475,19 @@ public class AvatarHandler {
 
     private static Bitmap fetchBitmap(String url, @Nullable String instanceBase)
             throws IOException {
+        return fetchBitmap(url, instanceBase, 0);
+    }
+
+    /** @param maxSizePx > 0: decoded at no less than this, halving a larger picture (#358) */
+    private static Bitmap fetchBitmap(String url, @Nullable String instanceBase, int maxSizePx)
+            throws IOException {
         // gitlab.com and some self-hosted instances return relative avatar URLs (e.g. /uploads/...).
         // OkHttp requires an absolute URL; prepend the instance base URL when the path is relative.
         if (url != null && url.startsWith("/")) {
             if (instanceBase != null) url = instanceBase + url;
         }
         OkHttpClient client = ServiceFactory.getImageHttpClient();
-        okhttp3.Request request = new okhttp3.Request.Builder()
+        okhttp3.Request request = PictureRequestGate.pictureRequest()
                 .url(url)
                 .build();
 
@@ -1318,8 +1511,24 @@ public class AvatarHandler {
         // Avatar images are small (60–180px requested via ?s=). Simple decode is sufficient —
         // the previous two-pass inSampleSize approach returned null when image dimensions were
         // smaller than sMaxImageSizePx (ratio = 0 in integer division).
-        Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        if (maxSizePx > 0) {
+            // A large picture for a preview: halved while still at least maxSizePx, so an
+            // uploaded picture far larger than the screen doesn't take its full memory (#358)
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, options);
+            int longer = Math.max(options.outWidth, options.outHeight);
+            int sample = 1;
+            while (longer / sample > maxSizePx) {
+                sample *= 2;
+            }
+            options.inJustDecodeBounds = false;
+            options.inSampleSize = sample;
+        }
+        Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length, options);
         if (bitmap == null) {
+            // In the debug log: a download that came but isn't a picture
+            DebugLogger.get().log("Image", "Not a picture (" + data.length + " bytes): " + url);
             throw new IOException("BitmapFactory could not decode image from " + url);
         }
         bitmap.setDensity(0);
@@ -1327,21 +1536,21 @@ public class AvatarHandler {
     }
 
     // ── Disk avatar cache ────────────────────────────────────────────────────
-    // Bitmaps are persisted to filesDir/avatars/{id}.png as a stale-while-revalidate
-    // placeholder. On app restart, assignAvatarInternal() shows the disk bitmap
-    // immediately (no initials flash) but still triggers a background network fetch
-    // so the avatar is always refreshed from the server each session.
+    // Bitmaps are persisted to filesDir/avatars/{server}/{id}.png (see instanceFolder,
+    // #356) as a stale-while-revalidate placeholder. On app restart, assignAvatarInternal()
+    // shows the disk bitmap immediately (no initials flash) but still triggers a background
+    // network fetch so the avatar is always refreshed from the server each session.
 
-    private static File avatarFile(Context ctx, long id) {
-        File dir = new File(ctx.getFilesDir(), "avatars");
+    private static File avatarFile(Context ctx, String instance, long id) {
+        File dir = new File(new File(ctx.getFilesDir(), "avatars"), instance);
         dir.mkdirs();
         return new File(dir, id + ".png");
     }
 
-    private static void saveToDisk(long id, Bitmap bitmap) {
+    private static void saveToDisk(String instance, long id, Bitmap bitmap) {
         Context ctx = com.gl4a.Gl4Application.get();
         if (ctx == null || bitmap == null) return;
-        try (FileOutputStream fos = new FileOutputStream(avatarFile(ctx, id))) {
+        try (FileOutputStream fos = new FileOutputStream(avatarFile(ctx, instance, id))) {
             bitmap.compress(Bitmap.CompressFormat.PNG, 90, fos);
         } catch (Exception e) {
             Log.d(TAG, "Failed to save avatar to disk for id=" + id);
@@ -1349,23 +1558,52 @@ public class AvatarHandler {
     }
 
     /**
-     * Reads the persisted avatar for userId from disk, or null if none.
+     * Reads the persisted avatar for id on server {@code instance} from disk, or null if none.
      * Does NOT populate the LruCache — the caller decides what to do with it.
      */
     @Nullable
-    static Bitmap loadAvatarFromDisk(Context context, long id) {
-        File f = new File(new File(context.getFilesDir(), "avatars"), id + ".png");
+    static Bitmap loadAvatarFromDisk(Context context, String instance, long id) {
+        File f = new File(new File(new File(context.getFilesDir(), "avatars"), instance),
+                id + ".png");
         if (!f.exists()) return null;
         return BitmapFactory.decodeFile(f.getAbsolutePath());
     }
 
     /**
-     * No-op stub kept for call-site compatibility. Disk is read on demand in
-     * assignAvatarInternal(); pre-loading into the LruCache would suppress the
+     * Called once at app start, off the main thread. Does not pre-load pictures: disk is read
+     * on demand in assignAvatarInternal(); pre-loading into the LruCache would suppress the
      * background network refresh that keeps avatars up-to-date.
+     *
+     * <p>Deletes the pictures saved before they were kept per server, directly in avatars/:
+     * which server's they were can't be told, so one could be another account's person (#356).
+     * They download again once, with initials until then. Only a list of a few folders after.
      */
     public static void prewarmFromDisk(Context context) {
-        // Intentionally empty — see loadAvatarFromDisk() / assignAvatarInternal().
+        File dir = new File(context.getFilesDir(), "avatars");
+        File[] old = dir.listFiles();
+        if (old == null) return;
+        // With every account on one server, the saved pictures are that server's: moved into
+        // its folder, so an update doesn't download them all again at once (a burst gitlab.com
+        // refused). Accounts on several servers: they can't be told apart, so removed (#356)
+        java.util.Set<String> servers = new java.util.HashSet<>();
+        com.gl4a.Gl4Application app = com.gl4a.Gl4Application.get();
+        for (String login : app.getAllLogins()) {
+            String url = app.getInstanceUrlForLogin(login);
+            if (url != null) servers.add(instanceFolder(url));
+        }
+        File into = servers.size() == 1 ? new File(dir, servers.iterator().next()) : null;
+        if (into != null) {
+            //noinspection ResultOfMethodCallIgnored
+            into.mkdirs();
+        }
+        for (File file : old) {
+            if (!file.isFile() || !file.getName().endsWith(".png")) continue;
+            File moved = into != null ? new File(into, file.getName()) : null;
+            if (moved == null || moved.exists() || !file.renameTo(moved)) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
     }
     // ── end disk avatar cache ────────────────────────────────────────────────
 
@@ -1456,7 +1694,7 @@ public class AvatarHandler {
                     }
                     boolean changed = bitmap != null
                             && (diskBitmap == null || !bitmap.sameAs(diskBitmap));
-                    if (changed && req != null) saveToDisk(req.id, bitmap);
+                    if (changed && req != null) saveToDisk(req.instance, req.id, bitmap);
                     sHandler.obtainMessage(MSG_LOADED, requestId, changed ? 1 : 0, bitmap)
                             .sendToTarget();
                     break;

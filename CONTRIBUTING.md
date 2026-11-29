@@ -38,6 +38,18 @@ Please do **not** open a public issue for security vulnerabilities. See [SECURIT
 - Ensure the app builds: `./gradlew assembleDebug`
 - Test on a real device or emulator with a GitLab account
 
+## Releasing (maintainers)
+
+Changes go under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) as they're made. To release, from the repository's root:
+
+```bash
+scripts/prepare_release.sh X.Y.Z
+```
+
+It sets `versionName` and the next `versionCode` in `app/build.gradle`, turns `## [Unreleased]` into `## [X.Y.Z] - <today>` (with a new empty `## [Unreleased]` above), and writes F-Droid's "What's new" (`metadata/en-US/changelogs/<versionCode>.txt`, at most 500 characters). It commits, tags and pushes nothing: review the changes, then make the signed release commit and tag `vX.Y.Z` as usual.
+
+On a `vX.Y.Z` tag, CI's `check:release` job (`scripts/check_release.py`) fails within a minute if the version, the changelog section or the F-Droid text doesn't match, or the `versionCode` isn't above the previous release's; nothing is published then.
+
 ## Code Style
 
 - Java, Android conventions

@@ -27,6 +27,24 @@ import com.gl4a.utils.MarkdownStyle;
 import com.gl4a.utils.StringUtils;
 
 public class MarkdownPreviewWebView extends WebView implements NestedScrollingChild2 {
+    // The shared sideways-drag handling (#353), kept when another touch listener is set: the
+    // comment editor sets its own on the preview, which replaced it
+    @androidx.annotation.Nullable
+    private OnTouchListener mSidewaysDrags;
+
+    @Override
+    public void setOnTouchListener(OnTouchListener listener) {
+        final OnTouchListener drags = mSidewaysDrags;
+        if (drags == null || listener == null || listener == drags) {
+            super.setOnTouchListener(listener != null ? listener : drags);
+            return;
+        }
+        super.setOnTouchListener((v, event) -> {
+            drags.onTouch(v, event);
+            return listener.onTouch(v, event);
+        });
+    }
+
     private final NestedScrollingChildHelper mChildHelper;
     private final int[] mScrollOffset = new int[2];
     private final int[] mScrollConsumed = new int[2];
@@ -59,6 +77,9 @@ public class MarkdownPreviewWebView extends WebView implements NestedScrollingCh
 
         if (!isInEditMode()) {
             initWebViewSettings(getSettings());
+            // A wide code block or table keeps a sideways swipe at any speed; elsewhere
+            // swipes behave as before (#353)
+            mSidewaysDrags = com.gl4a.utils.SidewaysDrags.keepOnScrollingBlocks(this);
             setWebViewClient(getUrlHandlingClient());
             setBackgroundColor(android.graphics.Color.TRANSPARENT);
             showPage("");

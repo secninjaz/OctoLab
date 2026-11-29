@@ -1029,7 +1029,10 @@ public class NotificationsWorker extends Worker {
             android.graphics.Bitmap icon = icons.get(key);
             if (icon == null && !icons.containsKey(key)) {
                 icon = AvatarHandler.withProjectBadge(
-                        AvatarHandler.loadUserAvatarSynchronously(context, todo.author),
+                        // Kept under the to-do's own account's server: user ids are per
+                        // server (#356)
+                        AvatarHandler.loadUserAvatarSynchronously(context, todo.author,
+                                com.gl4a.Gl4Application.get().getInstanceUrlForLogin(accountLogin)),
                         projectLogo(todo, accountLogin, logos), largeIconSize(context));
                 icons.put(key, icon);
             }

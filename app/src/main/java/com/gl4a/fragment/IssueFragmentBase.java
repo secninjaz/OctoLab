@@ -601,11 +601,7 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
     }
 
     private CharSequence formatDate(String date) {
-        java.util.Date parsed = StringUtils.parseIsoDate(date);
-        return parsed != null ? android.text.format.DateUtils.formatDateTime(getActivity(),
-                parsed.getTime(), android.text.format.DateUtils.FORMAT_SHOW_DATE
-                        | android.text.format.DateUtils.FORMAT_SHOW_YEAR
-                        | android.text.format.DateUtils.FORMAT_UTC) : date;
+        return com.gl4a.utils.WorkItemWidgets.formatDate(getActivity(), date);
     }
 
     /** The parent row, opening the parent on tap; left as it is without a link. */
@@ -643,138 +639,29 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         bindTextRow(R.id.time_container, R.id.tv_time, text);
     }
 
-    // %s: the work item's container, read as project. Kept apart from the "Edited by" query:
-    // a widget type GitLab doesn't know (GitLab Free, older versions) fails the whole query
-    private static final String WORK_ITEM_ROWS_QUERY =
-            "query($path: ID!, $iid: String!) { project: %s(fullPath: $path) {"
-            + " workItems(iid: $iid) { nodes { widgets {"
-            + " ... on WorkItemWidgetStatus { status { name } }"
-            + " ... on WorkItemWidgetHierarchy { parent { title webUrl } }"
-            + " ... on WorkItemWidgetWeight { weight }"
-            + " ... on WorkItemWidgetIteration { iteration { title startDate dueDate } }"
-            + " ... on WorkItemWidgetStartAndDueDate { startDate dueDate }"
-            + " ... on WorkItemWidgetHealthStatus { healthStatus }"
-            + " } } } } }";
-
-    // The same, without the paid tiers' widgets: when GitLab doesn't know one of those
-    // (GitLab Free, older versions), parent and dates still show
-    private static final String WORK_ITEM_ROWS_FREE_QUERY =
-            "query($path: ID!, $iid: String!) { project: %s(fullPath: $path) {"
-            + " workItems(iid: $iid) { nodes { widgets {"
-            + " ... on WorkItemWidgetHierarchy { parent { title webUrl } }"
-            + " ... on WorkItemWidgetStartAndDueDate { startDate dueDate }"
-            + " } } } } }";
-
-    /** What the work item query found; null fields weren't set or weren't answered. */
-    private static class WorkItemRows {
-        String status;
-        String parentTitle;
-        String parentUrl;
-        Integer weight;
-        String iteration;
-        String startDate;
-        String dueDate;
-        String healthStatus;
-    }
-
     /**
      * Status, parent, weight, iteration, dates and health from the issue's work item (#344),
      * best effort: if GitLab can't answer, the rows keep what REST had. Not for merge
-     * requests, which aren't work items.
+     * requests, which aren't work items. Kept apart from the "Edited by" query: a widget type
+     * GitLab doesn't know (GitLab Free, older versions) fails the whole query, so the shared
+     * query, also the edit screen's, asks once more without those (#348).
      */
     private void loadWorkItemRows() {
         String path = getWorkItemContainerPath();
         if (isMergeRequestView() || path == null) {
             return;
         }
-        workItemRowsQuery(path, WORK_ITEM_ROWS_QUERY)
-                // GitLab answered with errors and no data: a widget it doesn't have; once more
-                // without the paid tiers' ones
-                .flatMap(response -> response.get("data") == null
-                        ? workItemRowsQuery(path, WORK_ITEM_ROWS_FREE_QUERY)
-                        : io.reactivex.Single.just(response))
-                .map(IssueFragmentBase::workItemRowsOf)
+        com.gl4a.utils.WorkItemWidgets.load(getWorkItemContainer(), path, mIssue.number())
                 .compose(RxUtils::doInBackground)
                 .subscribe(rows -> {
                     if (isAdded() && mListHeaderView != null) {
                         showWorkItemRows(rows);
                     }
-                }, error -> android.util.Log.d(Gl4Application.LOG_TAG,
+                }, error -> com.gl4a.utils.DebugLogger.get().error("UI",
                         "Work item details unavailable", error));
     }
 
-    private io.reactivex.Single<Map<String, Object>> workItemRowsQuery(String path,
-            String query) {
-        Map<String, Object> variables = new HashMap<>();
-        variables.put("path", path);
-        variables.put("iid", String.valueOf(mIssue.number()));
-        Map<String, Object> body = new HashMap<>();
-        body.put("query", String.format(query, getWorkItemContainer()));
-        body.put("variables", variables);
-        return ServiceFactory.getGraphQL(com.gl4a.gitlab.service.GitLabGraphQLService.class)
-                .rawQuery(body)
-                .map(ApiHelpers::throwOnFailure);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static WorkItemRows workItemRowsOf(Map<String, Object> response) {
-        WorkItemRows rows = new WorkItemRows();
-        Object data = response != null ? response.get("data") : null;
-        Object project = data instanceof Map ? ((Map<String, Object>) data).get("project") : null;
-        Object workItems = project instanceof Map
-                ? ((Map<String, Object>) project).get("workItems") : null;
-        Object nodes = workItems instanceof Map
-                ? ((Map<String, Object>) workItems).get("nodes") : null;
-        if (!(nodes instanceof List)) {
-            return rows;
-        }
-        for (Object node : (List<?>) nodes) {
-            Object widgets = node instanceof Map ? ((Map<String, Object>) node).get("widgets")
-                    : null;
-            if (!(widgets instanceof List)) continue;
-            for (Object w : (List<?>) widgets) {
-                if (!(w instanceof Map)) continue;
-                Map<String, Object> widget = (Map<String, Object>) w;
-                Object status = widget.get("status");
-                if (status instanceof Map) {
-                    rows.status = stringOf(((Map<String, Object>) status).get("name"));
-                }
-                Object parent = widget.get("parent");
-                if (parent instanceof Map) {
-                    rows.parentTitle = stringOf(((Map<String, Object>) parent).get("title"));
-                    rows.parentUrl = stringOf(((Map<String, Object>) parent).get("webUrl"));
-                }
-                Object weight = widget.get("weight");
-                if (weight instanceof Number) {
-                    rows.weight = ((Number) weight).intValue();
-                }
-                Object iteration = widget.get("iteration");
-                if (iteration instanceof Map) {
-                    Map<String, Object> it = (Map<String, Object>) iteration;
-                    String title = stringOf(it.get("title"));
-                    rows.iteration = title != null ? title
-                            : StringUtils.formatShortDateRange(Gl4Application.get(),
-                                    stringOf(it.get("startDate")), stringOf(it.get("dueDate")));
-                }
-                if (widget.containsKey("startDate") || widget.containsKey("dueDate")) {
-                    rows.startDate = stringOf(widget.get("startDate"));
-                    rows.dueDate = stringOf(widget.get("dueDate"));
-                }
-                String health = stringOf(widget.get("healthStatus"));
-                if (health != null) {
-                    rows.healthStatus = health;
-                }
-            }
-        }
-        return rows;
-    }
-
-    @androidx.annotation.Nullable
-    private static String stringOf(@androidx.annotation.Nullable Object value) {
-        return value instanceof String && !((String) value).isEmpty() ? (String) value : null;
-    }
-
-    private void showWorkItemRows(WorkItemRows rows) {
+    private void showWorkItemRows(com.gl4a.utils.WorkItemWidgets.Fields rows) {
         bindTextRow(R.id.status_container, R.id.tv_status, rows.status);
         bindParentRow(rows.parentTitle, rows.parentUrl);
         if (mIssue.weight == null && rows.weight != null) {
@@ -785,14 +672,7 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         if (rows.startDate != null || rows.dueDate != null) {
             bindDatesRow(rows.startDate, rows.dueDate);
         }
-        int health = 0;
-        if ("onTrack".equals(rows.healthStatus)) {
-            health = R.string.issue_health_on_track;
-        } else if ("needsAttention".equals(rows.healthStatus)) {
-            health = R.string.issue_health_needs_attention;
-        } else if ("atRisk".equals(rows.healthStatus)) {
-            health = R.string.issue_health_at_risk;
-        }
+        int health = com.gl4a.utils.WorkItemWidgets.healthStatusName(rows.healthStatus);
         bindTextRow(R.id.health_container, R.id.tv_health,
                 health != 0 ? getString(health) : null);
     }
@@ -843,7 +723,10 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
 
     @androidx.annotation.Nullable
     protected String getWorkItemContainerPath() {
-        return mRepoOwner != null && mRepoName != null ? mRepoOwner + "/" + mRepoName : null;
+        // The one project path the description already uses: opened from a list with only the
+        // project's number, owner/repo aren't known, so status, start date and health weren't
+        // asked for until a refresh brought them (#348)
+        return getProjectPath();
     }
 
     /**

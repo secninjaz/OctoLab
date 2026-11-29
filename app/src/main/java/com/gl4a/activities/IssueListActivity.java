@@ -39,20 +39,18 @@ import com.gl4a.BaseFragmentPagerActivity;
 import com.gl4a.Gl4Application;
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
+import com.gl4a.fragment.GitLabPickerDialogFragment;
 import com.gl4a.fragment.IssueListFragment;
 import com.gl4a.fragment.LoadingListFragmentBase;
 import com.gl4a.fragment.SingleChoiceDialogFragment;
-import com.gl4a.gitlab.model.GitLabIssue;
 import com.gl4a.gitlab.model.GitLabLabel;
 import com.gl4a.gitlab.model.GitLabMilestone;
 import com.gl4a.gitlab.model.GitLabUser;
-import com.gl4a.gitlab.service.GitLabIssueService;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.SingleFactory;
 import com.gl4a.utils.UiUtils;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -62,7 +60,8 @@ import io.reactivex.Single;
 public class IssueListActivity extends BaseFragmentPagerActivity implements
         View.OnClickListener, LoadingListFragmentBase.OnRecyclerViewCreatedListener,
         SearchView.OnCloseListener, SearchView.OnQueryTextListener,
-        MenuItem.OnActionExpandListener, SingleChoiceDialogFragment.Callback {
+        MenuItem.OnActionExpandListener, SingleChoiceDialogFragment.Callback,
+        GitLabPickerDialogFragment.Callback {
     public static Intent makeIntent(Context context, String repoOwner, String repoName) {
         return makeIntent(context, repoOwner, repoName, -1L, false);
     }
@@ -99,6 +98,11 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
     private String mSelectedLabel;
     private String mSelectedMilestone;
     private String mSelectedAssignee;
+    // The picked label, milestone and assignee, shown checked at the top of their picker
+    // even when beyond its loaded pages (#354)
+    private GitLabPickerDialogFragment.Item mSelectedLabelItem;
+    private GitLabPickerDialogFragment.Item mSelectedMilestoneItem;
+    private GitLabPickerDialogFragment.Item mSelectedAssigneeItem;
     private String mSearchQuery;
     private boolean mSearchMode;
     private boolean mSearchIsExpanded;
@@ -108,9 +112,6 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
     private MenuItem mRemoveFilterButton;
     private IssueListFragment mOpenFragment;
     private Boolean mIsCollaborator;
-    private List<GitLabLabel> mLabels;
-    private List<GitLabMilestone> mMilestones;
-    private List<GitLabUser> mAssignees;
     private long mProjectId = -1L;
 
     private final IssueListFragment.SortDrawerHelper mSortHelper =
@@ -122,6 +123,9 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
     private static final String STATE_KEY_SELECTED_MILESTONE = "selected_milestone";
     private static final String STATE_KEY_SELECTED_LABEL = "selected_label";
     private static final String STATE_KEY_SELECTED_ASSIGNEE = "selected_assignee";
+    private static final String STATE_KEY_SELECTED_LABEL_ITEM = "selected_label_item";
+    private static final String STATE_KEY_SELECTED_MILESTONE_ITEM = "selected_milestone_item";
+    private static final String STATE_KEY_SELECTED_ASSIGNEE_ITEM = "selected_assignee_item";
     private static final String STATE_KEY_PARTICIPATING_STATUS = "participating_status";
 
     private static final String LIST_QUERY = "is:%s %s repo:%s/%s %s %s %s %s %s";
@@ -157,6 +161,11 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
             mSelectedMilestone = savedInstanceState.getString(STATE_KEY_SELECTED_MILESTONE);
             mSelectedLabel = savedInstanceState.getString(STATE_KEY_SELECTED_LABEL);
             mSelectedAssignee = savedInstanceState.getString(STATE_KEY_SELECTED_ASSIGNEE);
+            mSelectedLabelItem = savedInstanceState.getParcelable(STATE_KEY_SELECTED_LABEL_ITEM);
+            mSelectedMilestoneItem =
+                    savedInstanceState.getParcelable(STATE_KEY_SELECTED_MILESTONE_ITEM);
+            mSelectedAssigneeItem =
+                    savedInstanceState.getParcelable(STATE_KEY_SELECTED_ASSIGNEE_ITEM);
             mSelectedParticipatingStatus = savedInstanceState.getInt(STATE_KEY_PARTICIPATING_STATUS);
         }
 
@@ -215,9 +224,9 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
 
     @Override
     public void onRefresh() {
-        mAssignees = null;
-        mMilestones = null;
-        mLabels = null;
+        GitLabPickerDialogFragment.forget(this, "assigneeselect");
+        GitLabPickerDialogFragment.forget(this, "milestoneselect");
+        GitLabPickerDialogFragment.forget(this, "labelselect");
         mIsCollaborator = null;
         updateRightNavigationDrawer();
         loadCollaboratorStatus(true);
@@ -226,19 +235,29 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
 
     @Override
     public void onItemSelected(String tag, int position, String entry) {
+        if ("participatingselect".equals(tag)) {
+            mSelectedParticipatingStatus = position;
+        }
+        onFilterUpdated();
+    }
+
+    /** As before (#354): "Any …" (0) = null, "No …" (1) = "", else the name or username. */
+    @Override
+    public void onPickerItemSelected(String tag, int fixedIndex,
+            @Nullable GitLabPickerDialogFragment.Item item) {
+        String fixedValue = fixedIndex == 1 ? "" : null;
         switch (tag) {
             case "labelselect":
-                mSelectedLabel = position == 0 ? null : position == 1 ? "" : entry;
+                mSelectedLabel = item != null ? item.name : fixedValue;
+                mSelectedLabelItem = item;
                 break;
             case "milestoneselect":
-                mSelectedMilestone = position == 0 ? null : position == 1 ? "" : entry;
+                mSelectedMilestone = item != null ? item.name : fixedValue;
+                mSelectedMilestoneItem = item;
                 break;
             case "assigneeselect":
-                mSelectedAssignee = position == 0 ? null
-                        : position == 1 ? "" : mAssignees.get(position - 2).username;
-                break;
-            case "participatingselect":
-                mSelectedParticipatingStatus = position;
+                mSelectedAssignee = item != null ? item.username : fixedValue;
+                mSelectedAssigneeItem = item;
                 break;
         }
         onFilterUpdated();
@@ -253,6 +272,9 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
         outState.putString(STATE_KEY_SELECTED_MILESTONE, mSelectedMilestone);
         outState.putString(STATE_KEY_SELECTED_LABEL, mSelectedLabel);
         outState.putString(STATE_KEY_SELECTED_ASSIGNEE, mSelectedAssignee);
+        outState.putParcelable(STATE_KEY_SELECTED_LABEL_ITEM, mSelectedLabelItem);
+        outState.putParcelable(STATE_KEY_SELECTED_MILESTONE_ITEM, mSelectedMilestoneItem);
+        outState.putParcelable(STATE_KEY_SELECTED_ASSIGNEE_ITEM, mSelectedAssigneeItem);
         outState.putInt(STATE_KEY_PARTICIPATING_STATUS, mSelectedParticipatingStatus);
     }
 
@@ -485,6 +507,9 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
         mSelectedMilestone = null;
         mSelectedAssignee = null;
         mSelectedLabel = null;
+        mSelectedMilestoneItem = null;
+        mSelectedAssigneeItem = null;
+        mSelectedLabelItem = null;
         mSelectedParticipatingStatus = 0;
         onFilterUpdated();
     }
@@ -587,116 +612,65 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
         }
     }
 
-    private void showLabelsDialog() {
-        final ArrayList<String> labels = new ArrayList<>();
-        int selected = mSelectedLabel != null && mSelectedLabel.isEmpty() ? 1 : 0;
-
-        labels.add(getString(R.string.issue_filter_by_any_label));
-        labels.add(getString(R.string.issue_filter_by_no_label));
-
-        for (GitLabLabel label : mLabels) {
-            labels.add(label.name());
-            if (TextUtils.equals(mSelectedLabel, label.name())) {
-                selected = labels.size() - 1;
-            }
-        }
-
-        SingleChoiceDialogFragment.show(this, labels,
-                R.string.issue_filter_by_label, selected, "labelselect");
-    }
-
-    private void showMilestonesDialog() {
-        final ArrayList<String> milestones = new ArrayList<>();
-        int selected = mSelectedMilestone != null && mSelectedMilestone.isEmpty() ? 1 : 0;
-
-        milestones.add(getString(R.string.issue_filter_by_any_milestone));
-        milestones.add(getString(R.string.issue_filter_by_no_milestone));
-
-        for (GitLabMilestone milestone : mMilestones) {
-            milestones.add(milestone.title());
-            if (TextUtils.equals(mSelectedMilestone, milestone.title())) {
-                selected = milestones.size() - 1;
-            }
-        }
-
-        SingleChoiceDialogFragment.show(this, milestones,
-                R.string.issue_filter_by_milestone, selected, "milestoneselect");
-    }
-
     private void onFilterUpdated() {
         invalidateFragments();
         updateRemoveFilterButtonVisibility();
         updateRightNavigationDrawer();
     }
 
-    private void showAssigneesDialog() {
-        final ArrayList<String> assignees = new ArrayList<>();
-        int selected = mSelectedAssignee != null && mSelectedAssignee.isEmpty() ? 1 : 0;
-
-        assignees.add(getString(R.string.issue_filter_by_any_assignee));
-        assignees.add(getString(R.string.issue_filter_by_no_assignee));
-
-        for (GitLabUser user : mAssignees) {
-            assignees.add(user.login());
-            if (user.login().equalsIgnoreCase(mSelectedAssignee)) {
-                selected = assignees.size() - 1;
-            }
-        }
-
-        SingleChoiceDialogFragment.show(this, assignees,
-                R.string.issue_filter_by_assignee, selected, "assigneeselect");
-    }
-
     private void filterAssignee() {
-        if (mAssignees != null) {
-            showAssigneesDialog();
-        } else {
-            var service = ServiceFactory.getForFullPagedLists(GitLabIssueService.class, false);
-            // GitLab: project members are potential assignees; fall back to getLabels/project members
-            // TODO: GitLab does not have a direct assignee listing endpoint — use project members
-            var projectService = ServiceFactory.getForFullPagedLists(
-                    com.gl4a.gitlab.service.GitLabProjectService.class, false);
-            registerTemporarySubscription(projectId().flatMap(id -> projectService.getAllMembers(id, 1, 100))
-                    .<List<GitLabUser>>map(ApiHelpers::throwOnFailure)
-                    .compose(RxUtils::doInBackground)
-                    .compose(RxUtils.<List<GitLabUser>>wrapWithProgressDialog(this, R.string.loading_msg))
-                    .subscribe(assignees -> {
-                        mAssignees = assignees;
-                        showAssigneesDialog();
-                    }, this::handleLoadFailure));
-        }
+        showFilterPicker("assigneeselect", GitLabPickerDialogFragment.KIND_MEMBER,
+                R.string.issue_filter_by_assignee, R.string.issue_filter_by_any_assignee,
+                R.string.issue_filter_by_no_assignee, mSelectedAssignee, mSelectedAssigneeItem);
     }
 
     private void filterMilestone() {
-        if (mMilestones != null) {
-            showMilestonesDialog();
-        } else {
-            var service = ServiceFactory.getForFullPagedLists(GitLabIssueService.class, false);
-            registerTemporarySubscription(projectId().flatMap(id -> service.getMilestones(id, "active", 1, 100))
-                    .<List<GitLabMilestone>>map(ApiHelpers::throwOnFailure)
-                    .compose(RxUtils::doInBackground)
-                    .compose(RxUtils.<List<GitLabMilestone>>wrapWithProgressDialog(this, R.string.loading_msg))
-                    .subscribe(milestones -> {
-                        mMilestones = milestones;
-                        showMilestonesDialog();
-                    }, this::handleLoadFailure));
-        }
+        showFilterPicker("milestoneselect", GitLabPickerDialogFragment.KIND_MILESTONE,
+                R.string.issue_filter_by_milestone, R.string.issue_filter_by_any_milestone,
+                R.string.issue_filter_by_no_milestone, mSelectedMilestone,
+                mSelectedMilestoneItem);
     }
 
     private void filterLabel() {
-        if (mLabels != null) {
-            showLabelsDialog();
-        } else {
-            var service = ServiceFactory.getForFullPagedLists(GitLabIssueService.class, false);
-            registerTemporarySubscription(projectId().flatMap(id -> service.getLabels(id, 1, 100))
-                    .<List<GitLabLabel>>map(ApiHelpers::throwOnFailure)
-                    .compose(RxUtils::doInBackground)
-                    .compose(RxUtils.<List<GitLabLabel>>wrapWithProgressDialog(this, R.string.loading_msg))
-                    .subscribe(labels -> {
-                        mLabels = labels;
-                        showLabelsDialog();
-                    }, this::handleLoadFailure));
+        showFilterPicker("labelselect", GitLabPickerDialogFragment.KIND_LABEL,
+                R.string.issue_filter_by_label, R.string.issue_filter_by_any_label,
+                R.string.issue_filter_by_no_label, mSelectedLabel, mSelectedLabelItem);
+    }
+
+    /**
+     * The shared picker (#354), "Any …" and "No …" first and the current filter checked: the
+     * project's whole list a page at a time and GitLab's search, not just its first 100.
+     */
+    private void showFilterPicker(String tag, int kind, @StringRes int titleResId,
+            @StringRes int anyResId, @StringRes int noneResId, String selected,
+            GitLabPickerDialogFragment.Item selectedItem) {
+        int selectedFixed = selected == null ? 0 : selected.isEmpty() ? 1 : -1;
+        GitLabPickerDialogFragment.Item picked = selectedFixed < 0
+                ? pickedItem(kind, selected, selectedItem) : null;
+        List<String> fixed = Arrays.asList(getString(anyResId), getString(noneResId));
+        Single<Long> projectId = projectId().compose(RxUtils::doInBackground);
+        if (mProjectId <= 0) {
+            // Found on GitLab first (#330): shown as loading meanwhile, as before (#354)
+            projectId = projectId.compose(RxUtils.wrapWithProgressDialog(this, R.string.loading_msg));
         }
+        registerTemporarySubscription(projectId
+                .subscribe(id -> GitLabPickerDialogFragment.showSingle(this, tag, kind, id,
+                        titleResId, fixed, selectedFixed, picked, 0),
+                        this::handleLoadFailure));
+    }
+
+    /** The filter's value as the picker's item; from the value alone if the item wasn't kept. */
+    private static GitLabPickerDialogFragment.Item pickedItem(int kind, String value,
+            @Nullable GitLabPickerDialogFragment.Item item) {
+        if (item != null) return item;
+        if (kind == GitLabPickerDialogFragment.KIND_MEMBER) {
+            return GitLabPickerDialogFragment.Item.of(GitLabUser.create(value, 0));
+        }
+        if (kind == GitLabPickerDialogFragment.KIND_MILESTONE) {
+            return GitLabPickerDialogFragment.Item.of(
+                    GitLabMilestone.builder().title(value).build());
+        }
+        return GitLabPickerDialogFragment.Item.of(GitLabLabel.builder().name(value).build());
     }
 
     /**

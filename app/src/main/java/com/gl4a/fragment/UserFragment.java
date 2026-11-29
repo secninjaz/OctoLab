@@ -46,7 +46,6 @@ import com.gl4a.utils.AvatarHandler;
 import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.StringUtils;
 import com.gl4a.widget.OverviewRow;
-import com.vdurmont.emoji.EmojiParser;
 
 import java.util.Collection;
 import java.util.List;
@@ -118,6 +117,12 @@ public class UserFragment extends LoadingFragmentBase implements
     private void fillData() {
         ImageView gravatar = mContentView.findViewById(R.id.iv_gravatar);
         AvatarHandler.assignAvatar(gravatar, mUser);
+        // Tapping the picture opens it large; with no picture (initials) nothing opens (#358)
+        if (mUser.avatarUrl() != null) {
+            gravatar.setContentDescription(getString(R.string.profile_picture));
+            gravatar.setOnClickListener(v -> PicturePreviewDialogFragment.show(this, gravatar,
+                    mUser.avatarUrl(), getString(R.string.profile_picture)));
+        }
 
         OverviewRow joinDateRow = mContentView.findViewById(R.id.join_date_row);
         if (mUser.createdAt != null) {
@@ -180,7 +185,7 @@ public class UserFragment extends LoadingFragmentBase implements
         fillTextView(R.id.tv_website, mUser.blog());
         fillTextView(R.id.tv_company, mUser.company());
         fillTextView(R.id.tv_location, mUser.location());
-        fillTextView(R.id.tv_bio, mUser.bio() != null ? EmojiParser.parseToUnicode(mUser.bio()) : null);
+        fillTextView(R.id.tv_bio, mUser.bio() != null ? StringUtils.withEmoji(mUser.bio()) : null);
     }
 
     private static int orZero(Integer count) {

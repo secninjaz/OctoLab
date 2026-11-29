@@ -293,6 +293,8 @@ public abstract class WebViewerActivity extends BaseActivity implements
         content.append("document.getElementById('content').innerHTML = html;");
         // Images tap open as in comments (#281)
         content.append(com.gl4a.utils.MarkdownImages.LINK_SCRIPT);
+        // Which drags a wide code block or table keeps, where the view asks (#353)
+        content.append(com.gl4a.utils.SidewaysDrags.BLOCKS_SCRIPT);
         content.append("</script></body></html>");
         return content.toString();
     }

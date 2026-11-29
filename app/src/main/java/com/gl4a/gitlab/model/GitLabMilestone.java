@@ -29,8 +29,21 @@ public class GitLabMilestone implements Parcelable {
     public String description() { return description; }
     public String state() { return state; }
 
-    /** Returns the due-date as a Date; null if not set. */
-    public Date dueOn() { return mDueOnDate; }
+    /**
+     * The due date as a Date; null if not set. The one GitLab sent (due_date) unless one was
+     * picked here: only a picked one was read, so a saved due date showed as "No date set"
+     * when the milestone was opened again (#360).
+     */
+    public Date dueOn() {
+        if (mDueOnDate != null || dueDate == null || dueDate.length() < 10) return mDueOnDate;
+        try {
+            java.text.SimpleDateFormat format =
+                    new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+            return format.parse(dueDate.substring(0, 10));
+        } catch (java.text.ParseException e) {
+            return null;
+        }
+    }
 
     public int openIssues() { 
         if (totalIssues == null || closedIssues == null) return 0;
@@ -58,7 +71,13 @@ public class GitLabMilestone implements Parcelable {
         public Builder state(String s) { milestone.state = s; return this; }
         public Builder title(String t) { milestone.title = t; return this; }
         public Builder description(String d) { milestone.description = d; return this; }
-        public Builder dueOn(Date d) { milestone.mDueOnDate = d; return this; }
+        public Builder dueOn(Date d) {
+            milestone.mDueOnDate = d;
+            // GitLab's date goes with it, so unsetting isn't undone by the one it sent
+            milestone.dueDate = d != null ? new java.text.SimpleDateFormat("yyyy-MM-dd",
+                    java.util.Locale.US).format(d) : null;
+            return this;
+        }
         public GitLabMilestone build() { return milestone; }
     }
 

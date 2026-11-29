@@ -41,7 +41,10 @@ public class IssueLabelSpan extends ReplacementSpan {
     public IssueLabelSpan(Context context, GitLabLabel label, boolean withMargin) {
         super();
         mBgColor = ApiHelpers.colorForLabel(label);
-        mFgColor = UiUtils.textColorForBackground(context, mBgColor);
+        // GitLab's own text colour for the label when it sent one, as GitLab shows it
+        mFgColor = label.textColor != null && !label.textColor.isEmpty()
+                ? ApiHelpers.parseGitLabColor(label.textColor)
+                : UiUtils.textColorForBackground(context, mBgColor);
         mValueBgColor = themeColor(context, android.R.attr.colorBackground);
         mValueFgColor = themeColor(context, android.R.attr.textColorPrimary);
 
