@@ -132,7 +132,8 @@ public abstract class DiffViewerActivity<C extends GitLabComment> extends WebVie
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mRepoOwner + "/" + mRepoName;
+        // GitLab's display name for the project, as on its own screen (#157)
+        return com.gl4a.utils.ProjectTitles.project(this, mRepoOwner, mRepoName);
     }
 
     @Override
@@ -205,7 +206,10 @@ public abstract class DiffViewerActivity<C extends GitLabComment> extends WebVie
         content.append("</title>");
         HtmlUtils.writeCssInclude(content, "diff", cssTheme);
         // Added and removed lines in the theme's diff colours, as every diff in the app (#274)
-        content.append("<style>").append(com.gl4a.utils.MarkdownStyle.of(this).diffViewCss())
+        com.gl4a.utils.MarkdownStyle style = com.gl4a.utils.MarkdownStyle.of(this);
+        content.append("<style>").append(style.diffViewCss())
+                // Suggested changes in comments, as in the merge request's Overview (#368)
+                .append(style.suggestionPageCss())
                 .append("</style>");
         HtmlUtils.writeScriptInclude(content, "codeutils");
         content.append("</head><body");
@@ -286,7 +290,9 @@ public abstract class DiffViewerActivity<C extends GitLabComment> extends WebVie
                                     ApiHelpers.getUserDisplayName(this, comment.user())) + "</b>",
                             StringUtils.formatRelativeTime(DiffViewerActivity.this,
                                     comment.createdAt(), true)));
-                    content.append("</div>").append(comment.bodyHtml());
+                    // Suggested changes as GitLab web shows them (#368); otherwise as before
+                    content.append("</div>").append(
+                            com.gl4a.utils.SuggestedChanges.localHtml(comment));
                     content.append("</div>");
                 }
             }

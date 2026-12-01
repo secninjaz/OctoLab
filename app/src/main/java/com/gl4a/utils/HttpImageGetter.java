@@ -75,8 +75,11 @@ import okhttp3.Response;
 import pl.droidsonroids.gif.GifDrawable;
 
 public class HttpImageGetter {
-    /** Above this, Phase 1's local preview is skipped for plain text (#186). */
-    private static final int LARGE_NOTE_CHARS = 20000;
+    /**
+     * Up to this, a kept rendering (#366) is converted on the main thread, so it shows at once;
+     * longer ones are converted off it, as converting them there blocked the app (#186).
+     */
+    private static final int SMALL_RENDERING_CHARS = 20000;
     /** Larger images aren't inlined as data URIs, they load from their URL (#187). */
     private static final int MAX_EMBEDDED_IMAGE_BYTES = 2 * 1024 * 1024;
     /** Image source for a video's thumbnail: this prefix, then the video's URL. */
@@ -90,6 +93,36 @@ public class HttpImageGetter {
             return value.getByteCount();
         }
     };
+
+    /** GitLab's rendering of a note or description as it was shown, see {@link #sRendered}. */
+    private static final class Rendered {
+        final String html;
+        /** GitLab's stored rendering it was made from; null if the markdown API made it. */
+        final String storedHtml;
+
+        Rendered(String html, String storedHtml) {
+            this.html = html;
+            this.storedHtml = storedHtml;
+        }
+    }
+
+    /** Larger renderings aren't kept: one would push all others out (#366). */
+    private static final int MAX_KEPT_RENDERING_CHARS = 1024 * 1024;
+
+    /**
+     * What each note and description was shown with, by its text, for the app's lifetime
+     * (#366): when its screen is made again (e.g. on turning the phone), it shows at once as
+     * it was, instead of being formatted again with a spinner and new requests. Sized in
+     * characters.
+     */
+    private static final LruCache<String, Rendered> sRendered =
+            new LruCache<String, Rendered>(4 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, Rendered value) {
+            return value.html.length();
+        }
+    };
+
     private static class GifCallback implements Drawable.Callback {
         private final List<WeakReference<TextView>> mViewRefs;
         private final Handler mHandler = new Handler();
@@ -196,6 +229,11 @@ public class HttpImageGetter {
         int mServerAttempts;
         // GitLab's stored rendering of the note, when the API returned it (#199)
         String mStoredHtml;
+        // GitLab's stored rendering is on its way (e.g. a description's, over GraphQL): the
+        // markdown API isn't asked as well, unless that fails (#366)
+        boolean mStoredHtmlPending;
+        // Where its rendering is kept for when the screen is made again (#366)
+        String mRenderedKey;
         private ImageGetterAsyncTask mTask;
         private boolean mHasStartedImageLoad;
         private boolean mResumed = true;
@@ -371,6 +409,7 @@ public class HttpImageGetter {
             mHtml = null;
             mServerRendered = false;
             mServerAttempts = 0;
+            mStoredHtmlPending = false;
             mHasStartedImageLoad = false;
         }
 
@@ -379,6 +418,7 @@ public class HttpImageGetter {
             for (int i = 0; i < mViewRefs.size(); i++) {
                 TextView view = mViewRefs.get(i).get();
                 if (view != null) {
+                    hideLoading(view);
                     view.setText(text);
                     view.setVisibility(visibility);
                 }
@@ -526,6 +566,10 @@ public class HttpImageGetter {
     public void clearHtmlCache() {
         for (ObjectInfo info : mObjectInfos.values()) {
             info.clearHtmlCache();
+            // Formatted again, e.g. on refresh: not shown as it was from before (#366)
+            if (info.mRenderedKey != null) {
+                sRendered.remove(info.mRenderedKey);
+            }
         }
         mMarkdownApiInProgress.clear();
     }
@@ -562,13 +606,30 @@ public class HttpImageGetter {
      */
     public void bindMarkdown(final TextView view, final String markdown, final Object id,
             @androidx.annotation.Nullable final String storedHtml) {
+        bindMarkdown(view, markdown, id, storedHtml, false);
+    }
+
+    /**
+     * Like {@link #bindMarkdown(TextView, String, Object, String)}. {@code storedHtmlPending}:
+     * GitLab's stored rendering hasn't come with the text but is on its way (e.g. a
+     * description's, over GraphQL); the markdown API isn't asked as well, so there's only one
+     * request for the formatted text. Bind again with it once it's there, or, if it can't be
+     * had, without it and not pending: the markdown API then renders the text (#366).
+     */
+    public void bindMarkdown(final TextView view, final String markdown, final Object id,
+            @androidx.annotation.Nullable final String storedHtml, boolean storedHtmlPending) {
         unbind(view);
         if (android.text.TextUtils.isEmpty(markdown)) {
             view.setText("");
             return;
         }
 
+        boolean isNew = !mObjectInfos.containsKey(id);
         ObjectInfo info = findOrCreateInfo(id);
+        info.mRenderedKey = renderedKey(id, markdown);
+        // Only while there's no stored rendering yet: one from before is shown meanwhile
+        info.mStoredHtmlPending = storedHtml == null && storedHtmlPending
+                && info.mStoredHtml == null;
         if (storedHtml != null && !storedHtml.equals(info.mStoredHtml)) {
             info.mStoredHtml = storedHtml;
             if (info.mServerRendered) {
@@ -584,13 +645,18 @@ public class HttpImageGetter {
         // if the ViewHolder has been recycled before the response arrives.
         view.setTag(com.gl4a.R.id.wv_table, id);
 
+        // Shown before this screen was made again (e.g. the phone turned): as it was (#366)
+        if (isNew && restoreRendering(info, view, markdown, id)) {
+            return;
+        }
+
         if (info.mHtml != null) {
             // Already rendered — apply cached content immediately.
             info.addView(view);
             // GitLab's rendering failed earlier, or its stored one has just arrived: request it,
             // even if a table from an earlier rendering is shown below (#199)
             if (!info.mServerRendered && info.mServerAttempts < MAX_SERVER_ATTEMPTS
-                    && !mMarkdownApiInProgress.contains(id)) {
+                    && !mMarkdownApiInProgress.contains(id) && !info.mStoredHtmlPending) {
                 requestServerHtml(info, markdown, id, true).subscribe();
             }
             if (info.mServerHtml != null && needsWebView(info.mServerHtml)
@@ -611,24 +677,195 @@ public class HttpImageGetter {
             return;
         }
 
-        // Phase 1: local rendering for instant text display.
-        // encode() + apply() only — do NOT start ImageGetterAsyncTask here.
-        // Images stay as loading placeholders until Phase 2 provides correct API URLs.
-        // This avoids showing error drawables for relative/broken image URLs in Phase 1.
-        // Very large notes (pasted logs, long lists) are shown as plain text until Phase 2's
-        // rendering arrives: converting them here would block the main thread (#186).
-        if (markdown.length() > LARGE_NOTE_CHARS) {
-            view.setText(markdown);
-        } else {
-            info.encode(view.getContext(), HtmlUtils.markdownToHtml(markdown));
-            info.apply(info.mHtml);
+        android.webkit.WebView wvTable = info.mServerHtml != null && view.getParent() != null
+                ? ((android.view.View) view.getParent()).findViewById(com.gl4a.R.id.wv_table)
+                : null;
+        if (wvTable != null) {
+            // Shown in the web view before (e.g. scrolled back to): shown again from what
+            // was rendered, instead of a spinner; rendered again only if GitLab's stored
+            // rendering has arrived since
+            showTableInWebView(view, wvTable, info.mServerHtml);
+            if (!info.mServerRendered && info.mServerAttempts < MAX_SERVER_ATTEMPTS
+                    && !mMarkdownApiInProgress.contains(id) && !info.mStoredHtmlPending) {
+                requestServerHtml(info, markdown, id, true).subscribe();
+            }
+            return;
+        }
+        if (info.mServerAttempts >= MAX_SERVER_ATTEMPTS && !info.mStoredHtmlPending
+                && !mMarkdownApiInProgress.contains(id)) {
+            // GitLab couldn't format it, every time: the app's own rendering instead, made off
+            // the main thread (a long note's blocked it, #186)
+            showLoading(view);
+            showLocalRendering(info, markdown);
+            return;
         }
 
+        // Phase 1: GitLab's formatted text is on its way, so the shared spinner shows in its
+        // place, whatever the length (#366): never the app's own quick rendering (or the raw
+        // text) first, which showed GitLab-only parts such as <details> and <!-- comments -->
+        // as text and then jumped to the formatted text. The app's rendering is only the
+        // fallback when GitLab's can't be had (showLocalRendering).
+        showLoading(view);
+
         // Phase 2: server-side GFM rendering with images embedded as data URIs, unless the
-        // note is already being rendered, e.g. ahead of scrolling (#152).
-        if (!mMarkdownApiInProgress.contains(id)) {
+        // note is already being rendered, e.g. ahead of scrolling (#152), or GitLab's stored
+        // rendering is on its way: one request for the formatted text, not two (#366).
+        if (!mMarkdownApiInProgress.contains(id) && !info.mStoredHtmlPending) {
             requestServerHtml(info, markdown, id, true).subscribe();
         }
+    }
+
+    /** The key of a note's or description's kept rendering, see {@link #sRendered}. */
+    private String renderedKey(Object id, String markdown) {
+        String projectPath = mProjectPath != null ? mProjectPath
+                : com.gl4a.Gl4Application.get().getCurrentProjectPath();
+        return com.gl4a.Gl4Application.get().getInstanceUrl() + '\n' + projectPath + '\n' + id
+                + '\n' + markdown.length() + ':' + markdown.hashCode();
+    }
+
+    /**
+     * The rendering kept for a note new to this screen (#366), if it's still GitLab's: not if
+     * GitLab's stored rendering has come with the note and differs from the one it was made
+     * from. GitLab's stored rendering it was made from counts as having come with the note.
+     */
+    @androidx.annotation.Nullable
+    private Rendered keptRendering(ObjectInfo info) {
+        Rendered kept = info.mRenderedKey != null ? sRendered.get(info.mRenderedKey) : null;
+        if (kept == null
+                || (info.mStoredHtml != null && !info.mStoredHtml.equals(kept.storedHtml))) {
+            return null;
+        }
+        if (kept.storedHtml != null) {
+            info.mStoredHtml = kept.storedHtml;
+            info.mStoredHtmlPending = false;
+        }
+        return kept;
+    }
+
+    /**
+     * Shows a note new to this screen as it was shown before the screen was made again, e.g.
+     * on turning the phone (#366), with no request: in the web view at once; as Android text
+     * at once if short, else once converted off the main thread (meanwhile the spinner).
+     * True if it's shown and there's nothing more to do.
+     */
+    private boolean restoreRendering(ObjectInfo info, TextView view, String markdown, Object id) {
+        if (mMarkdownApiInProgress.contains(id)) {
+            return false;
+        }
+        Rendered kept = keptRendering(info);
+        if (kept == null) {
+            return false;
+        }
+        android.webkit.WebView wvTable = needsWebView(kept.html) && view.getParent() != null
+                ? ((android.view.View) view.getParent()).findViewById(com.gl4a.R.id.wv_table)
+                : null;
+        if (wvTable != null) {
+            info.mServerHtml = kept.html;
+            info.mServerRendered = true;
+            showTableInWebView(view, wvTable, kept.html);
+            return true;
+        }
+        if (kept.html.length() <= SMALL_RENDERING_CHARS) {
+            // Short: converted here, so it shows at once, without the spinner in between
+            CharSequence encoded = HtmlUtils.encode(mContext, kept.html, info);
+            if (!android.text.TextUtils.isEmpty(encoded)) {
+                info.mServerRendered = true;
+                info.applyEncodedAndLoadImages(encoded);
+                storedHtmlWins(info, kept.storedHtml != null, id, true);
+                return true;
+            }
+        }
+        applyKeptRendering(info, markdown, id, kept, true).subscribe();
+        return false;
+    }
+
+    /**
+     * Applies a kept rendering (#366) as GitLab's are, without fetching its images again;
+     * if that fails, GitLab's rendering is asked for as usual.
+     */
+    private io.reactivex.Single<Boolean> applyKeptRendering(ObjectInfo info, String markdown,
+            Object id, Rendered kept, boolean embedImages) {
+        mMarkdownApiInProgress.add(id);
+        return applyServerHtml(info, io.reactivex.Single.just(kept.html), id, false,
+                com.gl4a.Gl4Application.get().getInstanceUrl(),
+                com.gl4a.Gl4Application.get().getAuthToken(), kept.storedHtml != null)
+                // On the main thread, as applyServerHtml ends there
+                .flatMap(applied -> applied || mDestroyed
+                        ? io.reactivex.Single.just(applied)
+                        : requestServerHtml(info, markdown, id, embedImages));
+    }
+
+    /**
+     * THE "being formatted" state of a note's or description's text, whatever its length
+     * (#366): the shared spinner (InlineLoading), one line of text tall, in place of the text,
+     * which is hidden meanwhile, so neither raw markdown nor an empty gap shows, and a one-line
+     * comment doesn't change height when its text comes. Where the text isn't in a vertical
+     * list of views (no place for the spinner without moving others), the text is only kept
+     * empty. Removed by {@link #hideLoading} once the text is shown, or the view shows
+     * something else.
+     */
+    private static void showLoading(TextView view) {
+        view.setText("");
+        if (view.getTag(com.gl4a.R.id.markdown_loading) != null) {
+            return;
+        }
+        android.view.ViewParent parent = view.getParent();
+        if (!(parent instanceof android.widget.LinearLayout)
+                || ((android.widget.LinearLayout) parent).getOrientation()
+                        != android.widget.LinearLayout.VERTICAL) {
+            return;
+        }
+        android.widget.LinearLayout list = (android.widget.LinearLayout) parent;
+        View spinner = InlineLoading.insertInText(list, list.indexOfChild(view));
+        // Marked, so the comment's content still counts as its text and web view (#256)
+        spinner.setTag(com.gl4a.R.id.markdown_loading, Boolean.TRUE);
+        view.setTag(com.gl4a.R.id.markdown_loading, spinner);
+        view.setVisibility(View.GONE);
+    }
+
+    /** Ends {@link #showLoading}: the spinner removed and the text view shown again. */
+    private static void hideLoading(TextView view) {
+        Object spinner = view.getTag(com.gl4a.R.id.markdown_loading);
+        if (spinner == null) {
+            return;
+        }
+        view.setTag(com.gl4a.R.id.markdown_loading, null);
+        InlineLoading.remove((View) spinner);
+        view.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * The fallback when GitLab couldn't format a note or description and nothing formatted is
+     * shown (#366): the app's own rendering (HtmlUtils.markdownToHtml), converted off the main
+     * thread (a long note's blocked it, #186), so the content is never lost; its plain text if
+     * even that fails. Not GitLab's: binding it again still asks GitLab while it can.
+     */
+    private void showLocalRendering(ObjectInfo info, String markdown) {
+        if (mDestroyed || markdown == null || info.mHtml != null || info.mServerHtml != null) {
+            return;
+        }
+        io.reactivex.Single.fromCallable(() -> HtmlUtils.encode(mContext,
+                        HtmlUtils.markdownToHtml(markdown), info))
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(encoded -> {
+                    if (mDestroyed || info.mHtml != null || info.mServerHtml != null) {
+                        return;
+                    }
+                    // Its images stay placeholders: their addresses may be relative, which
+                    // only GitLab's rendering resolves
+                    info.applyEncoded(encoded);
+                }, error -> {
+                    Log.w(Gl4Application.LOG_TAG, "Local markdown rendering failed", error);
+                    if (mDestroyed || info.mHtml != null || info.mServerHtml != null) {
+                        return;
+                    }
+                    for (TextView view : info.views()) {
+                        hideLoading(view);
+                        view.setText(markdown);
+                        view.setVisibility(View.VISIBLE);
+                    }
+                });
     }
 
     /**
@@ -659,6 +896,7 @@ public class HttpImageGetter {
                 .flatMap(note -> io.reactivex.Single.defer(() -> {
                     // Subscribed on the main thread, like bindMarkdown, so the in-progress
                     // set is only touched there
+                    boolean isNew = !mObjectInfos.containsKey(note.id);
                     ObjectInfo info = findOrCreateInfo(note.id);
                     if (note.storedHtml != null) {
                         info.mStoredHtml = note.storedHtml;
@@ -667,6 +905,13 @@ public class HttpImageGetter {
                             || mMarkdownApiInProgress.contains(note.id)
                             || android.text.TextUtils.isEmpty(note.markdown)) {
                         return io.reactivex.Single.just(false);
+                    }
+                    info.mRenderedKey = renderedKey(note.id, note.markdown);
+                    // Shown before this screen was made again (e.g. the phone turned): as it
+                    // was, with no request (#366)
+                    Rendered kept = isNew ? keptRendering(info) : null;
+                    if (kept != null) {
+                        return applyKeptRendering(info, note.markdown, note.id, kept, false);
                     }
                     // Text only: downloading and decoding every image (and reading every
                     // video's frame) up front slowed the whole phone down (#202)
@@ -687,9 +932,19 @@ public class HttpImageGetter {
         }
         mMarkdownApiInProgress.add(id);
         info.mServerAttempts++;
-        return applyServerHtml(info, io.reactivex.Single.just(info.mStoredHtml), id,
-                embedImages, com.gl4a.Gl4Application.get().getInstanceUrl(),
+        io.reactivex.Single<Boolean> stored = applyServerHtml(info,
+                io.reactivex.Single.just(info.mStoredHtml), id, embedImages,
+                com.gl4a.Gl4Application.get().getInstanceUrl(),
                 com.gl4a.Gl4Application.get().getAuthToken(), true);
+        if (markdown == null) {
+            return stored;
+        }
+        // Couldn't be shown and nothing formatted is (the spinner): the markdown
+        // API's rendering instead (#366). Runs on the main thread, as applyServerHtml ends there.
+        return stored.flatMap(applied -> applied || mDestroyed || info.mHtml != null
+                || info.mServerHtml != null
+                ? io.reactivex.Single.just(applied)
+                : renderOnServer(info, markdown, id, embedImages));
     }
 
     /**
@@ -736,7 +991,13 @@ public class HttpImageGetter {
                     }
                     return response.body().html;
                 });
-        return applyServerHtml(info, rendered, id, embedImages, instanceUrl, tok, false);
+        return applyServerHtml(info, rendered, id, embedImages, instanceUrl, tok, false)
+                // On the main thread, as applyServerHtml ends there
+                .doOnSuccess(applied -> {
+                    if (!applied) {
+                        showLocalRendering(info, markdown);
+                    }
+                });
     }
 
     /**
@@ -823,6 +1084,12 @@ public class HttpImageGetter {
                         return false;
                     }
                     info.mServerRendered = true;
+                    // Kept, to show at once as it is now when the screen is made again (#366)
+                    if (info.mRenderedKey != null
+                            && html.length() <= MAX_KEPT_RENDERING_CHARS) {
+                        sRendered.put(info.mRenderedKey,
+                                new Rendered(html, stored ? info.mStoredHtml : null));
+                    }
                     // Content Android text can't show as GitLab web does goes to the companion
                     // WebView (wv_table); everything else uses Html.fromHtml() via the existing
                     // encode/apply path.
@@ -900,6 +1167,10 @@ public class HttpImageGetter {
 
     private void showTableInWebView(android.view.View tvDesc,
             android.webkit.WebView wvTable, String html) {
+        // Before the height is reserved below: it's counted on the content's container (#256)
+        if (tvDesc instanceof TextView) {
+            hideLoading((TextView) tvDesc);
+        }
         tvDesc.setVisibility(android.view.View.GONE);
         wvTable.setVisibility(android.view.View.VISIBLE);
         com.gl4a.activities.WebViewerActivity.addCommonJsInterfaces(wvTable, mContext);
@@ -936,6 +1207,13 @@ public class HttpImageGetter {
                     mContext.startActivity(i);
                 }
                 return true;
+            }
+
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(
+                    android.webkit.WebView v, android.webkit.WebResourceRequest req) {
+                // GitLab's code font for code, as on GitLab web (#365)
+                return MarkdownStyle.codeFontResponse(mContext, req.getUrl());
             }
         });
         // Transparent, so the content sits on whatever is behind it (a timeline card, the
@@ -977,7 +1255,7 @@ public class HttpImageGetter {
     private static void reserveHeight(android.view.View webView, int height) {
         android.view.ViewParent parent = webView.getParent();
         if (parent instanceof android.widget.LinearLayout
-                && ((android.view.ViewGroup) parent).getChildCount() == 2) {
+                && contentChildCount((android.view.ViewGroup) parent) == 2) {
             android.view.ViewGroup.LayoutParams lp = webView.getLayoutParams();
             int margins = lp instanceof android.view.ViewGroup.MarginLayoutParams
                     ? ((android.view.ViewGroup.MarginLayoutParams) lp).topMargin
@@ -987,6 +1265,17 @@ public class HttpImageGetter {
         } else {
             webView.setMinimumHeight(height);
         }
+    }
+
+    /** The views in {@code group}, without a note's loading spinner (#366). */
+    private static int contentChildCount(android.view.ViewGroup group) {
+        int count = 0;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            if (group.getChildAt(i).getTag(com.gl4a.R.id.markdown_loading) != Boolean.TRUE) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /** Records the height each content is shown at, for {@link #showTableInWebView} (#256). */
@@ -1088,6 +1377,8 @@ public class HttpImageGetter {
     }
 
     private void unbind(final TextView view) {
+        // A spinner left from the note it showed before goes, whatever it shows now (#366)
+        hideLoading(view);
         for (ObjectInfo info : mObjectInfos.values()) {
             info.unbind(view);
         }

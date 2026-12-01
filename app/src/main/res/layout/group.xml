@@ -92,6 +92,15 @@
             android:visibility="gone"
             app:rowText="@string/group_epics" />
 
+        <!-- The group's milestones, with its subgroups' and projects', as on GitLab (#327) -->
+        <com.gl4a.widget.OverviewRow
+            android:id="@+id/tv_milestones"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/content_padding"
+            android:paddingBottom="@dimen/content_padding"
+            app:rowText="@string/issue_milestones" />
+
         <TextView
             android:id="@+id/tv_subgroups_header"
             android:layout_width="match_parent"

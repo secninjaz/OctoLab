@@ -112,6 +112,14 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
     @Override
     protected boolean isMergeRequestView() { return true; }
 
+    /** GitLab's rendering of the description, which came with the MR (render_html, #366). */
+    @androidx.annotation.Nullable
+    @Override
+    protected String getStoredDescriptionHtml() {
+        String html = mMergeRequest != null ? mMergeRequest.descriptionHtml : null;
+        return html != null && !html.isEmpty() ? html : null;
+    }
+
     public void updateState(GitLabMergeRequest mr) {
         mMergeRequest = mr;
         if (mIssue != null) {
@@ -280,9 +288,15 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
                 // Label/milestone/state changes live in resource events, not notes (#180).
                 .zipWith(com.gl4a.utils.TimelineEvents.load(projectId, true, mrIid, bypassCache),
                         com.gl4a.gitlab.model.GitLabDiscussion::flattenWithEvents)
-                // Reactions for all notes come from one GraphQL query instead of per row (#162).
-                .zipWith(com.gl4a.utils.NoteReactionsLoader.load(true, mMergeRequest.id(), bypassCache),
-                        com.gl4a.utils.NoteReactionsLoader::apply)
+                // Reactions for all notes come from one GraphQL query instead of per row (#162),
+                // with the code lines above each diff thread as GitLab web shows them (#355);
+                // in the timeline's answer, so a thread's row is drawn with its lines (#256)
+                .zipWith(com.gl4a.utils.NoteReactionsLoader.loadMergeRequest(
+                                mMergeRequest.id(), bypassCache),
+                        (comments, details) -> com.gl4a.utils.NoteReactionsLoader.apply(
+                                comments, details))
+                // Suggested changes as GitLab web shows them, from GitLab's stored HTML (#368)
+                .flatMap(com.gl4a.utils.SuggestedChanges::apply)
                 // Some users (e.g. token bots) come back named "****" (#193)
                 .map(com.gl4a.utils.MaskedNames::unmask)
                 .compose(com.gl4a.utils.RxUtils.<com.gl4a.gitlab.model.GitLabComment,

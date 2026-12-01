@@ -31,7 +31,7 @@ public final class FeedTypeIcons {
             case "Epic" -> R.drawable.epic;
             case "Commit" -> R.drawable.commit;
             case "Release" -> R.drawable.release;
-            case "Discussion" -> R.drawable.discussion;
+            case "Discussion" -> R.drawable.comments;
             default -> 0;
         };
     }

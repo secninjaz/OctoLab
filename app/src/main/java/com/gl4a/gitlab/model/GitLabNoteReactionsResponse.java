@@ -19,6 +19,33 @@ public class GitLabNoteReactionsResponse {
 
     public static class Noteable {
         @Json(name = "notes") public Notes notes;
+        // A merge request's threads with the code lines above each (#355); asked for on
+        // GitLab 19.1 and later only
+        @Json(name = "discussions") public Discussions discussions;
+    }
+
+    public static class Discussions {
+        @Json(name = "pageInfo") public PageInfo pageInfo;
+        @Json(name = "nodes") public List<Discussion> nodes;
+    }
+
+    public static class Discussion {
+        // Global ID, gid://gitlab/Discussion/<the REST discussion id>
+        @Json(name = "id") public String id;
+        // Up to 16 lines up to the commented one, as GitLab web shows them; null on a thread
+        // not on the changes' lines
+        @Json(name = "truncatedDiffLines") public List<DiffLine> truncatedDiffLines;
+    }
+
+    public static class DiffLine {
+        @Json(name = "oldLine") public Integer oldLine;
+        @Json(name = "newLine") public Integer newLine;
+        // "new", "old", or null for an unchanged line
+        @Json(name = "type") public String type;
+        // The line with its leading +, - or space
+        @Json(name = "text") public String text;
+        // The same as GitLab's syntax coloured HTML
+        @Json(name = "richText") public String richText;
     }
 
     public static class Notes {

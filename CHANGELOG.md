@@ -5,6 +5,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.5] - 2026-12-01
+
+### Added
+- Milestones for projects and groups, as on GitLab: a Milestones row on a project's About tab and on a group's page, and milestone links open in the app. The list has Open, Closed and All, search and GitLab's sort orders; each milestone shows its dates, status (Expired, Upcoming, Closed), progress and its work item and merge request counts, and in a group's list the project or group it belongs to (#157, #327)
+- A milestone's page, as on GitLab: its status, dates, title, progress, burndown and burnup charts (where GitLab has them) and description, with tabs for its work items (Unstarted, Ongoing, Completed), merge requests, participants and labels; Edit, Close, Reopen, Share, Bookmark (listed in Bookmarks), Promote to group milestone and Delete for the roles GitLab allows (#157, #327)
+- Suggested changes in comments on a merge request's changes show as on GitLab: under "Suggested change", the current lines in red with their line numbers in the old column, then the suggested lines in green with theirs in the new column (none when it suggests removing the lines), in the colours of the file's language, in the same code box and font as other code, and in the same look as the code above a comment; in the merge request's comments and beside the lines in a changed file's diff (#368, #355)
+
+### Changed
+- Code blocks and inline code in comments, descriptions, Markdown files and READMEs look as on GitLab, in GitLab's light and dark colours: code blocks are coloured, in a box with a thin border, rounded corners and room around the code, a little smaller than the text around them; inline code is slightly smaller too, on a rounded background; both in GitLab's code font, GitLab Mono (#365)
+- The comment count in lists (work items, merge requests, commits, files, activity) uses GitLab's comments icon (#363)
+- Screens of a project or group show its name as GitLab writes it (e.g. "testG/OctoLab") under their title, as the project's own screen does, also when opened from a link (#157)
+- New milestone and Edit milestone have a start date in Settings, beside the due date; both dates can be removed again, and when GitLab refuses to save, its reason shows (#157, #327)
+- Issues, merge requests and epics show an "Activity" heading above their comments and history, as on GitLab (#369)
+- The code above a comment on a merge request's changes comes from GitLab and shows as on GitLab web: the same lines, up to 16 down to the commented line, from the version the thread was started on, with their old and new line numbers, the colours of the file's language, the changed part of a changed line darker, and the commented lines highlighted; on GitLab before 19.1 the lines are taken from the changes, and a thread still on them says "(latest version)"; it looks as GitLab shows such lines and as "Suggested change" does, in the same code box and font as other code, with two narrow number columns, the +/- and the code, its added and removed lines coloured across the box and long lines scrolling sideways; the file above it shows its whole path, and a long press copies it (#355)
+- "Hide replies" in a thread is now "Collapse replies", as on GitLab (#355)
+
+### Fixed
+- Descriptions, comments, milestone descriptions and release notes, whatever their length, no longer show a rough version first (with raw parts such as collapsible sections and hidden comments as text) and then jump to the formatted text: a small spinner shows until GitLab's formatted text is ready; issue and epic descriptions are asked for as soon as the page opens, and merge request, issue and epic descriptions come formatted with fewer requests, so there's usually little or no wait. If GitLab can't format the text, the app's own formatting shows instead, without raw collapsible sections or hidden comments (#366)
+- Turning the phone between portrait and landscape keeps the screen as it was: descriptions and comments show formatted at once instead of loading again, screens with tabs (merge requests, projects, milestones, lists of merge requests, epics and milestones, the home screens) keep their tabs, the tab that was open and the sort chosen instead of loading them again, and lists stay scrolled where they were (#366)
+- The Projects icon (side menu, profiles, search) is the same colour as the icons around it, not paler
+- Comments on a changed file show in its diff right away when it's opened from a merge request's or commit's file list, instead of only after pulling to refresh (#368)
+- The code shown above a comment on a merge request's changes has its added and removed lines in colour also when the comment is on an unchanged line just after them, as on GitLab, instead of all plain (#368)
+- Milestones no longer all show 0 open and 0 closed (#157, #327)
+- A project's About tab shows whole at once, with its languages, last commit and file shortcuts, instead of these appearing one by one and pushing the page down (#157)
+- A link to a heading in a Markdown file (e.g. CONTRIBUTING.md#some-section) opens the file at that heading instead of at the top, and links to a heading within the file go there, as on GitLab (#364)
+- A comment's time shows beside its author also when the author's name is long; a very long name is cut short instead (#355)
+- Comments, descriptions and the Markdown preview no longer show an empty gap above a heading they start with (#355)
+- Mentions of users and groups (@name, @all) in comments and descriptions show on GitLab's mention background, as on GitLab, instead of as plain links; tapping one still opens the user or group (#355)
+- Text in tables in comments and descriptions is the same size as the text around it, as on GitLab, not slightly larger (#355)
+- Code under a comment on a merge request's changes shows its added and removed lines in colour again after a moment without network or a fast scroll, instead of staying plain until the app restarts (#355)
+- A merge request's Files tab no longer shows an empty card above its changed files count (#367)
+- Expanding a thread's replies no longer shows another comment's table or code under a reply (#355)
+
 ## [1.6.4] - 2026-11-29
 
 ### Added

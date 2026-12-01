@@ -222,6 +222,12 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
 
         mListHeaderView = inflater.inflate(R.layout.issue_comment_list_header, view, false);
         mAdapter.setHeaderView(mListHeaderView);
+        // "Activity" above the timeline, as on GitLab (#369), in the app's section header
+        // as the milestone page uses it: the title only, no "Show all"
+        View activityHeading = mListHeaderView.findViewById(R.id.activity_heading);
+        ((TextView) activityHeading.findViewById(R.id.tv_title))
+                .setText(R.string.timeline_activity_heading);
+        activityHeading.findViewById(R.id.tv_show_all).setVisibility(View.GONE);
         View loadingView = com.gl4a.utils.InlineLoading.create(view);
         showLoadingIndicator(loadingView);
     }
@@ -438,13 +444,25 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         tvTimestamp.setText(StringUtils.formatRelativeTime(getActivity(),
                 mIssue.createdAt(), true));
 
-        loadDescriptionEdited(mListHeaderView.findViewById(R.id.tv_edited));
-
         String body = mIssue.body();
         TextView descriptionView = mListHeaderView.findViewById(R.id.tv_desc);
-        if (!StringUtils.isBlank(body)) {
-            mImageGetter.bindMarkdown(descriptionView, body, mIssue.id());
-            loadDescriptionHtml(descriptionView, body);
+        boolean hasBody = !StringUtils.isBlank(body);
+        // GitLab's stored rendering of the description, in as few requests as can be (#366):
+        // with the merge request itself, else in the "Edited by" query's answer, else in a
+        // query of its own; the markdown API only if none of these has it
+        String storedHtml = hasBody ? getStoredDescriptionHtml() : null;
+        boolean htmlWithEdited = hasBody && storedHtml == null && asksDescriptionEdited();
+        loadDescriptionEdited(mListHeaderView.findViewById(R.id.tv_edited),
+                htmlWithEdited ? descriptionView : null, body);
+
+        if (hasBody) {
+            boolean htmlQuery = storedHtml == null && !htmlWithEdited
+                    && getDescriptionHtmlPath() != null;
+            mImageGetter.bindMarkdown(descriptionView, body, mIssue.id(), storedHtml,
+                    htmlWithEdited || htmlQuery);
+            if (htmlQuery) {
+                loadDescriptionHtml(descriptionView, body);
+            }
 
             if (!isLocked()) {
                 descriptionView.setCustomSelectionActionModeCallback(
@@ -487,75 +505,197 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         bindSpecialViews(mListHeaderView);
     }
 
-    // %s: the work item's container, "project", or "group" for epics (#312), read as project
+    // %1$s: the work item's container, "project", or "group" for epics (#312), read as
+    // project; %2$s: " descriptionHtml" when GitLab's stored rendering is wanted too (#366)
     private static final String DESCRIPTION_EDIT_QUERY =
-            "query($path: ID!, $iid: String!) { project: %s(fullPath: $path) {"
+            "query($path: ID!, $iid: String!) { project: %1$s(fullPath: $path) {"
             + " workItems(iid: $iid) { nodes { widgets {"
-            + " ... on WorkItemWidgetDescription { lastEditedAt lastEditedBy { username name } }"
+            + " ... on WorkItemWidgetDescription { lastEditedAt lastEditedBy { username name }%2$s }"
             + " ... on WorkItemWidgetNotifications { subscribed }"
             + " } } } } }";
 
+    /** Whether {@link #loadDescriptionEdited} asks GitLab: for issues and epics, not MRs. */
+    private boolean asksDescriptionEdited() {
+        return !isMergeRequestView() && getWorkItemContainerPath() != null;
+    }
+
+    /** GitLab's answer to {@link #DESCRIPTION_EDIT_QUERY}. */
+    private static final class DescriptionEdit {
+        /** The edit details, on a comment so the line reads the same as on notes. */
+        final GitLabComment edit = new GitLabComment();
+        Boolean subscribed;
+        /** GitLab's stored rendering of the description, if asked for and there's one. */
+        String descriptionHtml;
+    }
+
+    /** A request started by {@link #prefetchDescriptionEdit}, and when. */
+    private static final class Prefetched {
+        final Single<DescriptionEdit> answer;
+        final long startedAt;
+
+        Prefetched(Single<DescriptionEdit> answer, long startedAt) {
+            this.answer = answer;
+            this.startedAt = startedAt;
+        }
+    }
+
+    /** Not taken by then (e.g. the page failed to load): asked for again (#366). */
+    private static final long PREFETCH_VALID_MILLIS = 2 * 60 * 1000;
+
+    /** Requests started by {@link #prefetchDescriptionEdit}, by {@link #prefetchKey}; main thread. */
+    private static final Map<String, Prefetched> sPrefetched = new HashMap<>();
+
+    private static String prefetchKey(String container, String path, int iid) {
+        return Gl4Application.get().getInstanceUrl() + '\n' + container + '\n'
+                + path.toLowerCase(java.util.Locale.ROOT) + '\n' + iid;
+    }
+
     /**
-     * Shows who last edited the issue description and when, like GitLab web (#151). REST has
-     * no such field (an issue's updated_at changes with every comment), so it comes from the
-     * work item's description widget over GraphQL; hidden if that's unavailable. GitLab
-     * doesn't expose this for merge request descriptions.
+     * Asks GitLab for a work item's "Edited by" line, subscription and stored rendering of the
+     * description (the query {@link #loadDescriptionEdited} makes) as soon as its page is
+     * opened, alongside the page's other requests, instead of only once they've answered: the
+     * page then shows the formatted description sooner (#366). Taken by the page when it's
+     * built for the same item, so nothing extra is asked. {@code container}: "project", or
+     * "group" for an epic; {@code path}: its path. Main thread.
      */
-    private void loadDescriptionEdited(TextView view) {
-        view.setVisibility(View.GONE);
-        String path = getWorkItemContainerPath();
-        if (isMergeRequestView() || path == null) {
+    public static void prefetchDescriptionEdit(String container,
+            @androidx.annotation.Nullable String path, int iid) {
+        if (android.text.TextUtils.isEmpty(path) || iid <= 0) {
             return;
         }
+        Single<DescriptionEdit> answer = requestDescriptionEdit(container, path, iid, true)
+                .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+                .cache();
+        // Started now; the page subscribes to the same answer later
+        answer.subscribe(result -> { }, error -> { });
+        sPrefetched.put(prefetchKey(container, path, iid),
+                new Prefetched(answer, android.os.SystemClock.elapsedRealtime()));
+    }
+
+    /** The answer {@link #prefetchDescriptionEdit} asked for, if any and recent; once. */
+    @androidx.annotation.Nullable
+    private static Single<DescriptionEdit> takePrefetchedDescriptionEdit(String container,
+            String path, int iid) {
+        Prefetched prefetched = sPrefetched.remove(prefetchKey(container, path, iid));
+        long now = android.os.SystemClock.elapsedRealtime();
+        // Left over from pages that never took theirs
+        java.util.Iterator<Prefetched> it = sPrefetched.values().iterator();
+        while (it.hasNext()) {
+            if (now - it.next().startedAt > PREFETCH_VALID_MILLIS) it.remove();
+        }
+        return prefetched != null && now - prefetched.startedAt <= PREFETCH_VALID_MILLIS
+                ? prefetched.answer : null;
+    }
+
+    /** {@link #DESCRIPTION_EDIT_QUERY} for the work item, with the description's HTML if asked. */
+    private static Single<DescriptionEdit> requestDescriptionEdit(String container, String path,
+            int iid, boolean withHtml) {
         Map<String, Object> variables = new HashMap<>();
         variables.put("path", path);
-        variables.put("iid", String.valueOf(mIssue.number()));
+        variables.put("iid", String.valueOf(iid));
         Map<String, Object> body = new HashMap<>();
-        body.put("query", String.format(DESCRIPTION_EDIT_QUERY, getWorkItemContainer()));
+        body.put("query", String.format(DESCRIPTION_EDIT_QUERY, container,
+                withHtml ? " descriptionHtml" : ""));
         body.put("variables", variables);
-        // Whether you're subscribed comes in the same answer, for the screen's menu (#290)
-        Boolean[] subscribed = new Boolean[1];
-        ServiceFactory.getGraphQL(com.gl4a.gitlab.service.GitLabGraphQLService.class)
+        return ServiceFactory.getGraphQL(com.gl4a.gitlab.service.GitLabGraphQLService.class)
                 .getDescriptionEdit(body)
                 .map(response -> {
+                    DescriptionEdit result = new DescriptionEdit();
                     com.gl4a.gitlab.model.GitLabDescriptionEditResponse payload = response.body();
                     if (payload == null || payload.data == null || payload.data.project == null
                             || payload.data.project.workItems == null
                             || payload.data.project.workItems.nodes == null) {
-                        return new GitLabComment();
+                        return result;
                     }
-                    // Reuse the comment's edit details so the line reads the same as on notes
-                    GitLabComment edit = new GitLabComment();
                     for (com.gl4a.gitlab.model.GitLabDescriptionEditResponse.WorkItem item
                             : payload.data.project.workItems.nodes) {
                         if (item == null || item.widgets == null) continue;
                         for (com.gl4a.gitlab.model.GitLabDescriptionEditResponse.Widget widget
                                 : item.widgets) {
                             if (widget != null && widget.subscribed != null) {
-                                subscribed[0] = widget.subscribed;
+                                result.subscribed = widget.subscribed;
+                            }
+                            if (widget != null && widget.descriptionHtml != null
+                                    && !widget.descriptionHtml.isEmpty()) {
+                                result.descriptionHtml = widget.descriptionHtml;
                             }
                             if (widget != null && widget.lastEditedBy != null) {
                                 GitLabUser editor = GitLabUser.create(
                                         widget.lastEditedBy.username, 0);
                                 editor.name = widget.lastEditedBy.name;
-                                edit.withEditInfo(widget.lastEditedAt, editor);
+                                result.edit.withEditInfo(widget.lastEditedAt, editor);
                             }
                         }
                     }
-                    return edit;
-                })
-                .compose(RxUtils::doInBackground)
-                .subscribe(edit -> {
+                    return result;
+                });
+    }
+
+    /**
+     * Shows who last edited the issue description and when, like GitLab web (#151). REST has
+     * no such field (an issue's updated_at changes with every comment), so it comes from the
+     * work item's description widget over GraphQL; hidden if that's unavailable. GitLab
+     * doesn't expose this for merge request descriptions. With {@code descriptionView}, GitLab's
+     * stored rendering of the description comes in the same answer and is shown there; if it
+     * doesn't, it's asked for on its own (#366). Asked for when the page was opened, if it was
+     * ({@link #prefetchDescriptionEdit}).
+     */
+    private void loadDescriptionEdited(TextView view,
+            @androidx.annotation.Nullable TextView descriptionView, String markdown) {
+        view.setVisibility(View.GONE);
+        if (!asksDescriptionEdited()) {
+            return;
+        }
+        String container = getWorkItemContainer();
+        String path = getWorkItemContainerPath();
+        int iid = mIssue.number();
+        Single<DescriptionEdit> answer = takePrefetchedDescriptionEdit(container, path, iid);
+        if (answer == null) {
+            answer = requestDescriptionEdit(container, path, iid, descriptionView != null);
+        }
+        Object descriptionId = mIssue.id();
+        answer.compose(RxUtils::doInBackground)
+                .subscribe(result -> {
                     if (isAdded()) {
-                        com.gl4a.adapter.timeline.CommentViewHolder.bindEdited(view, edit);
-                        if (subscribed[0] != null
+                        com.gl4a.adapter.timeline.CommentViewHolder.bindEdited(view, result.edit);
+                        // Whether you're subscribed comes in the same answer, for the
+                        // screen's menu (#290)
+                        if (result.subscribed != null
                                 && getActivity() instanceof com.gl4a.utils.Subscriptions.Host) {
                             ((com.gl4a.utils.Subscriptions.Host) getActivity())
-                                    .onSubscriptionKnown(subscribed[0]);
+                                    .onSubscriptionKnown(result.subscribed);
+                        }
+                        if (descriptionView != null) {
+                            showDescriptionHtml(descriptionView, markdown, descriptionId,
+                                    result.descriptionHtml, true);
                         }
                     }
-                }, error -> android.util.Log.d(Gl4Application.LOG_TAG,
-                        "Description edit details unavailable", error));
+                }, error -> {
+                    android.util.Log.d(Gl4Application.LOG_TAG,
+                            "Description edit details unavailable", error);
+                    if (descriptionView != null) {
+                        showDescriptionHtml(descriptionView, markdown, descriptionId, null, true);
+                    }
+                });
+    }
+
+    /**
+     * Shows GitLab's stored rendering of the description once it's come (#366). Without it:
+     * asked for on its own if {@code askAlone} and it can be, else the markdown API renders
+     * the description.
+     */
+    private void showDescriptionHtml(TextView descriptionView, String markdown, Object id,
+            @androidx.annotation.Nullable String html, boolean askAlone) {
+        if (!isAdded() || mImageGetter == null || mListHeaderView == null) {
+            return;
+        }
+        if (html != null && !html.isEmpty()) {
+            mImageGetter.bindMarkdown(descriptionView, markdown, id, html);
+        } else if (askAlone && getDescriptionHtmlPath() != null) {
+            loadDescriptionHtml(descriptionView, markdown);
+        } else {
+            mImageGetter.bindMarkdown(descriptionView, markdown, id, null, false);
+        }
     }
 
     /**
@@ -684,7 +824,9 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
      */
     private void loadDescriptionHtml(TextView descriptionView, String markdown) {
         String projectPath = getDescriptionHtmlPath();
+        Object id = mIssue.id();
         if (projectPath == null) {
+            showDescriptionHtml(descriptionView, markdown, id, null, false);
             return;
         }
         Map<String, Object> variables = new HashMap<>();
@@ -693,7 +835,6 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         Map<String, Object> body = new HashMap<>();
         body.put("query", getDescriptionHtmlQuery());
         body.put("variables", variables);
-        Object id = mIssue.id();
         ServiceFactory.getGraphQL(com.gl4a.gitlab.service.GitLabGraphQLService.class)
                 .getDescriptionHtml(body)
                 .map(response -> {
@@ -705,12 +846,24 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
                     return html != null ? html : "";
                 })
                 .compose(RxUtils::doInBackground)
-                .subscribe(html -> {
-                    if (isAdded() && !html.isEmpty() && mImageGetter != null) {
-                        mImageGetter.bindMarkdown(descriptionView, markdown, id, html);
-                    }
-                }, error -> android.util.Log.d(Gl4Application.LOG_TAG,
-                        "Stored description rendering unavailable", error));
+                // Without it, the markdown API renders the description: only then, so there's
+                // one request for its formatted text at a time (#366)
+                .subscribe(html -> showDescriptionHtml(descriptionView, markdown, id, html, false),
+                        error -> {
+                            android.util.Log.d(Gl4Application.LOG_TAG,
+                                    "Stored description rendering unavailable", error);
+                            showDescriptionHtml(descriptionView, markdown, id, null, false);
+                        });
+    }
+
+    /**
+     * GitLab's stored rendering of the description when it came with the item itself, so it's
+     * shown at once with no further request (#366); null if it didn't. A merge request's comes
+     * with it (render_html).
+     */
+    @androidx.annotation.Nullable
+    protected String getStoredDescriptionHtml() {
+        return null;
     }
 
     /**

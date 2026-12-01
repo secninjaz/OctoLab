@@ -106,6 +106,13 @@ public class MarkdownPreviewWebView extends WebView implements NestedScrollingCh
                 IntentUtils.openLinkInternallyOrExternally((FragmentActivity) getContext(), Uri.parse(url));
                 return true;
             }
+
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view,
+                    WebResourceRequest request) {
+                // GitLab's code font for code, as on GitLab web (#365)
+                return MarkdownStyle.codeFontResponse(getContext(), request.getUrl());
+            }
         };
     }
 

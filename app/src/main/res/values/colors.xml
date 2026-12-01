@@ -77,6 +77,12 @@
     <color name="diff_remove">#FBE9EB</color><!-- GitLab's removed line (7.8:1 with diff text) -->
     <color name="diff_add_line_number">#ddfbe6</color>
     <color name="diff_remove_line_number">#f9d7dc</color>
+    <!-- The changed part of a changed line, above a thread: $line-added-dark / -removed-dark (#355) -->
+    <color name="diff_add_inline">#c7f0d2</color>
+    <color name="diff_remove_inline">#fac5cd</color>
+    <!-- The commented lines above a thread: GitLab's highlighted line, blue-50 / blue-300 (#355) -->
+    <color name="diff_highlight">#e9f3fc</color>
+    <color name="diff_highlight_border">#63a6e9</color>
     <color name="diff_default_background">#14aaaaaa</color>
     <color name="diff_default_line_number_background">#30aaaaaa</color>
 
@@ -117,7 +123,21 @@
     <color name="timeline_dot">#FF8A8A8A</color>
     <color name="quote_bar">#FF6E7F91</color>
     <color name="quote_bg">#0F1068BF</color>
+    <!-- @mentions as GitLab shows them (#355): its mention text and background, blue 800 on
+         blue 100 (7.0:1) -->
+    <color name="mention_text">#284779</color>
+    <color name="mention_bg">#CBE2F9</color>
     <!-- A project group's header bar, fading out at its bottom (#290): the tab bar's colour -->
     <color name="feed_group_header">@color/primary</color>
     <color name="feed_group_header_clear">#00F2F2E9</color>
+    <!-- A milestone's "Expired" badge: GitLab's warning orange (5.1:1 on the light surface) -->
+    <color name="milestone_expired">#9E5400</color>
+    <!-- Milestone progress as GitLab web's (Pajamas progress bar, primary variant):
+         indicator and track (#157) -->
+    <color name="milestone_progress">#1F75CB</color>
+    <color name="milestone_progress_track">#BFBFC3</color>
+    <!-- GitLab's chart palette, first and second series (data blue 500, data orange 600),
+         the same in both themes, as on GitLab web (#157) -->
+    <color name="burn_chart_first">#617AE2</color>
+    <color name="burn_chart_second">#B14F18</color>
 </resources>

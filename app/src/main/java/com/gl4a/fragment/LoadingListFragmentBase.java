@@ -28,7 +28,16 @@ public abstract class LoadingListFragmentBase extends LoadingFragmentBase implem
     private NestedScrollView mEmptyViewContainer;
     private RecyclerFastScroller mFastScroller;
 
-    private static final String STATE_KEY_ARGS_HASH = "args_hash";
+    /**
+     * Which list a saved scroll position belongs to. A tab that's made again (e.g. another
+     * filter or sort) is handed the saved state of the tab it replaces, and mustn't scroll to
+     * that list's position; the list itself, back after turning the phone, keeps it. Its
+     * arguments' hash couldn't tell them apart: a Bundle's hash is the object's own, and the
+     * restored list has its arguments back as a new Bundle, so it never kept its place (#366).
+     * Kept in the arguments, which stay with the list itself but not with its saved state.
+     */
+    private static final String ARG_LIST_ID = "loading_list_id";
+    private static final String STATE_KEY_LIST_ID = "list_id";
 
     public interface OnRecyclerViewCreatedListener {
         void onRecyclerViewCreated(Fragment fragment, RecyclerView recyclerView);
@@ -36,6 +45,21 @@ public abstract class LoadingListFragmentBase extends LoadingFragmentBase implem
 
     public LoadingListFragmentBase() {
 
+    }
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Bundle args = getArguments();
+        if (args != null && !args.containsKey(ARG_LIST_ID)) {
+            args.putString(ARG_LIST_ID, java.util.UUID.randomUUID().toString());
+        }
+    }
+
+    /** This list's own id, null for a list made without arguments (#366). */
+    private String listId() {
+        Bundle args = getArguments();
+        return args != null ? args.getString(ARG_LIST_ID) : null;
     }
 
     protected LinearLayoutManager createLayoutManager(android.content.Context context) {
@@ -89,10 +113,9 @@ public abstract class LoadingListFragmentBase extends LoadingFragmentBase implem
     public void onViewCreated(View view, Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         if (savedInstanceState != null) {
-            Bundle args = getArguments();
-            int argsHash = args != null ? args.hashCode() : 0;
-            int oldArgsHash = savedInstanceState.getInt(STATE_KEY_ARGS_HASH);
-            if (argsHash != oldArgsHash) {
+            // Another list's saved state: not scrolled to its position (#366)
+            if (!android.text.TextUtils.equals(listId(),
+                    savedInstanceState.getString(STATE_KEY_LIST_ID))) {
                 RecyclerView.Adapter<?> adapter = mRecyclerView.getAdapter();
                 adapter.setStateRestorationPolicy(RecyclerView.Adapter.StateRestorationPolicy.PREVENT);
             }
@@ -104,8 +127,7 @@ public abstract class LoadingListFragmentBase extends LoadingFragmentBase implem
 
     @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
-        Bundle args = getArguments();
-        outState.putInt(STATE_KEY_ARGS_HASH, args != null ? args.hashCode() : 0);
+        outState.putString(STATE_KEY_LIST_ID, listId());
         super.onSaveInstanceState(outState);
     }
 
@@ -148,9 +170,21 @@ public abstract class LoadingListFragmentBase extends LoadingFragmentBase implem
         } else if (adapter != null) {
             empty = adapter.getItemCount() == 0;
         }
+        // Nothing yet, but more to come: the list (with its header and footer) stays
+        if (empty && hasMoreToLoad()) {
+            empty = false;
+        }
 
         mRecyclerView.setVisibility(empty ? View.GONE : View.VISIBLE);
         mEmptyViewContainer.setVisibility(empty ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * Whether more of the list can still be loaded, so an empty first part isn't shown as
+     * "nothing here" (a milestone's participants or labels, #157). None by default.
+     */
+    protected boolean hasMoreToLoad() {
+        return false;
     }
 
     protected void onRecyclerViewInflated(RecyclerView view, LayoutInflater inflater) {

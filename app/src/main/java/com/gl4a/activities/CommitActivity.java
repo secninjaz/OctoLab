@@ -121,7 +121,8 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mRepoOwner + "/" + mRepoName;
+        // GitLab's display name for the project, as on its own screen (#157)
+        return com.gl4a.utils.ProjectTitles.project(this, mRepoOwner, mRepoName);
     }
 
     @Override
@@ -268,7 +269,7 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
             setContentShown(true);
             invalidateTabs();
             if (mInitialComment != null) {
-                getPager().setCurrentItem(1);
+                selectInitialPage(1);
             }
         }
         // Push diffs to an already-shown CommitFragment whenever diffs become available.

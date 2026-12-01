@@ -26,10 +26,26 @@ public abstract class BasePagerActivity extends BaseActivity implements
     private boolean mErrorViewVisible;
     private int mCurrentHeaderColor;
     private int mLastTabCount;
+    /** The pager has its saved state (its tabs and page) back: onPostCreate has run (#366). */
+    private boolean mPagerStateRestored;
+    private static final String STATE_KEY_PAGE = "pager_page";
+    /**
+     * The page that was open before the phone was turned, for tabs that are only made when
+     * their data arrives, after the pager's own state was restored without them (#366); -1
+     * once it's shown or the pager restored it itself.
+     */
+    private int mRestoredPage = -1;
+    /** The screen came back with a page that was open: it's kept, not the initial page. */
+    private boolean mPageWasRestored;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        if (savedInstanceState != null) {
+            mRestoredPage = savedInstanceState.getInt(STATE_KEY_PAGE, -1);
+        }
+        mPageWasRestored = mRestoredPage >= 0;
 
         setContentView(R.layout.view_pager);
         mPager = setupPager();
@@ -42,7 +58,33 @@ public abstract class BasePagerActivity extends BaseActivity implements
     @Override
     protected void onPostCreate(Bundle savedInstanceState) {
         super.onPostCreate(savedInstanceState);
+        // The pager has its tabs and page back now: it may build its pages (#366)
+        mPagerStateRestored = true;
+        if (mAdapter.getCount() > 0) {
+            // The tabs were there when the pager was restored: it has the page back itself
+            mRestoredPage = -1;
+        }
+        updateTabVisibility();
         onPageMoved(0, 0);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        // The page that's open, or the one still to be shown again (no tabs yet)
+        outState.putInt(STATE_KEY_PAGE, mAdapter.getCount() > 0
+                ? mPager.getCurrentItem() : mRestoredPage);
+    }
+
+    /**
+     * THE way a screen opens on a page it was asked for (e.g. by a link or a notification):
+     * not when it's being restored after turning the phone, where the page that was open
+     * stays (#366).
+     */
+    protected void selectInitialPage(int position) {
+        if (!mPageWasRestored) {
+            mPager.setCurrentItem(position);
+        }
     }
 
     protected void adjustTabsForHeaderAlignedFab(boolean fabPresent) {
@@ -57,6 +99,11 @@ public abstract class BasePagerActivity extends BaseActivity implements
     protected void invalidatePages() {
         mAdapter.notifyDataSetChanged();
         updateTabVisibility();
+        // Tabs made only now, after turning the phone: on the page that was open (#366)
+        if (mRestoredPage >= 0 && mPagerStateRestored && mAdapter.getCount() > 0) {
+            mPager.setCurrentItem(Math.min(mRestoredPage, mAdapter.getCount() - 1), false);
+            mRestoredPage = -1;
+        }
     }
 
     protected void invalidateTabs() {
@@ -205,8 +252,15 @@ public abstract class BasePagerActivity extends BaseActivity implements
             mLastTabCount = count;
         }
 
-        // We never have many pages, make sure to keep them all alive
-        mPager.setOffscreenPageLimit(Math.max(1, count - 1));
+        // We never have many pages, make sure to keep them all alive.
+        // Not before the pager has its saved state back (onPostCreate): changing the limit
+        // makes it build its pages at once, and after turning the phone (the window is kept,
+        // so the pager is already attached) that's before the restored tabs are handed back,
+        // so they were replaced by new, empty tabs that loaded everything again, on every
+        // tabbed screen that has more than two tabs (#366)
+        if (mPagerStateRestored) {
+            mPager.setOffscreenPageLimit(Math.max(1, count - 1));
+        }
 
         mTabs.setVisibility(count > 1 && !mErrorViewVisible ? View.VISIBLE : View.GONE);
         updateToolbarScrollableState();

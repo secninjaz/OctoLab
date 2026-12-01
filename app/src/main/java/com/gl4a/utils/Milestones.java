@@ -1,0 +1,809 @@
+package com.gl4a.utils;
+
+import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.text.TextUtils;
+import android.util.Log;
+import android.widget.TextView;
+
+import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+
+import com.gl4a.Gl4Application;
+import com.gl4a.R;
+import com.gl4a.ServiceFactory;
+import com.gl4a.gitlab.model.GitLabIssue;
+import com.gl4a.gitlab.model.GitLabLabel;
+import com.gl4a.gitlab.model.GitLabMilestone;
+import com.gl4a.gitlab.model.GitLabUser;
+import com.gl4a.gitlab.service.GitLabGraphQLService;
+
+import java.text.DateFormat;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+
+import io.reactivex.Single;
+import retrofit2.Response;
+
+/**
+ * THE milestone logic (#157, #327), shared by the milestone list, page and form: where a
+ * milestone lives (derived in one place, from what GitLab gives), its status, dates, progress
+ * and counts in GitLab web's words, who may manage it, and the counts the REST API lacks.
+ */
+public final class Milestones {
+
+    private Milestones() {
+    }
+
+    /** Where a milestone list or milestone lives: a project or a group, by its full path. */
+    public static final class Ref {
+        public final boolean group;
+        public final String path;
+
+        public Ref(boolean group, String path) {
+            this.group = group;
+            this.path = path;
+        }
+
+        /** "projects/testg%2Foctolab" or "groups/naina", for {@code GitLabMilestoneService}. */
+        public String restScope() {
+            return (group ? "groups/" : "projects/") + Uri.encode(path);
+        }
+
+        /** The project's {owner, repo}; null for a group. */
+        @Nullable
+        public String[] ownerAndRepo() {
+            int slash = path != null ? path.lastIndexOf('/') : -1;
+            if (group || slash <= 0) return null;
+            return new String[] { path.substring(0, slash), path.substring(slash + 1) };
+        }
+    }
+
+    /**
+     * Where {@code milestone} lives, from its web address (…/groups/a/b/-/milestones/3 or
+     * …/a/b/-/milestones/3), which GitLab keeps current; {@code fallback} without one. A group's
+     * list holds its projects' milestones too, so each row is opened where it lives.
+     */
+    public static Ref refOf(GitLabMilestone milestone, Ref fallback) {
+        Ref ref = refFromWebUrl(milestone != null ? milestone.webUrl : null);
+        return ref != null ? ref : fallback;
+    }
+
+    @Nullable
+    public static Ref refFromWebUrl(@Nullable String webUrl) {
+        if (TextUtils.isEmpty(webUrl)) return null;
+        String instance = Gl4Application.get().getInstanceUrl();
+        String path = webUrl.startsWith(instance + "/")
+                ? webUrl.substring(instance.length() + 1) : Uri.parse(webUrl).getPath();
+        if (path == null) return null;
+        if (path.startsWith("/")) path = path.substring(1);
+        int dash = path.indexOf("/-/");
+        if (dash <= 0) return null;
+        String container = path.substring(0, dash);
+        if (container.startsWith("groups/")) {
+            return new Ref(true, container.substring("groups/".length()));
+        }
+        return new Ref(false, container);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Status, dates, progress: as GitLab web (timeboxes_helper.rb, milestoneish.rb)
+    // ---------------------------------------------------------------------------------------
+
+    /** Today as "yyyy-MM-dd", on the phone's calendar; the milestone dates are compared to it. */
+    public static String today() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
+
+    private static boolean isDate(@Nullable String date) {
+        return date != null && date.length() >= 10;
+    }
+
+    /** Due date set and passed, as GitLab says it ("expired"), not the phone's date. */
+    public static boolean isExpired(GitLabMilestone m) {
+        return m.expired;
+    }
+
+    /** Start date set and still to come. */
+    public static boolean isUpcoming(GitLabMilestone m) {
+        return isDate(m.startDate) && m.startDate.substring(0, 10).compareTo(today()) > 0;
+    }
+
+    /** GitLab's badge: Closed, else Expired, else Upcoming, else Open. */
+    public static String statusText(Context context, GitLabMilestone m) {
+        if (m.isClosed()) return context.getString(R.string.milestone_status_closed);
+        if (isExpired(m)) return context.getString(R.string.milestone_status_expired);
+        if (isUpcoming(m)) return context.getString(R.string.milestone_status_upcoming);
+        return context.getString(R.string.milestone_status_open);
+    }
+
+    /** The badge's colour, in both themes: info blue, warning, neutral or success green. */
+    public static int statusColor(Context context, GitLabMilestone m) {
+        if (m.isClosed()) return ContextCompat.getColor(context, R.color.issue_closed);
+        if (isExpired(m)) return ContextCompat.getColor(context, R.color.milestone_expired);
+        if (isUpcoming(m)) {
+            return UiUtils.resolveColor(context, android.R.attr.textColorSecondary);
+        }
+        return ContextCompat.getColor(context, R.color.issue_open);
+    }
+
+    /** The status as a small outlined pill, as GitLab's badge. */
+    public static void bindStatusBadge(TextView view, GitLabMilestone m) {
+        Context context = view.getContext();
+        int color = statusColor(context, m);
+        view.setText(statusText(context, m));
+        view.setTextColor(color);
+        GradientDrawable pill = new GradientDrawable();
+        float density = context.getResources().getDisplayMetrics().density;
+        pill.setCornerRadius(10 * density);
+        pill.setStroke(Math.max(1, Math.round(density)), color);
+        view.setBackground(pill);
+    }
+
+    @Nullable
+    private static String formatDate(@Nullable String date) {
+        if (!isDate(date)) return null;
+        try {
+            SimpleDateFormat parser = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            parser.setTimeZone(TimeZone.getTimeZone("UTC"));
+            Date parsed = parser.parse(date.substring(0, 10));
+            DateFormat format = DateFormat.getDateInstance(DateFormat.MEDIUM);
+            format.setTimeZone(TimeZone.getTimeZone("UTC"));
+            return format.format(parsed);
+        } catch (ParseException e) {
+            return null;
+        }
+    }
+
+    /** A date as GitLab web shows it ("Nov 29, 2026"), in the form and charts; null if unset. */
+    @Nullable
+    public static String formatFormDate(@Nullable String date) {
+        return formatDate(date);
+    }
+
+    /**
+     * GitLab's date range: "Nov 29, 2026–Dec 30, 2026", or "expires on …" / "expired on …" with
+     * only a due date, "starts on …" / "started on …" with only a start date; null without.
+     */
+    @Nullable
+    public static String dateRange(Context context, GitLabMilestone m) {
+        String start = formatDate(m.startDate);
+        String due = formatDate(m.dueDate);
+        if (start != null && due != null) {
+            return context.getString(R.string.milestone_date_range, start, due);
+        }
+        if (due != null) {
+            return context.getString(isExpired(m)
+                    ? R.string.milestone_expired_on : R.string.milestone_expires_on, due);
+        }
+        if (start != null) {
+            return context.getString(isUpcoming(m)
+                    ? R.string.milestone_starts_on : R.string.milestone_started_on, start);
+        }
+        return null;
+    }
+
+    /** Closed of all work items in percent, rounded down as GitLab; null until counts are in. */
+    @Nullable
+    public static Integer percentComplete(GitLabMilestone m) {
+        if (m.totalIssuesCount == null || m.closedIssuesCount == null) return null;
+        if (m.totalIssuesCount <= 0) return 0;
+        return m.closedIssuesCount * 100 / m.totalIssuesCount;
+    }
+
+    /** "45% complete"; null until counts are in. */
+    @Nullable
+    public static String progressText(Context context, GitLabMilestone m) {
+        Integer percent = percentComplete(m);
+        return percent != null
+                ? context.getString(R.string.milestone_percent_complete, percent) : null;
+    }
+
+    /** "12 work items · 3 merge requests"; null until counts are in. */
+    @Nullable
+    public static String countsText(Context context, GitLabMilestone m) {
+        if (m.totalIssuesCount == null) return null;
+        String items = context.getResources().getQuantityString(R.plurals.issue,
+                m.totalIssuesCount, m.totalIssuesCount);
+        if (m.mergeRequestsCount == null) return items;
+        return context.getString(R.string.milestone_counts, items,
+                context.getResources().getQuantityString(R.plurals.pull_request,
+                        m.mergeRequestsCount, m.mergeRequestsCount));
+    }
+
+    /** All work items closed, as GitLab's "complete?" (some, and all closed). */
+    public static boolean isComplete(GitLabMilestone m) {
+        return m.totalIssuesCount != null && m.closedIssuesCount != null
+                && m.totalIssuesCount > 0 && m.totalIssuesCount.equals(m.closedIssuesCount);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Roles
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * Whether the user may create, edit, close, reopen and delete milestones where
+     * {@code ref} lives, as GitLab itself answers it ({@link UserPermissions}), so instance
+     * admins and access through shared groups count too. GitLab grants milestones and labels
+     * to the same roles (Planner, Reporter and up: config/authz/roles/planner.yml,
+     * reporter.yml) and takes both away together (archived; work items and merge requests
+     * both off: project_policy.rb), so a project's createLabel is the milestone permission.
+     * Work items' adminIssue isn't: it goes when only work items are off. A group has no such
+     * switch, and its adminIssue is granted with its milestones.
+     */
+    public static Single<Boolean> canManage(Ref ref, boolean force) {
+        if (ref.group) {
+            return UserPermissions.group(ref.path, force).map(p -> p.adminIssue);
+        }
+        return UserPermissions.project(ref.path, force).map(p -> p.createLabel);
+    }
+
+    /**
+     * Whether a project milestone may be promoted, as GitLab offers it: the user may manage
+     * the project's milestones and its group's (promote_milestone on both). From the same
+     * request as {@link #canManage}. Never for group milestones.
+     */
+    public static Single<Boolean> canPromote(Ref ref, boolean force) {
+        if (ref.group) return Single.just(false);
+        return UserPermissions.project(ref.path, force)
+                .map(p -> p.createLabel && p.groupAdminIssue);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Counts: one GraphQL query for a whole page, never one request per milestone
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * At most this many milestones per counts query: each costs about 15 points of GitLab's
+     * query complexity, which allows 250 (300 for admins), so a page of 20 in one query was
+     * refused whole and no row had counts.
+     */
+    private static final int COUNTS_BATCH = 8;
+
+    /**
+     * Fills in each milestone's work item counts (GitLab's milestone statistics), merge request
+     * count and the name of the project or group it belongs to: one GraphQL query per
+     * {@link #COUNTS_BATCH} milestones, never one request per milestone. Blocking: call from a
+     * background thread. Never throws: what GitLab doesn't answer stays null (its errors go to
+     * the debug log), and the rows then show what they have.
+     */
+    public static List<GitLabMilestone> loadCounts(List<GitLabMilestone> milestones,
+            Ref fallback) {
+        if (milestones == null) return null;
+        for (int from = 0; from < milestones.size(); from += COUNTS_BATCH) {
+            loadCountsBatch(milestones.subList(from,
+                    Math.min(milestones.size(), from + COUNTS_BATCH)), fallback);
+        }
+        return milestones;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void loadCountsBatch(List<GitLabMilestone> milestones, Ref fallback) {
+        try {
+            StringBuilder declarations = new StringBuilder();
+            StringBuilder fields = new StringBuilder();
+            Map<String, Object> variables = new HashMap<>();
+            for (int i = 0; i < milestones.size(); i++) {
+                GitLabMilestone m = milestones.get(i);
+                Ref ref = refOf(m, fallback);
+                if (ref == null || ref.path == null || m.title == null) continue;
+                if (declarations.length() > 0) declarations.append(", ");
+                declarations.append("$p").append(i).append(": ID!, $t").append(i)
+                        .append(": String");
+                variables.put("p" + i, ref.path);
+                variables.put("t" + i, m.title);
+                fields.append(" m").append(i).append(": milestone(id: \"gid://gitlab/Milestone/")
+                        .append(m.id).append("\") { stats { totalIssuesCount closedIssuesCount }")
+                        .append(" project { nameWithNamespace } group { fullName } }");
+                if (ref.group) {
+                    fields.append(" r").append(i).append(": group(fullPath: $p").append(i)
+                            .append(") { mergeRequests(milestoneTitle: $t").append(i)
+                            .append(", includeSubgroups: true) { count } }");
+                } else {
+                    fields.append(" r").append(i).append(": project(fullPath: $p").append(i)
+                            .append(") { mergeRequests(milestoneTitle: $t").append(i)
+                            .append(") { count } }");
+                }
+            }
+            if (fields.length() == 0) return;
+            Map<String, Object> body = new HashMap<>();
+            body.put("query", "query(" + declarations + ") {" + fields + " }");
+            body.put("variables", variables);
+            Map<String, Object> answers = graphQL(body, "Milestone counts");
+            if (answers == null) return;
+            for (int i = 0; i < milestones.size(); i++) {
+                GitLabMilestone m = milestones.get(i);
+                Map<String, Object> node = child(answers, "m" + i);
+                Map<String, Object> stats = child(node, "stats");
+                m.totalIssuesCount = number(stats, "totalIssuesCount");
+                m.closedIssuesCount = number(stats, "closedIssuesCount");
+                Map<String, Object> project = child(node, "project");
+                Map<String, Object> group = child(node, "group");
+                Object name = project != null ? project.get("nameWithNamespace")
+                        : group != null ? group.get("fullName") : null;
+                m.containerName = name instanceof String ? (String) name : null;
+                m.mergeRequestsCount = number(child(child(answers, "r" + i), "mergeRequests"),
+                        "count");
+            }
+        } catch (Exception e) {
+            Log.d(Gl4Application.LOG_TAG, "Milestone counts unavailable", e);
+            DebugLogger.get().error(Gl4Application.LOG_TAG, "Milestone counts unavailable", e);
+        }
+    }
+
+    /**
+     * A GraphQL answer's data, or null; GitLab's errors (e.g. a query too complex) go to the
+     * debug log, also with partial data, instead of vanishing.
+     */
+    @Nullable
+    private static Map<String, Object> graphQL(Map<String, Object> body, String what) {
+        return graphQLAnswer(body, what).data;
+    }
+
+    /** GitLab's answer: its data (null without), and its error messages as written ("" without). */
+    private static final class Answer {
+        @Nullable final Map<String, Object> data;
+        final String errors;
+
+        Answer(@Nullable Map<String, Object> data, String errors) {
+            this.data = data;
+            this.errors = errors;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Answer graphQLAnswer(Map<String, Object> body, String what) {
+        Response<Map<String, Object>> response =
+                ServiceFactory.getGraphQL(GitLabGraphQLService.class).rawQuery(body).blockingGet();
+        Map<String, Object> payload = response.body();
+        Object errors = payload != null ? payload.get("errors") : null;
+        StringBuilder messages = new StringBuilder();
+        // As GitLab wrote them, to tell which field it refused (not logged)
+        StringBuilder raw = new StringBuilder();
+        if (errors instanceof List && !((List<?>) errors).isEmpty()) {
+            for (Object error : (List<?>) errors) {
+                Object message = error instanceof Map ? ((Map<String, Object>) error).get("message")
+                        : null;
+                if (message != null) {
+                    raw.append(message).append('\n');
+                    if (messages.length() > 0) messages.append("; ");
+                    // GitLab's words, without the names it quotes (paths, titles)
+                    messages.append(String.valueOf(message)
+                            .replaceAll("\"[^\"]*\"|'[^']*'", "\u2026"));
+                }
+            }
+            DebugLogger.get().log(Gl4Application.LOG_TAG, what + ": GitLab answered " + messages);
+        }
+        Object data = payload != null ? payload.get("data") : null;
+        if (!response.isSuccessful() || !(data instanceof Map)) {
+            if (!response.isSuccessful()) {
+                DebugLogger.get().log(Gl4Application.LOG_TAG,
+                        what + ": HTTP " + response.code());
+            }
+            return new Answer(null, raw.toString());
+        }
+        return new Answer((Map<String, Object>) data, raw.toString());
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // A milestone's page: everything it shows, in two GraphQL requests sent together
+    // ---------------------------------------------------------------------------------------
+
+    /** A page of a milestone's section: its rows, its total and where the next page starts. */
+    public static final class ItemsPage {
+        public final List<GitLabIssue> items;
+        public final int total;
+        @Nullable public final Integer nextPage;
+        @Nullable public final String nextCursor;
+
+        public ItemsPage(List<GitLabIssue> items, int total, @Nullable Integer nextPage,
+                @Nullable String nextCursor) {
+            this.items = items;
+            this.total = total;
+            this.nextPage = nextPage;
+            this.nextCursor = nextCursor;
+        }
+    }
+
+    /** A day of GitLab's burnup data (milestone report): scope and completed, count and weight. */
+    public static final class BurnPoint {
+        public final String date;
+        public final int scopeCount;
+        public final int scopeWeight;
+        public final int completedCount;
+        public final int completedWeight;
+
+        public BurnPoint(String date, int scopeCount, int scopeWeight, int completedCount,
+                int completedWeight) {
+            this.date = date;
+            this.scopeCount = scopeCount;
+            this.scopeWeight = scopeWeight;
+            this.completedCount = completedCount;
+            this.completedWeight = completedWeight;
+        }
+    }
+
+    /** What a milestone's page shows, loaded when it opens (#157). */
+    public static final class PageData {
+        public final GitLabMilestone milestone;
+        /** The sections' first pages by key ({@link #SECTION_KEYS}). */
+        public final Map<String, ItemsPage> sections;
+        /** The first {@link #ITEMS_FOR_PEOPLE_AND_LABELS} work items, with labels and assignees. */
+        public final ItemsPage items;
+        /** GitLab's burnup data; null when GitLab has none (Free, no dates, an error). */
+        @Nullable public final List<BurnPoint> burnup;
+
+        PageData(GitLabMilestone milestone, Map<String, ItemsPage> sections, ItemsPage items,
+                @Nullable List<BurnPoint> burnup) {
+            this.milestone = milestone;
+            this.sections = sections;
+            this.items = items;
+            this.burnup = burnup;
+        }
+    }
+
+    /**
+     * The sections as GitLab web splits a milestone's: work items Unstarted (open and
+     * unassigned), Ongoing (open and assigned), Completed (closed); merge requests Work in
+     * progress, Waiting for merge, Rejected, Merged. Alias, kind, state, assignee wildcard.
+     */
+    public static final String[] SECTION_KEYS = { "u", "o", "d", "ru", "ro", "rc", "rm" };
+    private static final String[][] SECTIONS = {
+        { "u", "workItems", "opened", "NONE" },
+        { "o", "workItems", "opened", "ANY" },
+        { "d", "workItems", "closed", null },
+        { "ru", "mergeRequests", "opened", "NONE" },
+        { "ro", "mergeRequests", "opened", "ANY" },
+        { "rc", "mergeRequests", "closed", null },
+        { "rm", "mergeRequests", "merged", null },
+    };
+    public static final int SECTION_PAGE_SIZE = 20;
+    /** Work items read for Participants and Labels, a page at a time. */
+    public static final int ITEMS_FOR_PEOPLE_AND_LABELS = 100;
+
+    // Fields kept to what the rows show: GitLab's complexity limit (250) allows the seven
+    // sections in one request only so (measured: 243)
+    private static final String ROW_USER = " id username name avatarUrl";
+    private static final String ROW_LABELS = " labels { nodes { title color textColor } }";
+    private static final String PAGE = " count pageInfo { hasNextPage endCursor }";
+    private static final String WORK_ITEM_ROWS = PAGE
+            + " nodes { iid title state webUrl createdAt userDiscussionsCount"
+            + " namespace { id } author {" + ROW_USER + " }"
+            + " widgets { ... on WorkItemWidgetLabels {" + ROW_LABELS + " } } }";
+    private static final String MERGE_REQUEST_ROWS = PAGE
+            + " nodes { iid title state webUrl createdAt userNotesCount"
+            + " author {" + ROW_USER + " }" + ROW_LABELS + " }";
+    // For Participants (assignees, as GitLab web's) and Labels (with descriptions)
+    private static final String PEOPLE_AND_LABELS = PAGE
+            + " nodes { state widgets { ... on WorkItemWidgetLabels {"
+            + " labels { nodes { title color textColor description } } }"
+            + " ... on WorkItemWidgetAssignees { assignees { nodes {"
+            + " id username name avatarUrl webUrl } } } } }";
+
+    /** One section's list, filtered as GitLab web splits it; {@code after} for a later page. */
+    private static String sectionField(Ref ref, String[] section, @Nullable String after,
+            int first) {
+        boolean workItems = "workItems".equals(section[1]);
+        StringBuilder field = new StringBuilder(" ").append(section[0]).append(": ")
+                .append(section[1]);
+        field.append(workItems ? "(milestoneTitle: [$title]," : "(milestoneTitle: $title,");
+        if (ref.group) {
+            field.append(workItems ? " includeDescendants: true," : " includeSubgroups: true,");
+        }
+        field.append(" state: ").append(section[2]).append(',');
+        if (section[3] != null) {
+            field.append(" assigneeWildcardId: ").append(section[3]).append(',');
+        }
+        field.append(" sort: LABEL_PRIORITY_ASC, first: ").append(first);
+        if (after != null) field.append(", after: $after");
+        field.append(") {").append(workItems ? WORK_ITEM_ROWS : MERGE_REQUEST_ROWS)
+                .append(" }");
+        return field.toString();
+    }
+
+    private static String container(Ref ref) {
+        return ref.group ? "group" : "project";
+    }
+
+    /**
+     * Everything a milestone's page shows, in TWO GraphQL requests sent together (GitLab's
+     * complexity limit of 250 allows no fewer; measured 240 and 243):
+     * <ol>
+     * <li>its statistics, burnup report, merge request count and its first 100 work items'
+     * labels and assignees, for Participants and Labels;</li>
+     * <li>the first page of each section of Work items and Merge requests.</li>
+     * </ol>
+     * The milestone given gets its counts filled in.
+     */
+    public static Single<PageData> loadPage(Ref ref, GitLabMilestone milestone) {
+        Single<Map<String, Object>> summary = Single.fromCallable(
+                () -> nonNull(loadSummary(ref, milestone)))
+                .subscribeOn(io.reactivex.schedulers.Schedulers.io());
+        Single<Map<String, Object>> sections = Single.fromCallable(
+                () -> nonNull(graphQL(sectionsRequest(ref, milestone), "Milestone sections")))
+                .subscribeOn(io.reactivex.schedulers.Schedulers.io());
+        return Single.zip(summary, sections, (first, second) -> toPageData(milestone, first,
+                second));
+    }
+
+    private static Map<String, Object> nonNull(@Nullable Map<String, Object> data)
+            throws java.io.IOException {
+        if (data == null) throw new java.io.IOException("GitLab didn't answer for the milestone");
+        return data;
+    }
+
+    /**
+     * The summary request; the burnup report is a paid tiers' field (GitLab EE): when GitLab
+     * refuses the request over it, it's asked once more without, so the page opens without
+     * the chart rather than not at all.
+     */
+    @Nullable
+    private static Map<String, Object> loadSummary(Ref ref, GitLabMilestone m) {
+        Answer answer = graphQLAnswer(summaryRequest(ref, m, true), "Milestone page");
+        if (answer.data == null && answer.errors.contains("report")) {
+            answer = graphQLAnswer(summaryRequest(ref, m, false), "Milestone page");
+        }
+        return answer.data;
+    }
+
+    private static Map<String, Object> summaryRequest(Ref ref, GitLabMilestone m,
+            boolean withReport) {
+        String query = "query($path: ID!, " + (withReport ? "$rpath: String, " : "")
+                + "$title: String!, $id: MilestoneID!) {"
+                + " m: milestone(id: $id) { stats { totalIssuesCount closedIssuesCount }"
+                + (withReport ? " report(fullPath: $rpath) { error { code message }"
+                        + " burnupTimeSeries { date scopeCount scopeWeight completedCount"
+                        + " completedWeight } }" : "")
+                + " }"
+                + " c: " + container(ref) + "(fullPath: $path) {"
+                + " mr: mergeRequests(milestoneTitle: $title"
+                + (ref.group ? ", includeSubgroups: true" : "") + ") { count }"
+                + " a: workItems(milestoneTitle: [$title],"
+                + (ref.group ? " includeDescendants: true," : "")
+                + " first: " + ITEMS_FOR_PEOPLE_AND_LABELS + ") {" + PEOPLE_AND_LABELS
+                + " } } }";
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("path", ref.path);
+        if (withReport) variables.put("rpath", ref.path);
+        variables.put("title", m.title);
+        variables.put("id", "gid://gitlab/Milestone/" + m.id);
+        Map<String, Object> body = new HashMap<>();
+        body.put("query", query);
+        body.put("variables", variables);
+        return body;
+    }
+
+    private static Map<String, Object> sectionsRequest(Ref ref, GitLabMilestone m) {
+        StringBuilder fields = new StringBuilder();
+        for (String[] section : SECTIONS) {
+            fields.append(sectionField(ref, section, null, SECTION_PAGE_SIZE));
+        }
+        String query = "query($path: ID!, $title: String!) { c: " + container(ref)
+                + "(fullPath: $path) {" + fields + " } }";
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("path", ref.path);
+        variables.put("title", m.title);
+        Map<String, Object> body = new HashMap<>();
+        body.put("query", query);
+        body.put("variables", variables);
+        return body;
+    }
+
+    private static PageData toPageData(GitLabMilestone m, Map<String, Object> summary,
+            Map<String, Object> sectionData) {
+        Map<String, Object> node = child(summary, "m");
+        Map<String, Object> stats = child(node, "stats");
+        m.totalIssuesCount = number(stats, "totalIssuesCount");
+        m.closedIssuesCount = number(stats, "closedIssuesCount");
+        Map<String, Object> c = child(summary, "c");
+        m.mergeRequestsCount = number(child(c, "mr"), "count");
+
+        List<BurnPoint> burnup = null;
+        Map<String, Object> report = child(node, "report");
+        if (report != null && child(report, "error") == null
+                && report.get("burnupTimeSeries") instanceof List) {
+            burnup = new ArrayList<>();
+            for (Object point : (List<?>) report.get("burnupTimeSeries")) {
+                if (!(point instanceof Map)) continue;
+                @SuppressWarnings("unchecked")
+                Map<String, Object> p = (Map<String, Object>) point;
+                String date = string(p, "date");
+                if (date == null) continue;
+                burnup.add(new BurnPoint(date, intOf(p, "scopeCount"), intOf(p, "scopeWeight"),
+                        intOf(p, "completedCount"), intOf(p, "completedWeight")));
+            }
+        }
+
+        Map<String, ItemsPage> sections = new HashMap<>();
+        Map<String, Object> sc = child(sectionData, "c");
+        for (String key : SECTION_KEYS) {
+            sections.put(key, toItemsPage(child(sc, key)));
+        }
+        return new PageData(m, sections, toItemsPage(child(c, "a")), burnup);
+    }
+
+    private static int intOf(Map<String, Object> map, String key) {
+        Integer value = number(map, key);
+        return value != null ? value : 0;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ItemsPage toItemsPage(@Nullable Map<String, Object> connection) {
+        List<GitLabIssue> items = new ArrayList<>();
+        if (connection == null) return new ItemsPage(items, 0, null, null);
+        Object nodes = connection.get("nodes");
+        if (nodes instanceof List) {
+            for (Object node : (List<?>) nodes) {
+                if (node instanceof Map) items.add(toIssue((Map<String, Object>) node));
+            }
+        }
+        Integer count = number(connection, "count");
+        Map<String, Object> pageInfo = child(connection, "pageInfo");
+        String cursor = pageInfo != null && Boolean.TRUE.equals(pageInfo.get("hasNextPage"))
+                && pageInfo.get("endCursor") instanceof String
+                ? (String) pageInfo.get("endCursor") : null;
+        return new ItemsPage(items, count != null ? count : items.size(), null, cursor);
+    }
+
+    /**
+     * The next page of a section ("Show more"), as the page's first: one small request.
+     * Blocking; throws when GitLab refuses.
+     */
+    public static ItemsPage loadSectionPage(Ref ref, String title, String key, String after)
+            throws Exception {
+        String[] section = null;
+        for (String[] s : SECTIONS) {
+            if (s[0].equals(key)) section = s;
+        }
+        if (section == null) throw new IllegalArgumentException(key);
+        String query = "query($path: ID!, $title: String!, $after: String) { c: "
+                + container(ref) + "(fullPath: $path) {"
+                + sectionField(ref, section, after, SECTION_PAGE_SIZE) + " } }";
+        return loadConnection(query, ref, title, after, key, "Milestone section");
+    }
+
+    /** The next work items for Participants and Labels, as the page's first 100. */
+    public static ItemsPage loadPeopleAndLabels(Ref ref, String title, String after)
+            throws Exception {
+        String query = "query($path: ID!, $title: String!, $after: String) { c: "
+                + container(ref) + "(fullPath: $path) {"
+                + " a: workItems(milestoneTitle: [$title],"
+                + (ref.group ? " includeDescendants: true," : "")
+                + " first: " + ITEMS_FOR_PEOPLE_AND_LABELS + ", after: $after) {"
+                + PEOPLE_AND_LABELS + " } } }";
+        return loadConnection(query, ref, title, after, "a", "Milestone people and labels");
+    }
+
+    private static ItemsPage loadConnection(String query, Ref ref, String title, String after,
+            String alias, String what) throws Exception {
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("path", ref.path);
+        variables.put("title", title);
+        variables.put("after", after);
+        Map<String, Object> body = new HashMap<>();
+        body.put("query", query);
+        body.put("variables", variables);
+        Map<String, Object> connection = child(child(graphQL(body, what), "c"), alias);
+        if (connection == null) {
+            throw new java.io.IOException("GitLab didn't list the milestone's items");
+        }
+        return toItemsPage(connection);
+    }
+
+    /** A work item or merge request as the shared issue rows show it. */
+    @SuppressWarnings("unchecked")
+    private static GitLabIssue toIssue(Map<String, Object> node) {
+        GitLabIssue issue = new GitLabIssue();
+        Object iid = node.get("iid");
+        try {
+            issue.iid = iid != null ? Integer.parseInt(String.valueOf(iid)) : 0;
+        } catch (NumberFormatException e) {
+            issue.iid = 0;
+        }
+        issue.title = string(node, "title");
+        // Work items say OPEN / CLOSED, merge requests opened / closed / merged
+        Object state = node.get("state");
+        issue.state = "CLOSED".equals(state) || "closed".equals(state) ? "closed"
+                : "merged".equals(state) ? "merged" : "opened";
+        issue.webUrl = string(node, "webUrl");
+        issue.createdAt = string(node, "createdAt");
+        Integer discussions = number(node, "userDiscussionsCount");
+        if (discussions == null) discussions = number(node, "userNotesCount");
+        issue.commentsCount = discussions != null ? discussions : 0;
+        // A group's work item (an epic) shows as one: & and its group
+        String namespace = string(child(node, "namespace"), "id");
+        if (namespace != null && namespace.startsWith("gid://gitlab/Group/")) {
+            try {
+                issue.groupId = Long.parseLong(namespace.substring(namespace.lastIndexOf('/') + 1));
+            } catch (NumberFormatException ignored) {
+                // not a group
+            }
+        }
+        issue.author = toUser(child(node, "author"));
+        issue.labelNames = new ArrayList<>();
+        issue.assignees = new ArrayList<>();
+        // A merge request's labels are its own field; a work item's are in its widgets
+        addLabels(issue, child(node, "labels"));
+        Object widgets = node.get("widgets");
+        if (widgets instanceof List) {
+            for (Object widget : (List<?>) widgets) {
+                if (!(widget instanceof Map)) continue;
+                Map<String, Object> w = (Map<String, Object>) widget;
+                addLabels(issue, child(w, "labels"));
+                for (Map<String, Object> user : nodes(child(w, "assignees"))) {
+                    GitLabUser u = toUser(user);
+                    if (u != null) issue.assignees.add(u);
+                }
+            }
+        }
+        return issue;
+    }
+
+    private static void addLabels(GitLabIssue issue, @Nullable Map<String, Object> labels) {
+        for (Map<String, Object> label : nodes(labels)) {
+            GitLabLabel l = GitLabLabel.builder().name(string(label, "title"))
+                    .color(string(label, "color")).build();
+            l.textColor = string(label, "textColor");
+            l.description = string(label, "description");
+            issue.labelNames.add(l);
+        }
+    }
+
+    @Nullable
+    private static GitLabUser toUser(@Nullable Map<String, Object> node) {
+        if (node == null) return null;
+        GitLabUser user = new GitLabUser();
+        String id = string(node, "id");
+        if (id != null) {
+            try {
+                user.id = Long.parseLong(id.substring(id.lastIndexOf('/') + 1));
+            } catch (NumberFormatException ignored) {
+                // no number
+            }
+        }
+        user.username = string(node, "username");
+        user.name = string(node, "name");
+        user.avatarUrl = string(node, "avatarUrl");
+        user.webUrl = string(node, "webUrl");
+        return user;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> nodes(@Nullable Map<String, Object> connection) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        Object nodes = connection != null ? connection.get("nodes") : null;
+        if (nodes instanceof List) {
+            for (Object node : (List<?>) nodes) {
+                if (node instanceof Map) result.add((Map<String, Object>) node);
+            }
+        }
+        return result;
+    }
+
+    @Nullable
+    private static String string(@Nullable Map<String, Object> map, String key) {
+        Object value = map != null ? map.get(key) : null;
+        return value instanceof String ? (String) value : null;
+    }
+
+    @SuppressWarnings("unchecked")
+    @Nullable
+    private static Map<String, Object> child(@Nullable Map<String, Object> map, String key) {
+        Object value = map != null ? map.get(key) : null;
+        return value instanceof Map ? (Map<String, Object>) value : null;
+    }
+
+    @Nullable
+    private static Integer number(@Nullable Map<String, Object> map, String key) {
+        Object value = map != null ? map.get(key) : null;
+        return value instanceof Number ? ((Number) value).intValue() : null;
+    }
+}

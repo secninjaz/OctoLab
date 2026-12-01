@@ -5,6 +5,8 @@
     <item name="detach" type="id" />
     <item name="webview_height_listener" type="id" />
     <item name="row_tapped_until" type="id" />
+    <!-- The spinner shown in place of a long note's text until it's formatted (#366) -->
+    <item name="markdown_loading" type="id" />
 
     <!-- context menu items -->
     <item name="select_as_branch_ref" type="id" />

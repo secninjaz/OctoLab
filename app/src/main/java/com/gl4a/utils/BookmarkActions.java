@@ -15,7 +15,7 @@ import com.gl4a.db.BookmarksProvider;
 
 /**
  * THE bookmark handling for every screen that can be bookmarked (users, projects, groups,
- * issues, epics, merge requests, commits, snippets): its menu item, saving and removing, the list's
+ * issues, epics, merge requests, commits, snippets, milestones): its menu item, saving and removing, the list's
  * icon and opening a bookmark (#263). A new kind (e.g. milestones, epics) is a type in
  * {@link BookmarksProvider.Columns}, an icon in {@link #iconFor} and a {@link Target} on its
  * screen.
@@ -81,6 +81,14 @@ public final class BookmarkActions {
         public static Target epic(String url, String title, String group, long iid) {
             return new Target(BookmarksProvider.Columns.TYPE_EPIC, url, title,
                     group + "&" + iid);
+        }
+
+        /**
+         * A project's or group's milestone, with the project or group below, as {@link #issue}
+         * (#157).
+         */
+        public static Target milestone(String url, String title, String container) {
+            return new Target(BookmarksProvider.Columns.TYPE_MILESTONE, url, title, container);
         }
 
         /** A commit, with its project and short ID below, as {@link #issue} (#289). */
@@ -255,6 +263,8 @@ public final class BookmarkActions {
             case BookmarksProvider.Columns.TYPE_COMMIT: return R.drawable.commit;
             case BookmarksProvider.Columns.TYPE_SNIPPET: return R.drawable.snippet_bookmark;
             case BookmarksProvider.Columns.TYPE_EPIC: return R.drawable.epic;
+            // GitLab's milestone icon (#363)
+            case BookmarksProvider.Columns.TYPE_MILESTONE: return R.drawable.milestone;
             default: return 0;
         }
     }

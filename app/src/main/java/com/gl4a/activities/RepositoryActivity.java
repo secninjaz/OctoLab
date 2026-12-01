@@ -463,7 +463,7 @@ public class RepositoryActivity extends BaseFragmentPagerActivity implements
                     // Apply initial page selection first time the repo is loaded
                     // A page the role doesn't show (e.g. Files from a link) opens on About
                     if (mInitialPage >= PAGE_REPO_OVERVIEW && mInitialPage <= PAGE_ACTIVITY) {
-                        getPager().setCurrentItem(Math.max(positionOf(mInitialPage), 0));
+                        selectInitialPage(Math.max(positionOf(mInitialPage), 0));
                         mInitialPage = -1;
                     }
                     setContentShown(true);

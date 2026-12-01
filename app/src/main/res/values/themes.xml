@@ -108,6 +108,9 @@
         <item name="android:colorBackground">@color/theme_surface</item>
         <!-- Body and title text must be dark in HeaderTheme — parent may default to white -->
         <item name="android:textColorPrimary">@color/theme_text_primary</item>
+        <!-- Secondary text too: the parent is the dark theme, whose secondary text is near-white,
+             so dates and counts in a header were white on the light theme (#157) -->
+        <item name="android:textColorSecondary">@color/theme_hint</item>
         <!-- Hint and error colours: single source of truth — change theme_hint / form_error. -->
         <item name="android:textColorHint">@color/theme_hint</item>
         <item name="colorError">@color/form_error</item>

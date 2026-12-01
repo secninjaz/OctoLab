@@ -67,6 +67,7 @@ public class GroupActivity extends BaseActivity implements
         findViewById(R.id.tv_projects).setOnClickListener(this);
         findViewById(R.id.tv_members).setOnClickListener(this);
         findViewById(R.id.tv_epics).setOnClickListener(this);
+        findViewById(R.id.tv_milestones).setOnClickListener(this);
         setChildScrollDelegate(this);
         setContentShown(false);
         loadGroup(false);
@@ -155,6 +156,8 @@ public class GroupActivity extends BaseActivity implements
             startActivity(OrganizationMemberListActivity.makeIntent(this, groupPath()));
         } else if (id == R.id.tv_epics) {
             startActivity(EpicListActivity.makeIntent(this, groupPath()));
+        } else if (id == R.id.tv_milestones) {
+            startActivity(IssueMilestoneListActivity.makeGroupIntent(this, groupPath()));
         }
     }
 

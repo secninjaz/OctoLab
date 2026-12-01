@@ -16,18 +16,14 @@
 package com.gl4a.activities;
 import java.util.HashMap;
 import java.util.Map;
-import com.gl4a.gitlab.service.GitLabIssueService;
 import com.gl4a.gitlab.model.GitLabMilestone;
+import com.gl4a.gitlab.service.GitLabMilestoneService;
 
-import android.app.DatePickerDialog;
-import android.app.Dialog;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Parcelable;
 import androidx.annotation.IdRes;
-import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import com.google.android.material.appbar.AppBarLayout;
@@ -35,17 +31,14 @@ import com.google.android.material.appbar.AppBarLayout;
 import androidx.appcompat.view.ContextThemeWrapper;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import com.google.android.material.textfield.TextInputLayout;
-import androidx.fragment.app.DialogFragment;
 import androidx.viewpager.widget.PagerAdapter;
 import androidx.appcompat.app.ActionBar;
-import android.text.format.DateFormat;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.DatePicker;
 import android.widget.EditText;
 import android.widget.TextView;
 
@@ -55,19 +48,22 @@ import com.gl4a.R;
 import com.gl4a.ServiceFactory;
 import com.gl4a.fragment.ConfirmationDialogFragment;
 import com.gl4a.utils.ApiHelpers;
+import com.gl4a.utils.Milestones;
 import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.UiUtils;
 import com.gl4a.widget.MarkdownButtonsBar;
 import com.gl4a.widget.MarkdownPreviewWebView;
 
-import java.text.SimpleDateFormat;
-import java.util.Calendar;
-import java.util.Date;
-import java.util.Locale;
-
 import io.reactivex.Single;
 import retrofit2.Response;
 
+/**
+ * New / Edit milestone (#360), as 1.6.4 had it: the title in the header, Body / Preview /
+ * Settings tabs, the save button shown once there's a title. Settings has the start date and
+ * the due date (the shared date picker; Unset clears the date on GitLab too, #157). Project
+ * and group milestones alike (#327). Finishes with RESULT_OK once GitLab has saved it; a new
+ * milestone's page opens next.
+ */
 public class IssueMilestoneEditActivity extends BasePagerActivity implements
         View.OnClickListener, View.OnFocusChangeListener,
         AppBarLayout.OnOffsetChangedListener, ConfirmationDialogFragment.Callback,
@@ -101,16 +97,37 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
                 .putExtra("from_pr", fromPullRequest);
     }
 
+    /** A new milestone of the project ({@code group} false) or group at {@code path} (#327). */
+    public static Intent makeCreateIntent(Context context, boolean group, String path) {
+        return new Intent(context, IssueMilestoneEditActivity.class)
+                .putExtra("group", group)
+                .putExtra("path", path);
+    }
+
+    /** Editing {@code milestone} of the project or group at {@code path} (#327). */
+    public static Intent makeEditIntent(Context context, boolean group, String path,
+            GitLabMilestone milestone) {
+        return makeCreateIntent(context, group, path).putExtra("milestone", milestone);
+    }
+
     private static final int[] TITLES = {
         R.string.issue_body, R.string.preview, R.string.settings
     };
 
-    private String mRepoOwner;
-    private String mRepoName;
+    private static final String TAG_START = "startDatePicker";
+    private static final String TAG_DUE = "datePicker";
+    private static final String STATE_KEY_START = "start_date";
+    private static final String STATE_KEY_DUE = "due_date";
+
+    // Where the milestone lives: a project (from owner/repo or its path) or a group (#327)
+    private Milestones.Ref mRef;
     private boolean mFromPullRequest;
-    private long mProjectId = -1L;
 
     private GitLabMilestone mMilestone;
+    // The dates as GitLab takes and gives them ("yyyy-MM-dd"), null when not set: read from
+    // GitLab's start_date / due_date, not a locally kept date (#360)
+    private String mStartDate;
+    private String mDueDate;
 
     private View mRootView;
     private com.google.android.material.floatingactionbutton.FloatingActionButton mSaveFab;
@@ -118,6 +135,7 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
     private EditText mTitleView;
     private MarkdownButtonsBar mMarkdownButtons;
     private EditText mDescriptionView;
+    private TextView mStartView;
     private TextView mDueView;
 
     @Override
@@ -141,6 +159,7 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         mTitleView.setOnFocusChangeListener(this);
 
         mDescriptionView = findViewById(R.id.editor);
+        mStartView = findViewById(R.id.tv_start);
         mDueView = findViewById(R.id.tv_due);
 
         mMarkdownButtons = findViewById(R.id.markdown_buttons);
@@ -157,6 +176,7 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         mSaveFab.setOnClickListener(this);
         rootLayout.addView(mSaveFab);
 
+        findViewById(R.id.start_container).setOnClickListener(this);
         findViewById(R.id.due_container).setOnClickListener(this);
 
         ActionBar actionBar = getSupportActionBar();
@@ -164,6 +184,13 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
 
         if (mMilestone == null) {
             mMilestone = GitLabMilestone.builder().state("active").build();
+        }
+        if (savedInstanceState != null) {
+            mStartDate = savedInstanceState.getString(STATE_KEY_START);
+            mDueDate = savedInstanceState.getString(STATE_KEY_DUE);
+        } else {
+            mStartDate = dateOnly(mMilestone.startDate);
+            mDueDate = dateOnly(mMilestone.dueDate);
         }
 
         mTitleView.addTextChangedListener(new UiUtils.EmptinessWatchingTextWatcher(mTitleView) {
@@ -180,8 +207,10 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
             }
         });
 
-        mTitleView.setText(mMilestone.title());
-        mDescriptionView.setText(mMilestone.description());
+        if (savedInstanceState == null) {
+            mTitleView.setText(mMilestone.title());
+            mDescriptionView.setText(mMilestone.description());
+        }
         updateHighlightColor();
         updateLabels();
         // The save button at the header's edge with the tabs moved aside for it, as on the
@@ -189,6 +218,11 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         adjustTabsForHeaderAlignedFab(true);
         setToolbarScrollable(false);
         adjustTabsForHeaderAlignedFab(true);
+    }
+
+    @Nullable
+    private static String dateOnly(@Nullable String date) {
+        return date != null && date.length() >= 10 ? date.substring(0, 10) : null;
     }
 
     @Nullable
@@ -202,7 +236,10 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mRepoOwner + "/" + mRepoName;
+        // GitLab's name for the project or group, as on its own screens (#157)
+        if (mRef == null) return null;
+        return mRef.group ? com.gl4a.utils.ProjectTitles.group(this, mRef.path)
+                : com.gl4a.utils.ProjectTitles.project(this, mRef.path);
     }
 
     @Override
@@ -215,10 +252,12 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
     @Override
     protected void onInitExtras(Bundle extras) {
         super.onInitExtras(extras);
-        mRepoOwner = extras.getString("owner");
-        mRepoName = extras.getString("repo");
+        String path = extras.getString("path");
+        if (path == null) {
+            path = extras.getString("owner") + "/" + extras.getString("repo");
+        }
+        mRef = new Milestones.Ref(extras.getBoolean("group", false), path);
         mFromPullRequest = extras.getBoolean("from_pr", false);
-        mProjectId = extras.getLong("project_id", -1L);
         mMilestone = extras.getParcelable("milestone");
     }
 
@@ -231,6 +270,13 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         // swipe-to-refresh doesn't make much sense in the
         // interaction model of this activity
         return false;
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_KEY_START, mStartDate);
+        outState.putString(STATE_KEY_DUE, mDueDate);
     }
 
     @Override
@@ -250,16 +296,22 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
 
     @Override
     protected Intent navigateUp() {
-        return IssueMilestoneListActivity.makeIntent(this, mRepoOwner, mRepoName, mFromPullRequest);
+        if (mRef.group) {
+            return IssueMilestoneListActivity.makeGroupIntent(this, mRef.path);
+        }
+        String[] ownerAndRepo = mRef.ownerAndRepo();
+        return ownerAndRepo != null ? IssueMilestoneListActivity.makeIntent(this,
+                ownerAndRepo[0], ownerAndRepo[1], mFromPullRequest) : null;
     }
 
     @Override
     public void onClick(View view) {
-        if (view.getId() == R.id.due_container) {
+        if (view.getId() == R.id.start_container) {
+            // The shared date picker (#348), as the due date (#157)
+            com.gl4a.fragment.DatePickerDialogFragment.show(this, TAG_START, mStartDate);
+        } else if (view.getId() == R.id.due_container) {
             // The shared date picker (#348)
-            Date dueOn = mMilestone.dueOn();
-            com.gl4a.fragment.DatePickerDialogFragment.show(this, "datePicker", dueOn != null
-                    ? new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(dueOn) : null);
+            com.gl4a.fragment.DatePickerDialogFragment.show(this, TAG_DUE, mDueDate);
         } else if (view == mSaveFab) {
             String title = mTitleView.getText().toString();
             String desc = mDescriptionView.getText() != null ?
@@ -332,99 +384,66 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
                 closed ? R.attr.colorIssueClosedDark : R.attr.colorIssueOpenDark);
     }
 
-    private void setDueOn(int year, int month, int day) {
-        Calendar cal = Calendar.getInstance();
-        cal.set(Calendar.DAY_OF_MONTH, day);
-        cal.set(Calendar.MONTH, month);
-        cal.set(Calendar.YEAR, year);
-        cal.set(Calendar.HOUR_OF_DAY, 0);
-        cal.set(Calendar.MINUTE, 0);
-        cal.set(Calendar.SECOND, 0);
-
-        mMilestone = mMilestone.toBuilder()
-                .dueOn(cal.getTime())
-                .build();
-        updateLabels();
-    }
-
-    private void resetDueOn() {
-        mMilestone = mMilestone.toBuilder()
-                .dueOn(null)
-                .build();
-        updateLabels();
-    }
-
     private void updateLabels() {
-        Date dueOn = mMilestone.dueOn();
-
-        if (dueOn != null) {
-            mDueView.setText(DateFormat.getMediumDateFormat(this).format(dueOn));
-        } else {
-            mDueView.setText(R.string.issue_milestone_due_unset);
-        }
+        // The dates as GitLab web shows them, e.g. "Nov 29, 2026"
+        String start = Milestones.formatFormDate(mStartDate);
+        String due = Milestones.formatFormDate(mDueDate);
+        mStartView.setText(start != null ? start : getString(R.string.issue_milestone_due_unset));
+        mDueView.setText(due != null ? due : getString(R.string.issue_milestone_due_unset));
     }
 
-    private Single<Response<GitLabMilestone>> createMilestone(String title, String desc,
-            GitLabIssueService service) {
+    private GitLabMilestoneService service() {
+        return ServiceFactory.get(GitLabMilestoneService.class, false);
+    }
+
+    private Single<Response<GitLabMilestone>> createMilestone(String title, String desc) {
         Map<String, Object> body = new HashMap<>();
         body.put("title", title);
         body.put("description", desc);
-        if (mMilestone.dueOn() != null) body.put("due_date", new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(mMilestone.dueOn()));
-        return service.createMilestone(mProjectId, body);
+        if (mStartDate != null) body.put("start_date", mStartDate);
+        if (mDueDate != null) body.put("due_date", mDueDate);
+        return service().create(mRef.restScope(), body);
     }
 
-    private Single<Response<GitLabMilestone>> editMilestone(String title, String desc,
-            GitLabIssueService service) {
+    private Single<Response<GitLabMilestone>> editMilestone(String title, String desc) {
         Map<String, Object> body = new HashMap<>();
         body.put("title", title);
         body.put("description", desc);
         // No state_event: GitLab takes "activate" or "close" there, not the state ("active"),
         // so every save of an edited milestone was refused; Close / Reopen sends it (#360)
-        if (mMilestone.dueOn() != null) body.put("due_date", new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(mMilestone.dueOn()));
-        return service.editMilestone(mProjectId, mMilestone.id(), body);
+        // An unset date is cleared on GitLab with "": a null would be dropped by the JSON
+        // converter, keeping the old date (#157)
+        body.put("start_date", mStartDate != null ? mStartDate : "");
+        body.put("due_date", mDueDate != null ? mDueDate : "");
+        return service().edit(mRef.restScope(), mMilestone.id(), body);
     }
 
     private void saveMilestone(String title, String desc) {
         @StringRes int errorMessageResId = isInEditMode()
                 ? R.string.issue_error_edit_milestone : R.string.issue_error_create_milestone;
         String errorMessage = getString(errorMessageResId, title);
+        final boolean editing = isInEditMode();
 
-        // Resolve projectId lazily if it was not passed in the intent.
-        Single<Long> projectIdSingle = mProjectId > 0
-                ? Single.just(mProjectId)
-                : com.gl4a.utils.SingleFactory.getProjectId(mRepoOwner, mRepoName)
-                        .doOnSuccess(id -> mProjectId = id);
-
-        projectIdSingle
-                .flatMap(projectId -> {
-                    GitLabIssueService service = ServiceFactory.get(GitLabIssueService.class, false);
-                    return isInEditMode()
-                            ? editMilestone(title, desc, service)
-                            : createMilestone(title, desc, service);
-                })
+        (editing ? editMilestone(title, desc) : createMilestone(title, desc))
                 .map(ApiHelpers::throwOnFailure)
+                // Refused: GitLab's reason shows, and the screen stays as typed (#156)
                 .compose(RxUtils.wrapForBackgroundTask(this, R.string.saving_msg, errorMessage))
                 .subscribe(result -> {
                     mMilestone = result;
                     setResult(RESULT_OK);
+                    if (!editing && result != null && result.iid > 0) {
+                        // As GitLab, the new milestone's page next (#157)
+                        startActivity(MilestoneActivity.makeIntent(this, mRef.group,
+                                mRef.path, result.iid));
+                    }
                     finish();
                 }, error -> handleActionFailure("Saving milestone failed", error));
     }
 
     private void deleteMilestone() {
-        // Resolve projectId lazily if needed
-        Single<Long> projectIdSingle = mProjectId > 0
-                ? Single.just(mProjectId)
-                : com.gl4a.utils.SingleFactory.getProjectId(mRepoOwner, mRepoName)
-                        .doOnSuccess(id -> mProjectId = id);
-
-        projectIdSingle
-                .flatMap(projectId -> {
-                    GitLabIssueService service = ServiceFactory.get(GitLabIssueService.class, false);
-                    // GitLab: DELETE /projects/:id/milestones/:milestone_id
-                    return service.deleteMilestone(projectId, mMilestone.id())
-                            .map(ApiHelpers::mapToBooleanOrThrowOnFailure);
-                })
+        // GitLab: DELETE {projects|groups}/:id/milestones/:milestone_id; 204 without a body
+        service().delete(mRef.restScope(), mMilestone.id())
+                .map(ApiHelpers::mapToTrueOnSuccess)
                 .compose(RxUtils.<Boolean>wrapForBackgroundTask(this, R.string.deleting_msg, R.string.issue_error_delete_milestone))
                 .subscribe(result -> {
                     setResult(RESULT_OK);
@@ -440,18 +459,8 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
         Map<String, Object> body = new HashMap<>();
         body.put("state_event", open ? "activate" : "close");
 
-        // Resolve projectId lazily if needed
-        Single<Long> projectIdSingle = mProjectId > 0
-                ? Single.just(mProjectId)
-                : com.gl4a.utils.SingleFactory.getProjectId(mRepoOwner, mRepoName)
-                        .doOnSuccess(id -> mProjectId = id);
-
-        projectIdSingle
-                .flatMap(projectId -> {
-                    GitLabIssueService service = ServiceFactory.get(GitLabIssueService.class, false);
-                    return service.editMilestone(projectId, mMilestone.id(), body)
-                            .map(ApiHelpers::throwOnFailure);
-                })
+        service().edit(mRef.restScope(), mMilestone.id(), body)
+                .map(ApiHelpers::throwOnFailure)
                 .compose(RxUtils.wrapForBackgroundTask(this, dialogMessageResId, errorMessage))
                 .subscribe(result -> {
                     mMilestone = result;
@@ -463,13 +472,13 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
 
     @Override
     public void onDatePicked(String tag, @Nullable String date) {
-        if (date == null) {
-            resetDueOn();
+        // A date, or null for Unset: cleared on GitLab when saved
+        if (TAG_START.equals(tag)) {
+            mStartDate = date;
         } else {
-            setDueOn(Integer.parseInt(date.substring(0, 4)),
-                    Integer.parseInt(date.substring(5, 7)) - 1,
-                    Integer.parseInt(date.substring(8, 10)));
+            mDueDate = date;
         }
+        updateLabels();
     }
 
     private class MilestonePagerAdapter extends PagerAdapter {

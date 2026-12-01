@@ -75,7 +75,13 @@ public class StableScrollbarLayoutManager extends LinearLayoutManager {
         // top in place, so scrolling up jumped from the bottom being looked at to the
         // comment's top. Scroll by the change in this same layout, so its bottom stays put. A
         // section expanded by tap opens downwards as before (#256).
-        if (after != null && !state.isPreLayout() && afterPos == beforePos
+        // Not when the list itself changed (e.g. a thread expanded or collapsed, #355): that
+        // layout ends with the rows moving off screen laid out after the last one shown, to be
+        // animated away, and scrolling then lays out the rows coming into view after those
+        // instead, so none came: the room freed at the bottom stayed empty until the list was
+        // scrolled. A row changed by a tap opens downwards anyway.
+        if (after != null && !state.isPreLayout() && !state.willRunPredictiveAnimations()
+                && afterPos == beforePos
                 && after.getTop() == beforeTop && beforeTop < getPaddingTop()
                 && after.getHeight() != beforeH && !wasTapped(after)) {
             int delta = after.getHeight() - beforeH;

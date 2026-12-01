@@ -21,6 +21,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Paint.Style;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.text.Html.ImageGetter;
@@ -28,16 +30,21 @@ import android.text.Layout;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.style.AlignmentSpan;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.BulletSpan;
+import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.ImageSpan;
 import android.text.style.LeadingMarginSpan;
 import android.text.style.LineBackgroundSpan;
+import android.text.style.LineHeightSpan;
+import android.text.style.MetricAffectingSpan;
 import android.text.style.ParagraphStyle;
 import android.text.style.RelativeSizeSpan;
+import android.text.style.ReplacementSpan;
 import android.text.style.StrikethroughSpan;
 import android.text.style.StyleSpan;
 import android.text.style.SubscriptSpan;
@@ -131,6 +138,54 @@ public class HtmlUtils {
         }
     }
 
+    /**
+     * An @mention (a user, a group or @all) as GitLab web shows it (#355): the name in the
+     * mention colour on a rounded background, at the text's size, with a little room each side.
+     * The link over it still opens the user or group.
+     */
+    private static class MentionSpan extends ReplacementSpan {
+        private final int mTextColor;
+        private final int mBackground;
+        private final float mPadding;
+        private final float mRadius;
+        private final RectF mRect = new RectF();
+
+        MentionSpan(int textColor, int background, float density) {
+            mTextColor = textColor;
+            mBackground = background;
+            mPadding = MarkdownStyle.MENTION_PADDING_DP * density;
+            mRadius = MarkdownStyle.MENTION_RADIUS_DP * density;
+        }
+
+        @Override
+        public int getSize(@NonNull Paint paint, CharSequence text, int start, int end,
+                Paint.FontMetricsInt fm) {
+            // The line's height stays the text's
+            if (fm != null) {
+                paint.getFontMetricsInt(fm);
+            }
+            return Math.round(paint.measureText(text, start, end) + 2 * mPadding);
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end,
+                float x, int top, int y, int bottom, @NonNull Paint paint) {
+            final int color = paint.getColor();
+            final Style style = paint.getStyle();
+            // Behind the text from its ascent to its descent, as a web page's inline background
+            Paint.FontMetrics m = paint.getFontMetrics();
+            mRect.set(x, y + m.ascent, x + paint.measureText(text, start, end) + 2 * mPadding,
+                    y + m.descent);
+            paint.setStyle(FILL);
+            paint.setColor(mBackground);
+            canvas.drawRoundRect(mRect, mRadius, mRadius, paint);
+            paint.setColor(mTextColor);
+            canvas.drawText(text, start, end, x + mPadding, y, paint);
+            paint.setColor(color);
+            paint.setStyle(style);
+        }
+    }
+
     /** A task list item's checkbox. */
     private static class CheckboxSpan extends ImageSpan {
         CheckboxSpan(Drawable d) {
@@ -152,6 +207,359 @@ public class HtmlUtils {
             p.setColor(mColor);
             c.drawRect(left, top, right, bottom, p);
             p.setColor(paintColor);
+        }
+    }
+
+    /**
+     * {@code paint} in the code font (GitLab Mono), keeping the text's bold and italic, as
+     * TypefaceSpan does for a font family (#365).
+     */
+    private static void applyCodeTypeface(Paint paint, Typeface codeTypeface) {
+        Typeface old = paint.getTypeface();
+        int oldStyle = old != null ? old.getStyle() : Typeface.NORMAL;
+        Typeface typeface = Typeface.create(codeTypeface, oldStyle);
+        int fake = oldStyle & ~typeface.getStyle();
+        if ((fake & Typeface.BOLD) != 0) {
+            paint.setFakeBoldText(true);
+        }
+        if ((fake & Typeface.ITALIC) != 0) {
+            paint.setTextSkewX(-0.25f);
+        }
+        paint.setTypeface(typeface);
+    }
+
+    /** Text in the code font (GitLab Mono), as on GitLab web (#365). */
+    private static class CodeTypefaceSpan extends MetricAffectingSpan {
+        private final Typeface mTypeface;
+
+        CodeTypefaceSpan(Typeface typeface) {
+            mTypeface = typeface;
+        }
+
+        @Override
+        public void updateDrawState(TextPaint tp) {
+            applyCodeTypeface(tp, mTypeface);
+        }
+
+        @Override
+        public void updateMeasureState(@NonNull TextPaint tp) {
+            applyCodeTypeface(tp, mTypeface);
+        }
+    }
+
+    /**
+     * A code block as GitLab web shows it (#365): on GitLab's code background inside a thin
+     * border with rounded corners, its text away from the border on the left and above the
+     * first and below the last line, and its lines GitLab's line height apart. Long lines wrap,
+     * as a TextView can't scroll a part of its text sideways. The box is drawn for each line,
+     * its top corners on the first line and its bottom ones on the last, as a line background
+     * so that selected text still shows selected.
+     * <p>
+     * Code lines with +/- (DiffLines, #355) have no room around them, as GitLab web's diff
+     * tables: their colours and numbers start at the border, their first line at the box's top
+     * and their last at its bottom. Where the view around them is the box (DiffLines.show), the
+     * box isn't drawn here, only their line height.
+     */
+    private static class GitLabCodeBlockSpan
+            implements LeadingMarginSpan, LineBackgroundSpan, LineHeightSpan.WithDensity {
+        private final int mBackground;
+        private final int mBorder;
+        private final int mPadding;
+        private final int mSidePadding;
+        private final boolean mDrawBox;
+        private final float mBorderWidth;
+        private final float mRadius;
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF mRect = new RectF();
+
+        /**
+         * @param padded whether the text has room around it; code lines with +/- (#355) have
+         *               none, only the border's where the box is drawn here
+         */
+        GitLabCodeBlockSpan(int background, int border, float density, boolean padded,
+                boolean drawBox) {
+            mBackground = background;
+            mBorder = border;
+            mDrawBox = drawBox;
+            mBorderWidth = Math.max(1f, MarkdownStyle.CODE_BORDER_DP * density);
+            mRadius = MarkdownStyle.CODE_RADIUS_DP * density;
+            mPadding = padded ? Math.round(MarkdownStyle.CODE_BLOCK_PADDING_DP * density)
+                    : drawBox ? (int) Math.ceil(mBorderWidth) : 0;
+            mSidePadding = padded ? mPadding : 0;
+        }
+
+        @Override
+        public int getLeadingMargin(boolean first) {
+            return mSidePadding;
+        }
+
+        /** The box's left edge on a line: right of the margins Layout puts before this one's. */
+        float boxLeft(Spanned spanned, int start, int end, int left) {
+            // E.g. a quote's or a list's
+            boolean paragraphStart = start == 0 || spanned.charAt(start - 1) == '\n';
+            float boxLeft = left;
+            for (LeadingMarginSpan margin
+                    : spanned.getSpans(start, end, LeadingMarginSpan.class)) {
+                if (margin == this) {
+                    break;
+                }
+                boxLeft += margin.getLeadingMargin(paragraphStart);
+            }
+            return boxLeft;
+        }
+
+        /** The border's width inside the box's edges; none where the box isn't drawn here. */
+        float inset() {
+            return mDrawBox ? mBorderWidth : 0;
+        }
+
+        /** The room above the first line and below the last. */
+        int padding() {
+            return mPadding;
+        }
+
+        /** The radius of the box's corners inside its border; 0 where the box isn't drawn here. */
+        float innerRadius() {
+            return mDrawBox ? Math.max(0f, mRadius - mBorderWidth) : 0f;
+        }
+
+        @Override
+        public void drawLeadingMargin(Canvas c, Paint p, int x, int dir, int top, int baseline,
+                int bottom, CharSequence text, int start, int end, boolean first,
+                Layout layout) {
+            // The box is drawn as the line's background
+        }
+
+        @Override
+        public void drawBackground(Canvas c, Paint p, int left, int right, int top,
+                int baseline, int bottom, CharSequence text, int start, int end, int lineNumber) {
+            if (!mDrawBox || !(text instanceof Spanned)) {
+                return;
+            }
+            Spanned spanned = (Spanned) text;
+            boolean firstLine = start <= spanned.getSpanStart(this);
+            boolean lastLine = end >= spanned.getSpanEnd(this);
+            float boxLeft = boxLeft(spanned, start, end, left);
+            // The block's box, reaching past this line where the block goes on, cut to the line
+            float beyond = 2 * mRadius + mBorderWidth;
+            c.save();
+            c.clipRect(boxLeft, top, right, bottom);
+            mRect.set(boxLeft, firstLine ? top : top - beyond, right,
+                    lastLine ? bottom : bottom + beyond);
+            mPaint.setStyle(Style.FILL);
+            mPaint.setColor(mBackground);
+            c.drawRoundRect(mRect, mRadius, mRadius, mPaint);
+            float half = mBorderWidth / 2;
+            mRect.inset(half, half);
+            mPaint.setStyle(Style.STROKE);
+            mPaint.setStrokeWidth(mBorderWidth);
+            mPaint.setColor(mBorder);
+            c.drawRoundRect(mRect, mRadius - half, mRadius - half, mPaint);
+            c.restore();
+        }
+
+        @Override
+        public void chooseHeight(CharSequence text, int start, int end, int spanstartv,
+                int lineHeight, Paint.FontMetricsInt fm) {
+            chooseHeight(text, start, end, spanstartv, lineHeight, fm, null);
+        }
+
+        @Override
+        public void chooseHeight(CharSequence text, int start, int end, int spanstartv,
+                int lineHeight, Paint.FontMetricsInt fm, TextPaint paint) {
+            if (paint != null) {
+                // GitLab's line height, the extra room shared above and below the text
+                int extra = Math.round(MarkdownStyle.CODE_BLOCK_LINE_HEIGHT * paint.getTextSize())
+                        - (fm.descent - fm.ascent);
+                if (extra > 0) {
+                    fm.ascent -= extra / 2;
+                    fm.descent += extra - extra / 2;
+                }
+            }
+            if (text instanceof Spanned) {
+                Spanned spanned = (Spanned) text;
+                if (start <= spanned.getSpanStart(this)) {
+                    fm.ascent -= mPadding;
+                }
+                if (end >= spanned.getSpanEnd(this)) {
+                    fm.descent += mPadding;
+                }
+            }
+            fm.top = Math.min(fm.top, fm.ascent);
+            fm.bottom = Math.max(fm.bottom, fm.descent);
+        }
+    }
+
+    /**
+     * A removed or added line of code lines with +/- (DiffLines, #355), as the web view shows
+     * it (MarkdownStyle): its colour across the code box's whole width and the line's height,
+     * inside its border and rounded corners; its line numbers, at the line's
+     * start, on the darker tint of that colour from the border. A line that wraps (comments
+     * shown as text) has its colour on every row, its numbers' tint on the first. A commented
+     * line above a thread (any kind) also has the sides of GitLab's highlight box, and its top
+     * or bottom on the first or last commented line (#355).
+     */
+    private static class DiffLineSpan implements LineBackgroundSpan {
+        private final int mColor;
+        private final int mNumberColor;
+        private final int mNumberChars;
+        private final Typeface mTypeface;
+        private final TextPaint mMeasurePaint = new TextPaint();
+        /** The highlight box's colour, 0 for none; its width; whether it starts or ends here. */
+        private int mBorderColor;
+        private float mBorderWidth;
+        private boolean mBorderTop;
+        private boolean mBorderBottom;
+        private final Path mClip = new Path();
+        private final RectF mClipRect = new RectF();
+
+        DiffLineSpan(int color, int numberColor, int numberChars, Typeface typeface) {
+            mColor = color;
+            mNumberColor = numberColor;
+            mNumberChars = numberChars;
+            mTypeface = typeface;
+        }
+
+        /** In GitLab's highlight box of the commented lines (#355). */
+        DiffLineSpan withBorder(int color, float width, boolean top, boolean bottom) {
+            mBorderColor = color;
+            mBorderWidth = width;
+            mBorderTop = top;
+            mBorderBottom = bottom;
+            return this;
+        }
+
+        @Override
+        public void drawBackground(Canvas c, Paint p, int left, int right, int top,
+                int baseline, int bottom, CharSequence text, int start, int end, int lineNumber) {
+            if (!(text instanceof Spanned)) {
+                return;
+            }
+            Spanned spanned = (Spanned) text;
+            float textLeft = left;
+            float from = left;
+            float to = right;
+            boolean clipped = false;
+            GitLabCodeBlockSpan[] boxes = spanned.getSpans(start, end, GitLabCodeBlockSpan.class);
+            if (boxes.length > 0) {
+                GitLabCodeBlockSpan box = boxes[0];
+                textLeft = box.boxLeft(spanned, start, end, left);
+                from = textLeft + box.inset();
+                to = right - box.inset();
+                boolean boxTop = start <= spanned.getSpanStart(box);
+                boolean boxBottom = end >= spanned.getSpanEnd(box);
+                if (boxTop) {
+                    top += box.padding();
+                }
+                if (boxBottom) {
+                    bottom -= box.padding();
+                }
+                float radius = box.innerRadius();
+                if (radius > 0 && (boxTop || boxBottom)) {
+                    // The first and the last line at the box's edge: inside its rounded corners
+                    mClipRect.set(from, boxTop ? top : top - 2 * radius, to,
+                            boxBottom ? bottom : bottom + 2 * radius);
+                    mClip.reset();
+                    mClip.addRoundRect(mClipRect, radius, radius, Path.Direction.CW);
+                    c.save();
+                    c.clipPath(mClip);
+                    clipped = true;
+                }
+            }
+            int color = p.getColor();
+            p.setColor(mColor);
+            c.drawRect(from, top, to, bottom, p);
+            if (mNumberChars > 0 && start == spanned.getSpanStart(this)) {
+                // The numbers as drawn: in the code font
+                mMeasurePaint.set(p);
+                applyCodeTypeface(mMeasurePaint, mTypeface);
+                // At the lines' size, a little under the text's (#355)
+                mMeasurePaint.setTextSize(p.getTextSize() * MarkdownStyle.DIFF_LINES_SIZE);
+                float width = mMeasurePaint.measureText(text, start,
+                        Math.min(end, start + mNumberChars));
+                p.setColor(mNumberColor);
+                c.drawRect(from, top, Math.max(from, textLeft + width), bottom, p);
+            }
+            if (mBorderColor != 0) {
+                p.setColor(mBorderColor);
+                c.drawRect(from, top, from + mBorderWidth, bottom, p);
+                c.drawRect(to - mBorderWidth, top, to, bottom, p);
+                if (mBorderTop && start <= spanned.getSpanStart(this)) {
+                    c.drawRect(from, top, to, top + mBorderWidth, p);
+                }
+                if (mBorderBottom && end >= spanned.getSpanEnd(this)) {
+                    c.drawRect(from, bottom - mBorderWidth, to, bottom, p);
+                }
+            }
+            p.setColor(color);
+            if (clipped) {
+                c.restore();
+            }
+        }
+    }
+
+    /**
+     * Short inline code as GitLab web shows it (#365): in the code font at GitLab's smaller
+     * size, on GitLab's inline code background with rounded corners and a little room around
+     * it; a link's code in the link's colour. It's drawn whole, so it's only for code short
+     * enough never to need wrapping; the line's height stays the text's, as MentionSpan's.
+     */
+    private static class InlineCodeSpan extends ReplacementSpan {
+        private final Typeface mTypeface;
+        private final int mTextColor;
+        private final int mBackground;
+        private final boolean mInLink;
+        private final float mPaddingX;
+        private final float mPaddingY;
+        private final float mRadius;
+        private final TextPaint mCodePaint = new TextPaint();
+        private final RectF mRect = new RectF();
+
+        InlineCodeSpan(Typeface typeface, int textColor, int background, boolean inLink,
+                float density) {
+            mTypeface = typeface;
+            mTextColor = textColor;
+            mBackground = background;
+            mInLink = inLink;
+            mPaddingX = MarkdownStyle.INLINE_CODE_PADDING_X_DP * density;
+            mPaddingY = MarkdownStyle.INLINE_CODE_PADDING_Y_DP * density;
+            mRadius = MarkdownStyle.CODE_RADIUS_DP * density;
+        }
+
+        /** {@code paint} as the code is drawn: in the code font, at the code's size. */
+        private TextPaint codePaint(Paint paint) {
+            mCodePaint.set(paint);
+            applyCodeTypeface(mCodePaint, mTypeface);
+            mCodePaint.setTextSize(paint.getTextSize() * MarkdownStyle.INLINE_CODE_SIZE);
+            return mCodePaint;
+        }
+
+        @Override
+        public int getSize(@NonNull Paint paint, CharSequence text, int start, int end,
+                Paint.FontMetricsInt fm) {
+            // The line's height stays the text's
+            if (fm != null) {
+                paint.getFontMetricsInt(fm);
+            }
+            return Math.round(codePaint(paint).measureText(text, start, end) + 2 * mPaddingX);
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end,
+                float x, int top, int y, int bottom, @NonNull Paint paint) {
+            TextPaint code = codePaint(paint);
+            // Behind the code from its ascent to its descent and a little beyond, as a web
+            // page's inline background with padding
+            Paint.FontMetrics m = code.getFontMetrics();
+            mRect.set(x, y + m.ascent - mPaddingY,
+                    x + code.measureText(text, start, end) + 2 * mPaddingX,
+                    y + m.descent + mPaddingY);
+            code.setStyle(FILL);
+            code.setColor(mBackground);
+            canvas.drawRoundRect(mRect, mRadius, mRadius, code);
+            code.setColor(mInLink && paint instanceof TextPaint
+                    ? ((TextPaint) paint).linkColor : mTextColor);
+            canvas.drawText(text, start, end, x + mPaddingX, y, code);
         }
     }
 
@@ -250,6 +658,14 @@ public class HtmlUtils {
         m.appendTail(sb);
         s = sb.toString();
 
+        // Step 2b: the HTML GitLab's Markdown allows that this rendering can't show, so it
+        // isn't shown as text (#366): comments (e.g. <!--IssueSummary start-->) are left out,
+        // and a collapsible section shows its summary in bold, then its content, open
+        s = s.replaceAll("(?s)<!--.*?-->", "");
+        s = s.replaceAll("(?is)<summary\\b[^>]*>\\s*(.*?)\\s*</summary>",
+                "\n\n\u0002SB\u0003$1\u0002SE\u0003\n\n");
+        s = s.replaceAll("(?i)</?details\\b[^>]*>", "\n\n");
+
         // Step 3: HTML-escape everything else
         s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
 
@@ -305,7 +721,8 @@ public class HtmlUtils {
         s = s.replaceAll("(\n[ \t]*){2,}", "<p>");
         s = s.replace("\n", "<br/>");
 
-        // Step 5: restore code blocks and inline codes
+        // Step 5: restore sections' summaries (step 2b), code blocks and inline codes
+        s = s.replace("\u0002SB\u0003", "<b>").replace("\u0002SE\u0003", "</b>");
         for (int i = 0; i < codeBlocks.size(); i++) {
             s = s.replace("CB" + i + "", codeBlocks.get(i));
         }
@@ -402,6 +819,11 @@ public class HtmlUtils {
         // Sizes, colours and margins: the one shared look of GitLab content (#251)
         private static final float[] HEADING_SIZES = MarkdownStyle.HEADING_SIZES;
         private static final float SMALL_TEXT_SIZE = MarkdownStyle.SMALL_TEXT_SIZE;
+        /**
+         * Inline code up to this part of the screen's width, without spaces, is drawn as
+         * GitLab's rounded inline code; longer code is on the same background but can wrap.
+         */
+        private static final float INLINE_CODE_PILL_MAX_WIDTH = 0.6f;
 
 
         private final float mDividerHeight;
@@ -412,8 +834,25 @@ public class HtmlUtils {
         private final int mReplyMarkerColor;
         private final int mReplyBackground;
         private final int mCodeBlockBackgroundColor;
+        private final int mGitLabCodeBlockBackground;
+        private final int mGitLabCodeBlockBorder;
+        private final int mGitLabCodeBlockText;
+        private final int mInlineCodeBackground;
+        private final int mInlineCodeText;
+        private final Typeface mCodeTypeface;
+        private final float mDensity;
+        /** Measures inline code as InlineCodeSpan draws it in the text's usual size. */
+        private final Paint mInlineCodePaint;
+        private final float mInlineCodePillMaxWidth;
         private final int mDiffAddColor;
         private final int mDiffRemoveColor;
+        private final int mDiffAddNumberColor;
+        private final int mDiffRemoveNumberColor;
+        /** The diff colours of the code above a thread: its changed parts and highlight (#355). */
+        private final MarkdownStyle mStyle;
+        private final int mMentionTextColor;
+        private final int mMentionBackground;
+        private final boolean mDarkTheme;
 
         private final Context mContext;
         private final String mSource;
@@ -469,8 +908,27 @@ public class HtmlUtils {
             mReplyMarkerColor = style.quoteBar;
             mReplyBackground = style.quoteBackground;
             mCodeBlockBackgroundColor = style.codeBackground;
+            mGitLabCodeBlockBackground = style.codeBlockBackground;
+            mGitLabCodeBlockBorder = style.codeBlockBorder;
+            mGitLabCodeBlockText = style.codeBlockText;
+            mInlineCodeBackground = style.inlineCodeBackground;
+            mInlineCodeText = style.inlineCodeText;
+            mCodeTypeface = MarkdownStyle.codeTypeface(context);
+            mDensity = res.getDisplayMetrics().density;
+            mInlineCodePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            mInlineCodePaint.setTypeface(mCodeTypeface);
+            mInlineCodePaint.setTextSize(style.bodyTextPx * MarkdownStyle.INLINE_CODE_SIZE);
+            // Of the screen's shorter side, so it also fits once the phone is turned
+            mInlineCodePillMaxWidth = INLINE_CODE_PILL_MAX_WIDTH * Math.min(
+                    res.getDisplayMetrics().widthPixels, res.getDisplayMetrics().heightPixels);
             mDiffAddColor = style.diffAdd;
             mDiffRemoveColor = style.diffRemove;
+            mDiffAddNumberColor = style.diffAddNumber;
+            mDiffRemoveNumberColor = style.diffRemoveNumber;
+            mStyle = style;
+            mMentionTextColor = style.mentionText;
+            mMentionBackground = style.mentionBackground;
+            mDarkTheme = style.dark;
 
             mContext = context;
             mSource = source;
@@ -508,6 +966,10 @@ public class HtmlUtils {
             // Fix flags and range for paragraph-type markup.
             obj = mSpannableStringBuilder.getSpans(0, mSpannableStringBuilder.length(), ParagraphStyle.class);
             for (Object span : obj) {
+                if (span instanceof DiffLineSpan) {
+                    // One line of code, up to its line break: not a whole paragraph (#355)
+                    continue;
+                }
                 int start = mSpannableStringBuilder.getSpanStart(span);
                 int end = mSpannableStringBuilder.getSpanEnd(span);
 
@@ -610,7 +1072,11 @@ public class HtmlUtils {
                 start(new Monospace());
             } else if (tag.equalsIgnoreCase("pre")) {
                 startBlockElement(attributes, 1);
-                start(new Pre());
+                Pre pre = new Pre();
+                // Code lines with +/- (DiffLines, #355)
+                pre.diffLines = hasClass(attributes, "diff-lines");
+                pre.box = !hasClass(attributes, "diff-lines-unboxed");
+                start(pre);
             } else if (tag.equalsIgnoreCase("a")) {
                 startA(attributes);
             } else if (tag.equalsIgnoreCase("u")) {
@@ -702,8 +1168,7 @@ public class HtmlUtils {
             } else if (tag.equalsIgnoreCase("samp")) {
                 end(Monospace.class, new TypefaceSpan("monospace"));
             } else if (tag.equalsIgnoreCase("pre")) {
-                endBlockElement();
-                end(Pre.class, new TypefaceSpan("monospace"), new CodeBlockSpan(mCodeBlockBackgroundColor));
+                endCodeBlock();
             } else if (tag.equalsIgnoreCase("a")) {
                 endA();
             } else if (tag.equalsIgnoreCase("u")) {
@@ -719,7 +1184,12 @@ public class HtmlUtils {
             } else if (tag.equalsIgnoreCase("sub")) {
                 end(Sub.class, new SubscriptSpan(), new RelativeSizeSpan(SMALL_TEXT_SIZE));
             } else if (tag.equalsIgnoreCase("code") || tag.equalsIgnoreCase("tt")) {
-                end(Code.class, new TypefaceSpan("monospace"), new BackgroundColorSpan(mCodeBlockBackgroundColor));
+                if (getLast(Pre.class) != null) {
+                    // In a code snippet's row, as before
+                    end(Code.class, new TypefaceSpan("monospace"), new BackgroundColorSpan(mCodeBlockBackgroundColor));
+                } else {
+                    endInlineCode();
+                }
             } else if (tag.length() == 2 &&
                     Character.toLowerCase(tag.charAt(0)) == 'h' &&
                     tag.charAt(1) >= '1' && tag.charAt(1) <= '6') {
@@ -980,6 +1450,91 @@ public class HtmlUtils {
             setSpanFromMark(codeMark, new TypefaceSpan("monospace"), new CodeBlockSpan(codeMark.color()));
         }
 
+        /** A code block (pre), as GitLab web shows it (#365). */
+        private void endCodeBlock() {
+            Pre pre = getLast(Pre.class);
+            int start = pre != null ? mSpannableStringBuilder.getSpanStart(pre) : -1;
+            endBlockElement();
+            boolean diffLines = pre != null && pre.diffLines;
+            end(Pre.class, new CodeTypefaceSpan(mCodeTypeface),
+                    new GitLabCodeBlockSpan(mGitLabCodeBlockBackground, mGitLabCodeBlockBorder,
+                            mDensity, !diffLines, pre == null || pre.box));
+            int end = mSpannableStringBuilder.length();
+            if (start >= 0 && start < end) {
+                // A little under the text's size, code lines with +/- too (#355, #365)
+                mSpannableStringBuilder.setSpan(
+                        new RelativeSizeSpan(MarkdownStyle.CODE_BLOCK_SIZE), start, end,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (diffLines && start >= 0 && start < end) {
+                // The lines' colours over the box: line backgrounds are drawn in the order
+                // they were set, and the box was set after them
+                for (DiffLineSpan line
+                        : mSpannableStringBuilder.getSpans(start, end, DiffLineSpan.class)) {
+                    int lineStart = mSpannableStringBuilder.getSpanStart(line);
+                    int lineEnd = mSpannableStringBuilder.getSpanEnd(line);
+                    int flags = mSpannableStringBuilder.getSpanFlags(line);
+                    mSpannableStringBuilder.removeSpan(line);
+                    mSpannableStringBuilder.setSpan(line, lineStart, lineEnd, flags);
+                }
+            }
+            if (start >= 0 && start < end) {
+                // GitLab's code text colour, under the syntax colours: spans of a higher
+                // priority are applied first, so the tokens' own colours win
+                mSpannableStringBuilder.setSpan(new ForegroundColorSpan(mGitLabCodeBlockText),
+                        start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                                | (1 << Spanned.SPAN_PRIORITY_SHIFT));
+            }
+        }
+
+        /**
+         * Inline code, as GitLab web shows it (#365): short code (no spaces, a small part of
+         * the screen wide) drawn whole on its rounded background; longer code, which must be
+         * able to wrap, on the same background and in the same colours and size.
+         */
+        private void endInlineCode() {
+            Code mark = getLast(Code.class);
+            if (mark == null) {
+                return;
+            }
+            int start = mSpannableStringBuilder.getSpanStart(mark);
+            int end = mSpannableStringBuilder.length();
+            // In a link, or holding one: the link's colour, as GitLab web
+            Href href = getLast(Href.class);
+            boolean inLink = (href != null && href.href() != null)
+                    || (start < end && mSpannableStringBuilder.getSpans(start, end,
+                            ClickableSpan.class).length > 0);
+            if (start >= 0 && start < end && fitsInlineCodePill(start, end)) {
+                setSpanFromMark(mark, new InlineCodeSpan(mCodeTypeface, mInlineCodeText,
+                        mInlineCodeBackground, inLink, mDensity));
+            } else if (inLink) {
+                setSpanFromMark(mark, new CodeTypefaceSpan(mCodeTypeface),
+                        new RelativeSizeSpan(MarkdownStyle.INLINE_CODE_SIZE),
+                        new BackgroundColorSpan(mInlineCodeBackground));
+            } else {
+                setSpanFromMark(mark, new CodeTypefaceSpan(mCodeTypeface),
+                        new RelativeSizeSpan(MarkdownStyle.INLINE_CODE_SIZE),
+                        new BackgroundColorSpan(mInlineCodeBackground),
+                        new ForegroundColorSpan(mInlineCodeText));
+            }
+        }
+
+        /** Whether inline code fits on any line whole: no spaces, and short enough. */
+        private boolean fitsInlineCodePill(int start, int end) {
+            for (int i = start; i < end; i++) {
+                if (Character.isWhitespace(mSpannableStringBuilder.charAt(i))) {
+                    return false;
+                }
+            }
+            // An image or label in it would be drawn over
+            if (mSpannableStringBuilder.getSpans(start, end, ReplacementSpan.class).length > 0) {
+                return false;
+            }
+            float width = mInlineCodePaint.measureText(mSpannableStringBuilder, start, end)
+                    + 2 * MarkdownStyle.INLINE_CODE_PADDING_X_DP * mDensity;
+            return width <= mInlineCodePillMaxWidth;
+        }
+
         private <T> T getLast(Class<T> kind) {
         /*
          * This knows that the last returned object from getSpans()
@@ -1033,6 +1588,15 @@ public class HtmlUtils {
         private static final Object LABEL_PART = new Object();
         private static final Object CSS_SPAN = new Object();
 
+        // A token in a code block GitLab highlighted, in GitLab's colours (#365)
+        private static final class SyntaxToken {
+            final SyntaxColors.Token token;
+
+            SyntaxToken(SyntaxColors.Token token) {
+                this.token = token;
+            }
+        }
+
         private static boolean hasClass(Attributes attributes, String name) {
             String classes = attributes.getValue("", "class");
             if (classes == null) return false;
@@ -1054,10 +1618,151 @@ public class HtmlUtils {
                 mark.color = styleColor(attributes, false);
                 start(mark);
                 mSpans.push(mark);
+            } else if (getLast(Pre.class) != null && hasClass(attributes, "diff-line")) {
+                // A line of code lines with +/- (#355); an unchanged one has no colour
+                mSpans.push(startDiffLine(attributes));
+            } else if (getLast(Pre.class) != null && hasClass(attributes, "diff-line-numbers")) {
+                mSpans.push(DIFF_LINE_NUMBERS);
+            } else if (getLast(DiffLine.class) != null
+                    && getLast(DiffLine.class).inlineColor != 0 && hasClass(attributes, "idiff")) {
+                // The changed part of a changed line (GitLab's inline diff, #355)
+                InlineDiff mark = new InlineDiff(getLast(DiffLine.class).inlineColor);
+                start(mark);
+                mSpans.push(mark);
             } else {
+                SyntaxToken syntax = startSyntaxToken(attributes);
+                if (syntax != null) {
+                    mSpans.push(syntax);
+                    return;
+                }
                 startCssStyle(attributes);
                 mSpans.push(CSS_SPAN);
             }
+        }
+
+        /**
+         * A span in a code block with one of GitLab's syntax classes: started, in GitLab's
+         * colours, up to SyntaxColors.MAX_SPANS_PER_BLOCK per block; past that it stays plain.
+         */
+        @androidx.annotation.Nullable
+        private SyntaxToken startSyntaxToken(Attributes attributes) {
+            String classes = attributes.getValue("", "class");
+            if (classes == null) return null;
+            Pre pre = getLast(Pre.class);
+            if (pre == null || pre.syntaxTokens >= SyntaxColors.MAX_SPANS_PER_BLOCK) return null;
+            SyntaxColors.Token token = SyntaxColors.of(classes, mDarkTheme);
+            if (token == null || token.isPlain()) return null;
+            pre.syntaxTokens++;
+            SyntaxToken mark = new SyntaxToken(token);
+            start(mark);
+            return mark;
+        }
+
+        // A removed or added line of code lines with +/- (DiffLines, #355), and where its
+        // numbers end once they're in
+        private static final class DiffLine {
+            final int color;
+            final int numberColor;
+            /** The colour of its changed part (GitLab's idiff), 0 for none (#355). */
+            final int inlineColor;
+            /** In the commented lines GitLab web highlights above a thread, and their edges. */
+            boolean highlighted;
+            boolean highlightStart;
+            boolean highlightEnd;
+            int numbersEnd = -1;
+
+            DiffLine(int color, int numberColor, int inlineColor) {
+                this.color = color;
+                this.numberColor = numberColor;
+                this.inlineColor = inlineColor;
+            }
+        }
+
+        // The changed part of a changed line (#355)
+        private static final class InlineDiff {
+            final int color;
+
+            InlineDiff(int color) {
+                this.color = color;
+            }
+        }
+
+        // The line numbers of a line of code lines with +/-, and an unchanged line (#355)
+        private static final Object DIFF_LINE_NUMBERS = new Object();
+        private static final Object PLAIN_DIFF_LINE = new Object();
+
+        /**
+         * A line of code lines with +/- (DiffLines' classes): a removed or added one started,
+         * in the diff colours, and any commented line above a thread in GitLab's highlight's;
+         * another unchanged one stays plain (nothing to end).
+         */
+        private Object startDiffLine(Attributes attributes) {
+            boolean highlighted = hasClass(attributes, "diff-line-hll");
+            DiffLine mark;
+            if (hasClass(attributes, "diff-line-old")) {
+                mark = highlighted
+                        ? new DiffLine(mStyle.diffHighlightRemove,
+                                mStyle.diffHighlightRemoveNumber, mStyle.diffRemoveInline)
+                        : new DiffLine(mDiffRemoveColor, mDiffRemoveNumberColor,
+                                mStyle.diffRemoveInline);
+            } else if (hasClass(attributes, "diff-line-new")) {
+                mark = highlighted
+                        ? new DiffLine(mStyle.diffHighlightAdd, mStyle.diffHighlightAddNumber,
+                                mStyle.diffAddInline)
+                        : new DiffLine(mDiffAddColor, mDiffAddNumberColor, mStyle.diffAddInline);
+            } else if (highlighted) {
+                mark = new DiffLine(mStyle.diffHighlight, mStyle.diffHighlight, 0);
+            } else {
+                return PLAIN_DIFF_LINE;
+            }
+            mark.highlighted = highlighted;
+            mark.highlightStart = hasClass(attributes, "diff-line-hll-start");
+            mark.highlightEnd = hasClass(attributes, "diff-line-hll-end");
+            start(mark);
+            return mark;
+        }
+
+        /** The line's numbers are in: its numbers' tint ends here. */
+        private void endDiffLineNumbers() {
+            DiffLine line = getLast(DiffLine.class);
+            if (line != null && line.numbersEnd < 0) {
+                line.numbersEnd = mSpannableStringBuilder.length();
+            }
+        }
+
+        private void endDiffLine(DiffLine mark) {
+            int start = mSpannableStringBuilder.getSpanStart(mark);
+            mSpannableStringBuilder.removeSpan(mark);
+            int end = mSpannableStringBuilder.length();
+            if (start < 0 || start >= end) return;
+            int numberChars = mark.numbersEnd > start ? mark.numbersEnd - start : 0;
+            DiffLineSpan span = new DiffLineSpan(mark.color, mark.numberColor,
+                    numberChars, mCodeTypeface);
+            if (mark.highlighted) {
+                // GitLab's 1px box around the commented lines
+                span.withBorder(mStyle.diffHighlightBorder, Math.max(1f, mDensity),
+                        mark.highlightStart, mark.highlightEnd);
+            }
+            mSpannableStringBuilder.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+
+        private void endInlineDiff(InlineDiff mark) {
+            setSpanFromMark(mark, new BackgroundColorSpan(mark.color));
+        }
+
+        private void endSyntaxToken(SyntaxToken mark) {
+            SyntaxColors.Token token = mark.token;
+            java.util.List<Object> spans = new java.util.ArrayList<>(3);
+            if (token.color != 0) spans.add(new ForegroundColorSpan(token.color));
+            if (token.background != 0) spans.add(new BackgroundColorSpan(token.background));
+            if (token.bold && token.italic) {
+                spans.add(new StyleSpan(Typeface.BOLD_ITALIC));
+            } else if (token.bold) {
+                spans.add(new StyleSpan(Typeface.BOLD));
+            } else if (token.italic) {
+                spans.add(new StyleSpan(Typeface.ITALIC));
+            }
+            setSpanFromMark(mark, spans.toArray());
         }
 
         private void endSpan() {
@@ -1071,7 +1776,16 @@ public class HtmlUtils {
                 }
             } else if (span instanceof GlLabel) {
                 endLabel((GlLabel) span);
+            } else if (span instanceof SyntaxToken) {
+                endSyntaxToken((SyntaxToken) span);
+            } else if (span instanceof DiffLine) {
+                endDiffLine((DiffLine) span);
+            } else if (span instanceof InlineDiff) {
+                endInlineDiff((InlineDiff) span);
+            } else if (span == DIFF_LINE_NUMBERS) {
+                endDiffLineNumbers();
             }
+            // PLAIN_DIFF_LINE: nothing to end
         }
 
         @androidx.annotation.Nullable
@@ -1211,13 +1925,19 @@ public class HtmlUtils {
 
         private void startA(Attributes attributes) {
             String href = attributes.getValue("", "href");
-            start(new Href(href));
+            // GitLab marks @mentions of users, groups and @all with this class (#355)
+            start(new Href(href, hasClass(attributes, "gfm-project_member")));
         }
 
         private void endA() {
             Href h = getLast(Href.class);
             if (h != null) {
-                if (h.href() != null) {
+                if (h.href() != null && h.mention()) {
+                    // The link as any other, drawn as a mention
+                    setSpanFromMark(h, new LinkSpan(h.href()),
+                            new MentionSpan(mMentionTextColor, mMentionBackground,
+                                    mContext.getResources().getDisplayMetrics().density));
+                } else if (h.href() != null) {
                     setSpanFromMark(h, new LinkSpan(h.href()));
                 }
             }
@@ -1322,11 +2042,18 @@ public class HtmlUtils {
         private static class Blockquote { }
         private static class Super { }
         private static class Sub { }
-        private static class Pre { }
+        private static class Pre {
+            /** Its tokens coloured so far (#365). */
+            int syntaxTokens;
+            /** Code lines with +/- (DiffLines, #355). */
+            boolean diffLines;
+            /** Whether its box is drawn here, not by the view around the text (#355). */
+            boolean box = true;
+        }
         private static class Table { }
         private static class TableHead { }
         private record Font(String face) { }
-        private record Href(String href) { }
+        private record Href(String href, boolean mention) { }
         private record Foreground(int foregroundColor) { }
         private record Background(int backgroundColor) { }
         private record Heading(int level) { }

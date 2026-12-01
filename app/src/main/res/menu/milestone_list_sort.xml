@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Milestones' sort in the right side panel, as the work items list's (issue_list_sort):
+     GitLab's sort orders, in its order (#157, #327) -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:title="@string/issue_sort_order">
+        <menu>
+            <group android:checkableBehavior="single">
+                <item
+                    android:id="@+id/milestone_sort_due_soon"
+                    android:title="@string/milestone_sort_due_soon" />
+                <item
+                    android:id="@+id/milestone_sort_due_later"
+                    android:title="@string/milestone_sort_due_later" />
+                <item
+                    android:id="@+id/milestone_sort_start_soon"
+                    android:title="@string/milestone_sort_start_soon" />
+                <item
+                    android:id="@+id/milestone_sort_start_later"
+                    android:title="@string/milestone_sort_start_later" />
+                <item
+                    android:id="@+id/milestone_sort_name_asc"
+                    android:title="@string/milestone_sort_name_asc" />
+                <item
+                    android:id="@+id/milestone_sort_name_desc"
+                    android:title="@string/milestone_sort_name_desc" />
+            </group>
+        </menu>
+    </item>
+</menu>

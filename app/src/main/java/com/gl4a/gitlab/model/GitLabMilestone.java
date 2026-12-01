@@ -3,12 +3,17 @@ package com.gl4a.gitlab.model;
 import android.os.Parcel;
 import android.os.Parcelable;
 import com.squareup.moshi.Json;
-import java.util.Date;
 
+/**
+ * A project or group milestone, as GitLab's REST API gives it. The REST answer has no issue or
+ * merge request counts (#157): those are filled in from GitLab's GraphQL milestone statistics
+ * by {@link com.gl4a.utils.Milestones#loadCounts}, and stay null until then.
+ */
 public class GitLabMilestone implements Parcelable {
     @Json(name = "id") public long id;
     @Json(name = "iid") public int iid;
     @Json(name = "project_id") public long projectId;
+    @Json(name = "group_id") public long groupId;
     @Json(name = "title") public String title;
     @Json(name = "description") public String description;
     @Json(name = "state") public String state;
@@ -16,12 +21,15 @@ public class GitLabMilestone implements Parcelable {
     @Json(name = "start_date") public String startDate;
     @Json(name = "created_at") public String createdAt;
     @Json(name = "updated_at") public String updatedAt;
-    @Json(name = "closed_issues") public Integer closedIssues;  // null when no issue data loaded
-    @Json(name = "total_issues") public Integer totalIssues;  // null in basic milestone response
+    @Json(name = "expired") public boolean expired;
     @Json(name = "web_url") public String webUrl;
 
-    // Mutable due-date (held separately from parsed JSON for edit support)
-    private Date mDueOnDate;
+    // From GitLab's GraphQL (Milestones.loadCounts); null until known (#157)
+    public transient Integer totalIssuesCount;
+    public transient Integer closedIssuesCount;
+    public transient Integer mergeRequestsCount;
+    /** The project's or group's full name, e.g. "testG / OctoLab"; null until known. */
+    public transient String containerName;
 
     public long id() { return id; }
     public int number() { return iid; }
@@ -29,41 +37,11 @@ public class GitLabMilestone implements Parcelable {
     public String description() { return description; }
     public String state() { return state; }
 
-    /**
-     * The due date as a Date; null if not set. The one GitLab sent (due_date) unless one was
-     * picked here: only a picked one was read, so a saved due date showed as "No date set"
-     * when the milestone was opened again (#360).
-     */
-    public Date dueOn() {
-        if (mDueOnDate != null || dueDate == null || dueDate.length() < 10) return mDueOnDate;
-        try {
-            java.text.SimpleDateFormat format =
-                    new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
-            return format.parse(dueDate.substring(0, 10));
-        } catch (java.text.ParseException e) {
-            return null;
-        }
+    public boolean isClosed() {
+        return "closed".equals(state);
     }
-
-    public int openIssues() { 
-        if (totalIssues == null || closedIssues == null) return 0;
-        return totalIssues - closedIssues;
-    }
-    public int closedIssues() { return closedIssues != null ? closedIssues : 0; }
 
     public static Builder builder() { return new Builder(); }
-
-    public Builder toBuilder() {
-        Builder b = new Builder();
-        b.milestone.id = id;
-        b.milestone.iid = iid;
-        b.milestone.title = title;
-        b.milestone.description = description;
-        b.milestone.state = state;
-        b.milestone.dueDate = dueDate;
-        b.milestone.mDueOnDate = mDueOnDate;
-        return b;
-    }
 
     public static class Builder {
         private final GitLabMilestone milestone = new GitLabMilestone();
@@ -71,13 +49,6 @@ public class GitLabMilestone implements Parcelable {
         public Builder state(String s) { milestone.state = s; return this; }
         public Builder title(String t) { milestone.title = t; return this; }
         public Builder description(String d) { milestone.description = d; return this; }
-        public Builder dueOn(Date d) {
-            milestone.mDueOnDate = d;
-            // GitLab's date goes with it, so unsetting isn't undone by the one it sent
-            milestone.dueDate = d != null ? new java.text.SimpleDateFormat("yyyy-MM-dd",
-                    java.util.Locale.US).format(d) : null;
-            return this;
-        }
         public GitLabMilestone build() { return milestone; }
     }
 
@@ -90,6 +61,11 @@ public class GitLabMilestone implements Parcelable {
         description = in.readString();
         state = in.readString();
         dueDate = in.readString();
+        startDate = in.readString();
+        projectId = in.readLong();
+        groupId = in.readLong();
+        expired = in.readByte() != 0;
+        webUrl = in.readString();
     }
 
     @Override
@@ -100,6 +76,11 @@ public class GitLabMilestone implements Parcelable {
         dest.writeString(description);
         dest.writeString(state);
         dest.writeString(dueDate);
+        dest.writeString(startDate);
+        dest.writeLong(projectId);
+        dest.writeLong(groupId);
+        dest.writeByte((byte) (expired ? 1 : 0));
+        dest.writeString(webUrl);
     }
 
     @Override

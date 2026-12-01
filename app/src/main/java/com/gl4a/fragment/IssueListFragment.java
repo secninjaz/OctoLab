@@ -577,6 +577,25 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
             }
         }
 
+        private static final String STATE_KEY_SORT_MODE = "issue_sort_mode";
+        private static final String STATE_KEY_SORT_ORDER = "issue_sort_order";
+
+        /**
+         * Kept when the phone is turned: the lists come back as they were, sorted as chosen,
+         * so the sort shown has to stay with them (#366).
+         */
+        public void saveState(Bundle outState) {
+            outState.putString(STATE_KEY_SORT_MODE, getSortMode());
+            outState.putString(STATE_KEY_SORT_ORDER, getSortOrder());
+        }
+
+        public void restoreState(Bundle savedInstanceState) {
+            if (savedInstanceState != null) {
+                setSortMode(savedInstanceState.getString(STATE_KEY_SORT_MODE),
+                        savedInstanceState.getString(STATE_KEY_SORT_ORDER));
+            }
+        }
+
         public void updateMenuCheckState(Menu menu) {
             int index = findEntryIndex(getSortMode(), getSortOrder());
             if (index >= 0) {

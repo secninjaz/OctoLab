@@ -44,7 +44,9 @@ public class StargazerListActivity extends FragmentContainerActivity {
 
         ActionBar actionBar = getSupportActionBar();
         actionBar.setTitle(R.string.repo_stargazers);
-        actionBar.setSubtitle(mRepoOwner + "/" + mRepoName);
+        // GitLab's display name for the project, as on its own screen (#157)
+        actionBar.setSubtitle(com.gl4a.utils.ProjectTitles.project(this, mRepoOwner,
+                mRepoName));
         actionBar.setDisplayHomeAsUpEnabled(true);
     }
 

@@ -150,7 +150,8 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mRepoOwner + "/" + mRepoName;
+        // GitLab's display name for the project, as on its own screen (#157)
+        return com.gl4a.utils.ProjectTitles.project(this, mRepoOwner, mRepoName);
     }
 
     @Override
@@ -532,7 +533,7 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
                     supportInvalidateOptionsMenu();
 
                     if (mInitialPage >= 0 && mInitialPage < TITLES.length) {
-                        getPager().setCurrentItem(mInitialPage);
+                        selectInitialPage(mInitialPage);
                         mInitialPage = -1;
                     }
                 }, this::handleLoadFailure);

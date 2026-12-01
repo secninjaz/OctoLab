@@ -51,6 +51,12 @@ public class GitLabMergeRequest implements Parcelable {
     @Json(name = "subscribed") public Boolean subscribed;
     /** Time spent and estimated, for the MR page's header (#344). */
     @Json(name = "time_stats") public GitLabIssue.TimeStats timeStats;
+    /**
+     * GitLab's stored rendering of the description (#366). Only the MR page's request asks for
+     * it (render_html, SingleFactory.getMergeRequest); null elsewhere. Not kept in the parcel:
+     * it's large, and after the app is restored the page asks for it over GraphQL instead.
+     */
+    @Json(name = "description_html") public String descriptionHtml;
 
     // GitHub SDK compatible methods (PullRequest)
     public long id() { return id; }

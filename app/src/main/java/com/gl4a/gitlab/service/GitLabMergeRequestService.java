@@ -74,6 +74,18 @@ public interface GitLabMergeRequestService {
             @Path("iid") int iid
     );
 
+    /**
+     * The MR for its page: with render_html, also GitLab's stored rendering of the description
+     * (description_html), shown at once with no further request (#366). Not for the diff
+     * screens, which don't show the description.
+     */
+    @GET("projects/{id}/merge_requests/{iid}")
+    Single<Response<GitLabMergeRequest>> getMergeRequest(
+            @Path("id") long projectId,
+            @Path("iid") int iid,
+            @Query("render_html") boolean renderHtml
+    );
+
     @POST("projects/{id}/merge_requests")
     Single<Response<GitLabMergeRequest>> createMergeRequest(
             @Path("id") long projectId,

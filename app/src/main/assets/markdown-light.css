@@ -299,31 +299,6 @@ span.float-right>span {
     text-align: right;
 }
 
-code,tt {
-    margin: 0 2px;
-    padding: 1px 5px;
-    white-space: pre-wrap;
-    background-color: rgba(140, 140, 140, 0.19);
-    border-radius: 3px;
-    font-size: 13px;
-}
-
-pre code,pre tt {
-    margin: 0;
-    padding: 0;
-    white-space: pre;
-    background: 0 0;
-    font-size: 13px;
-    background-color: transparent;
-    border: none;
-}
-
-.highlight pre,pre {
-    background-color: rgba(140, 140, 140, 0.19);
-    border: 1px solid #7A7A7A;
-    font-size: 13px;
-    line-height: 19px;
-    overflow: auto;
-    padding: 4px 10px;
-    border-radius: 3px;
-}
+/* Code blocks and inline code (code, tt, pre) look as on GitLab web, in the light and the
+   dark theme: their rules are added to the page from MarkdownStyle.codeCss, where all of the
+   app's GitLab content takes them from (#365). */

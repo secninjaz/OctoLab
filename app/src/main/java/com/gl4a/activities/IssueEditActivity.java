@@ -401,7 +401,8 @@ public class IssueEditActivity extends BasePagerActivity implements
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mRepoOwner + "/" + mRepoName;
+        // GitLab's display name for the project, as on its own screen (#157)
+        return com.gl4a.utils.ProjectTitles.project(this, mRepoOwner, mRepoName);
     }
 
     @Override

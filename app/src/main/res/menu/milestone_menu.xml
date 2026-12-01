@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A milestone page's menu as the issue page's (issue_menu): Close / Reopen, Share, Open in
+     browser and Bookmark, then GitLab's Promote and Delete (#157, #327). Edit is the edit
+     button by the header, as on the issue page -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/milestone_reopen"
+        android:title="@string/pull_request_reopen"
+        app:showAsAction="ifRoom|withText" />
+
+    <item
+        android:id="@+id/milestone_close"
+        android:title="@string/pull_request_close"
+        app:showAsAction="ifRoom|withText" />
+
+    <item
+        android:id="@+id/share"
+        android:icon="@drawable/menu_share"
+        android:title="@string/share"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/browser"
+        android:icon="@drawable/menu_web"
+        android:title="@string/open_in_browser"
+        app:showAsAction="never" />
+
+    <!-- Bookmark / Remove bookmark, as the issue page's (#157) -->
+    <item
+        android:id="@+id/bookmark"
+        android:title="@string/bookmark"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/milestone_promote"
+        android:title="@string/milestone_promote"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/delete"
+        android:title="@string/delete"
+        app:showAsAction="never" />
+</menu>

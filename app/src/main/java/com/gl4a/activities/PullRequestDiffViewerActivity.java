@@ -75,7 +75,10 @@ public class PullRequestDiffViewerActivity extends DiffViewerActivity<GitLabComm
                     return service.getComments(projectId, mMergeRequestNumber, "asc", 1, 100)
                             .map(ApiHelpers::throwOnFailure);
                 })
-                .compose(RxUtils.<GitLabComment>filter(c -> c.position() != null));
+                .compose(RxUtils.<GitLabComment>filter(c -> c.position() != null))
+                // The colours of this file's suggested changes, unless already kept (#368)
+                .flatMap(comments -> com.gl4a.utils.SuggestedChanges.colour(comments, mPath)
+                        .subscribeOn(io.reactivex.schedulers.Schedulers.io()));
     }
 
     @Override

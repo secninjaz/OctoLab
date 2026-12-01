@@ -603,4 +603,10 @@
         android:visibility="gone"
         tools:visibility="visible" />
 
+    <!-- "Activity" above the timeline, as on GitLab (#369), in the app's section header
+         (as the milestone page's sections); its "Show all" is hidden in IssueFragmentBase -->
+    <include
+        android:id="@+id/activity_heading"
+        layout="@layout/row_search_section" />
+
 </LinearLayout>

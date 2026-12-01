@@ -52,6 +52,7 @@ public class EpicListActivity extends BaseFragmentPagerActivity implements
     @Override
     public void onCreate(Bundle savedInstanceState) {
         if (savedInstanceState != null) {
+            mSortHelper.restoreState(savedInstanceState);
             mSearchQuery = savedInstanceState.getString(STATE_KEY_SEARCH_QUERY);
             mShownQuery = mSearchQuery;
             mSearchIsExpanded = savedInstanceState.getBoolean(STATE_KEY_SEARCH_IS_EXPANDED);
@@ -62,6 +63,7 @@ public class EpicListActivity extends BaseFragmentPagerActivity implements
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        mSortHelper.saveState(outState);
         outState.putString(STATE_KEY_SEARCH_QUERY, mShownQuery);
         outState.putBoolean(STATE_KEY_SEARCH_IS_EXPANDED, mSearchIsExpanded);
     }
@@ -81,7 +83,8 @@ public class EpicListActivity extends BaseFragmentPagerActivity implements
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mGroupPath;
+        // GitLab's name for the group, as on its own screen (#157)
+        return com.gl4a.utils.ProjectTitles.group(this, mGroupPath);
     }
 
     @Override

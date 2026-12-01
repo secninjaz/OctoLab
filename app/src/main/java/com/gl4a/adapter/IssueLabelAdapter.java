@@ -48,14 +48,26 @@ public class IssueLabelAdapter extends
         // As labels show everywhere: GitLab's pill, a scoped one in two parts (#341)
         holder.title.setText(UiUtils.formatLabelList(mContext, Collections.singletonList(label)));
         String description = label.description();
-        if (TextUtils.isEmpty(description)) {
+        String text = TextUtils.isEmpty(description) ? null : StringUtils.withEmoji(description);
+        // A milestone's labels: their open and closed work items, as GitLab's Labels tab (#157)
+        if (label.openIssuesCount != null && label.closedIssuesCount != null) {
+            String counts = mContext.getString(R.string.milestone_label_counts,
+                    mContext.getResources().getQuantityString(R.plurals.milestone_open_issues,
+                            label.openIssuesCount, label.openIssuesCount),
+                    mContext.getResources().getQuantityString(R.plurals.milestone_closed_issues,
+                            label.closedIssuesCount, label.closedIssuesCount));
+            text = text != null ? text + "\n" + counts : counts;
+        }
+        if (text == null) {
             holder.description.setVisibility(View.GONE);
         } else {
             holder.description.setVisibility(View.VISIBLE);
-            holder.description.setText(StringUtils.withEmoji(description));
+            holder.description.setText(text);
         }
-        // A group's label: no Edit / Delete here, as on GitLab, where these failed (#359)
-        holder.menuButton.setVisibility(label.isEditableInProject() ? View.VISIBLE : View.GONE);
+        // A group's label: no Edit / Delete here, as on GitLab, where these failed (#359);
+        // none where the list is read-only, as a milestone's labels (#157)
+        holder.menuButton.setVisibility(mActionListener != null && label.isEditableInProject()
+                ? View.VISIBLE : View.GONE);
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder implements

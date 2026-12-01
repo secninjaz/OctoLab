@@ -188,6 +188,8 @@ public class LinkParser {
                     return parseWikiLink(activity, parts, user, repo, dashIndex);
                 case "members":
                     return new ParseResult(OrganizationMemberListActivity.makeIntent(activity, user));
+                case "milestones":
+                    return parseMilestoneLink(activity, false, user + "/" + repo, id);
                 case "snippets":
                     // A project's snippet opens in-app like a personal one (#324)
                     if (id != null && id.matches("[0-9]+")) {
@@ -280,6 +282,10 @@ public class LinkParser {
             if ("members".equals(action)) {
                 return new ParseResult(OrganizationMemberListActivity.makeIntent(activity, groupPath));
             }
+            if ("milestones".equals(action)) {
+                String id = parts.size() > dashIndex + 2 ? parts.get(dashIndex + 2) : null;
+                return parseMilestoneLink(activity, true, groupPath, id);
+            }
             // A group's work items are its epics (#312)
             if ("epics".equals(action) || "work_items".equals(action)) {
                 String id = parts.size() > dashIndex + 2 ? parts.get(dashIndex + 2) : null;
@@ -295,6 +301,27 @@ public class LinkParser {
             }
         }
         return new ParseResult(com.gl4a.activities.GroupActivity.makeIntent(activity, groupPath));
+    }
+
+    /**
+     * A project's or group's milestones (/-/milestones) or one of them (/-/milestones/3, its
+     * number there), in the app (#157, #327); "new" and others open in the browser.
+     */
+    @Nullable
+    private static ParseResult parseMilestoneLink(FragmentActivity activity, boolean group,
+            String path, @Nullable String id) {
+        if (StringUtils.isBlank(id)) {
+            if (group) {
+                return new ParseResult(com.gl4a.activities.IssueMilestoneListActivity
+                        .makeGroupIntent(activity, path));
+            }
+            int slash = path.lastIndexOf('/');
+            return new ParseResult(com.gl4a.activities.IssueMilestoneListActivity.makeIntent(
+                    activity, path.substring(0, slash), path.substring(slash + 1), false));
+        }
+        if (!id.matches("\\d+")) return null;
+        return new ParseResult(com.gl4a.activities.MilestoneActivity.makeIntent(activity,
+                group, path, Integer.parseInt(id)));
     }
 
     private static ParseResult parseUserLink(FragmentActivity activity, @NonNull Uri uri,

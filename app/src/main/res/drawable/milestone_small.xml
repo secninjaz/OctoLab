@@ -1,9 +1,16 @@
+<!-- GitLab's milestone icon (gitlab-svgs "milestone", MIT), as on GitLab web (#363) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="16dp"
     android:height="16dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- A margin around GitLab's 16-unit icon, the size of the app's other row icons -->
+    <group
+        android:translateX="2"
+        android:translateY="2">
     <path
         android:fillColor="#99343434"
-        android:pathData="M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1Z" />
+        android:fillType="evenOdd"
+        android:pathData="M8.354,2.664a0.5,0.5 0 0 0 -0.708,0L2.664,7.646a0.5,0.5 0 0 0 0,0.708l4.982,4.982a0.5,0.5 0 0 0 0.708,0l4.982,-4.982a0.5,0.5 0 0 0 0,-0.708L8.354,2.664ZM6.586,1.604a2,2 0 0 1 2.828,0l4.982,4.982a2,2 0 0 1 0,2.828l-4.982,4.982a2,2 0 0 1 -2.828,0L1.604,9.414a2,2 0 0 1 0,-2.828l4.982,-4.982Z" />
+    </group>
 </vector>

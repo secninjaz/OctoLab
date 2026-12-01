@@ -31,6 +31,18 @@ public final class InlineLoading {
         return spinner;
     }
 
+    /**
+     * Like {@link #insert}, one line of text tall: in place of a note's or description's text
+     * while GitLab formats it (#366), so a one-line comment keeps its height when its text
+     * comes.
+     */
+    public static View insertInText(ViewGroup parent, int index) {
+        View spinner = create(parent);
+        spinner.setPadding(spinner.getPaddingLeft(), 0, spinner.getPaddingRight(), 0);
+        parent.addView(spinner, index);
+        return spinner;
+    }
+
     /** {@code container} shown, holding only a spinner until its content replaces it. */
     public static View showIn(ViewGroup container) {
         container.removeAllViews();

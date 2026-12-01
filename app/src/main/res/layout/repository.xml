@@ -203,6 +203,14 @@
                     app:rowIcon="@drawable/icon_pull_request"
                     tools:rowText="9 pull requests" />
 
+                <!-- The project's milestones, as GitLab's Plan > Milestones (#157) -->
+                <com.gl4a.widget.OverviewRow
+                    android:id="@+id/milestones_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/icon_milestone"
+                    app:rowText="@string/issue_milestones" />
+
                 <com.gl4a.widget.OverviewRow
                     android:id="@+id/forks_row"
                     android:layout_width="match_parent"

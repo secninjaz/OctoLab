@@ -78,4 +78,18 @@
         <item quantity="one">1 commit</item>
         <item quantity="other">%d commits</item>
     </plurals>
+
+    <!-- A milestone's labels and its delete question, GitLab's words (#157) -->
+    <plurals name="milestone_open_issues">
+        <item quantity="one">1 Open issue</item>
+        <item quantity="other">%d Open issues</item>
+    </plurals>
+    <plurals name="milestone_closed_issues">
+        <item quantity="one">1 Closed issue</item>
+        <item quantity="other">%d Closed issues</item>
+    </plurals>
+    <plurals name="milestone_delete_issues">
+        <item quantity="one">1 issue</item>
+        <item quantity="other">%d issues</item>
+    </plurals>
 </resources>

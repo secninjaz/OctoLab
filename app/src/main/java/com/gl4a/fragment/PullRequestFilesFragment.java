@@ -84,6 +84,8 @@ public class PullRequestFilesFragment extends CommitFragment {
         mContentView.findViewById(R.id.iv_commit_gravatar).setVisibility(View.GONE);
         mContentView.findViewById(R.id.tv_commit_extra).setVisibility(View.GONE);
         mContentView.findViewById(R.id.tv_message).setVisibility(View.GONE);
+        // A merge request's changes have no single commit: its card would show empty (#367)
+        mContentView.findViewById(R.id.card_commit).setVisibility(View.GONE);
 
         setContentShown(false);
         loadFiles(false);

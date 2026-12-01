@@ -75,6 +75,9 @@ public class EpicActivity extends BaseActivity {
         addHeaderView(mHeader, false);
 
         setToolbarScrollable(true);
+        // Its formatted description, alongside the epic itself rather than once the page is
+        // built (#366)
+        EpicFragment.prefetchDescriptionEdit("group", mGroupPath, mNumber);
         loadEpic(false);
     }
 
@@ -96,7 +99,8 @@ public class EpicActivity extends BaseActivity {
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mGroupPath;
+        // GitLab's name for the group, as on its own screen (#157)
+        return com.gl4a.utils.ProjectTitles.group(this, mGroupPath);
     }
 
     @Override
@@ -185,6 +189,7 @@ public class EpicActivity extends BaseActivity {
             setChildScrollDelegate(null);
         }
         supportInvalidateOptionsMenu();
+        EpicFragment.prefetchDescriptionEdit("group", mGroupPath, mNumber);
         loadEpic(true);
         super.onRefresh();
     }
@@ -209,7 +214,7 @@ public class EpicActivity extends BaseActivity {
                     if (current != null && !current.equals(mGroupPath)) {
                         mGroupPath = current;
                         if (getSupportActionBar() != null) {
-                            getSupportActionBar().setSubtitle(mGroupPath);
+                            getSupportActionBar().setSubtitle(getActionBarSubtitle());
                         }
                     }
                     showUi();

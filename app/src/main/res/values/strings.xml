@@ -110,6 +110,8 @@
     <string name="open_in_browser">Open in browser</string>
     <string name="no_browser_found">The link could not be opened: no browser was found on your device</string>
     <string name="link_copied">Link copied</string>
+    <!-- Long press on the file above a comment on a merge request's changes (#355) -->
+    <string name="file_path_copied">File path copied</string>
     <string name="wrap_lines">Wrap lines</string>
     <string name="follow_renames">Follow renames</string>
     <string name="unknown">unknown</string>
@@ -270,8 +272,8 @@
     <string name="no_comments_found">Nobody has commented so far.</string>
     <string name="no_files_found">No files found.</string>
     <string name="no_trends_found">No projects were active in this period.</string>
-    <string name="no_open_milestones_found">This repository doesn\'t have any open milestones.</string>
-    <string name="no_closed_milestones_found">This repository doesn\'t have any closed milestones.</string>
+    <string name="no_open_milestones_found">There are no open milestones</string>
+    <string name="no_closed_milestones_found">There are no closed milestones</string>
     <string name="no_commits_found">No commits found.</string>
     <string name="no_followers_found">No followers found.</string>
     <string name="no_following_found">No users are followed so far.</string>
@@ -597,8 +599,11 @@
     <string name="picker_none_parents">No open epics in this group</string>
     <string name="picker_load_failed">Couldn\'t load from GitLab. Tap to try again.</string>
     <string name="issue_milestone_due_date">Due Date</string>
+    <string name="issue_milestone_start_date">Start Date</string>
     <string name="issue_milestone_due_unset">No date set</string>
     <string name="issue_comment_hint">Comment on this issue</string>
+    <!-- Above the timeline of an issue, merge request or epic, as on GitLab (#369) -->
+    <string name="timeline_activity_heading">Activity</string>
     <string name="commit_comment_header">%1$s added a note %2$s</string>
     <string name="issue_no_description">No description provided.</string>
     <string name="reopen_issue_confirm">Do you really want to reopen this issue?</string>
@@ -921,12 +926,18 @@
     <string name="event_mr_closed">(closed)</string>
     <!-- Threads (#179) -->
     <string name="thread_last_reply">Last reply by %1$s</string>
-    <string name="thread_hide_replies">Hide replies</string>
+    <string name="thread_collapse_replies">Collapse replies</string>
     <string name="thread_resolved_by">Resolved %1$s by %2$s</string>
     <!-- "Edited 2 days ago by Jay B" (#151) -->
     <string name="comment_edited_by">Edited %1$s by %2$s</string>
     <string name="thread_on_diff">started a thread on the diff</string>
+    <!-- A suggested change in a comment, as GitLab web's header of it (#368) -->
+    <string name="suggested_change">Suggested change</string>
+    <string name="suggestion_applied">Applied</string>
     <string name="thread_on_old_diff">started a thread on an old version of the diff</string>
+    <!-- A thread whose code lines GitLab didn't give (before GitLab 19.1): taken from the
+         merge request's latest version, which may differ from those it was started on (#355) -->
+    <string name="thread_on_diff_latest">started a thread on the diff (latest version)</string>
     <string name="thread_resolved_by_push">Automatically resolved %1$s by %2$s</string>
     <string name="view_video_named">Play video: %1$s</string>
     <string name="media_not_playable">This video or audio file couldn\'t be played</string>
@@ -976,4 +987,71 @@
     <!-- What GitLab refuses for the user's role (#304) -->
     <string name="access_refused">Your role on this project doesn\'t allow this.</string>
     <string name="access_not_found_or_refused">This doesn\'t exist on GitLab, or your role on this project doesn\'t allow it.</string>
+
+    <!-- Milestones as on GitLab web (#157, #327): list, page and form, GitLab's words -->
+    <string name="no_milestones_found">There are no milestones</string>
+    <string name="milestone_status_open">Open</string>
+    <string name="milestone_status_closed">Closed</string>
+    <string name="milestone_status_expired">Expired</string>
+    <string name="milestone_status_upcoming">Upcoming</string>
+    <string name="milestone_date_range">%1$s\u2013%2$s</string>
+    <string name="milestone_expires_on">expires on %1$s</string>
+    <string name="milestone_expired_on">expired on %1$s</string>
+    <string name="milestone_starts_on">starts on %1$s</string>
+    <string name="milestone_started_on">started on %1$s</string>
+    <string name="milestone_percent_complete">%1$d%% complete</string>
+    <string name="milestone_counts">%1$s \u00b7 %2$s</string>
+    <string name="milestone_search_hint">Filter by milestone name</string>
+    <string name="milestone_sort_due_soon">Due soon</string>
+    <string name="milestone_sort_due_later">Due later</string>
+    <string name="milestone_sort_start_soon">Start soon</string>
+    <string name="milestone_sort_start_later">Start later</string>
+    <string name="milestone_sort_name_asc">Name, ascending</string>
+    <string name="milestone_sort_name_desc">Name, descending</string>
+    <string name="milestone_kind">Milestone</string>
+    <string name="milestone_tab_work_items">Work items</string>
+    <string name="milestone_tab_merge_requests">Merge requests</string>
+    <string name="milestone_tab_participants">Participants</string>
+    <string name="milestone_tab_labels">Labels</string>
+    <string name="milestone_work_items_open_closed">Work items: %1$d open, %2$d closed</string>
+    <string name="milestone_complete_project">All issues for this milestone are closed. You may close this milestone now.</string>
+    <string name="milestone_complete_group">All issues for this milestone are closed. You may close the milestone now.</string>
+    <string name="milestone_unstarted">Unstarted</string>
+    <string name="milestone_ongoing">Ongoing</string>
+    <string name="milestone_completed">Completed</string>
+    <string name="milestone_mr_unassigned">Work in progress</string>
+    <string name="milestone_mr_assigned">Waiting for merge</string>
+    <string name="milestone_mr_closed">Rejected</string>
+    <string name="milestone_mr_merged">Merged</string>
+    <string name="milestone_show_more">Showing %1$d of %2$d items. Show more</string>
+    <string name="milestone_no_participants">No participants</string>
+    <string name="milestone_no_labels">No labels found. Labels from issues in this milestone will appear here.</string>
+    <string name="milestone_label_counts">%1$s \u00b7 %2$s</string>
+    <string name="milestone_promote">Promote</string>
+    <string name="share_milestone_subject">Milestone %1$s at %2$s</string>
+    <string name="milestone_promote_title">Promote %1$s to group milestone?</string>
+    <string name="milestone_promote_message">Promoting %1$s will make it available for all projects inside %2$s. Existing project milestones with the same title will be merged.\n\nThis action cannot be reversed.</string>
+    <string name="milestone_promote_button">Promote Milestone</string>
+    <string name="milestone_promoted">%1$s promoted to group milestone.</string>
+    <string name="milestone_promote_failed">Promotion failed</string>
+    <string name="milestone_delete_title">Delete milestone %1$s?</string>
+    <string name="milestone_delete_unused">You\u2019re about to permanently delete the milestone %1$s. This milestone is not currently used in any issues or merge requests.</string>
+    <string name="milestone_delete_used">You\u2019re about to permanently delete the milestone %1$s and remove it from %2$s and %3$s. Once deleted, it cannot be undone or recovered.</string>
+    <string name="milestone_delete_unknown">You\u2019re about to permanently delete the milestone %1$s. Once deleted, it cannot be undone or recovered.</string>
+    <string name="milestone_delete_button">Delete milestone</string>
+    <string name="milestone_delete_failed">Failed to delete milestone %1$s</string>
+    <string name="milestone_deleted">Milestone deleted.</string>
+    <string name="milestone_section_title">%1$s \u00b7 %2$d</string>
+    <string name="milestone_first_items">From the first %1$d work items</string>
+    <string name="milestone_burndown_chart">Burndown chart</string>
+    <string name="milestone_burnup_chart">Burnup chart</string>
+    <string name="milestone_chart_count">Count</string>
+    <string name="milestone_chart_weight">Weight</string>
+    <string name="milestone_chart_remaining">Remaining</string>
+    <string name="milestone_chart_guideline">Guideline</string>
+    <string name="milestone_chart_total">Total</string>
+    <string name="milestone_chart_completed">Completed</string>
+    <string name="milestone_burndown_description">%1$s: %2$d remaining</string>
+    <string name="milestone_burnup_description">%1$s: %2$d total, %3$d completed</string>
+    <string name="milestone_load_more">Show more</string>
 </resources>

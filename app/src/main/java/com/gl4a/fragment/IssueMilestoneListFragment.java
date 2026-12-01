@@ -14,104 +14,156 @@
  * limitations under the License.
  */
 package com.gl4a.fragment;
-import com.gl4a.gitlab.service.GitLabIssueService;
-import com.gl4a.gitlab.model.GitLabMilestone;
-import com.gl4a.gitlab.model.GitLabPage;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.View;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.fragment.app.FragmentActivity;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
-import com.gl4a.activities.IssueMilestoneEditActivity;
+import com.gl4a.activities.MilestoneActivity;
 import com.gl4a.adapter.MilestoneAdapter;
 import com.gl4a.adapter.RootAdapter;
+import com.gl4a.gitlab.model.GitLabMilestone;
+import com.gl4a.gitlab.model.GitLabPage;
+import com.gl4a.gitlab.service.GitLabMilestoneService;
 import com.gl4a.utils.ActivityResultHelpers;
 import com.gl4a.utils.ApiHelpers;
-import com.gl4a.utils.SingleFactory;
+import com.gl4a.utils.Milestones;
+
+import java.util.Objects;
 
 import io.reactivex.Single;
 import retrofit2.Response;
 
-public class IssueMilestoneListFragment extends PagedDataBaseFragment<GitLabMilestone> implements
-        RootAdapter.OnItemClickListener<GitLabMilestone> {
-    private String mRepoOwner;
-    private String mRepoName;
-    private boolean mShowClosed;
-    private boolean mFromPullRequest;
+/**
+ * One tab of a project's or group's milestones (#157, #327), as GitLab's Milestones page: Open,
+ * Closed or All, GitLab's title search and sort. Each page is the REST list plus ONE GraphQL
+ * query for the rows' counts (REST has none).
+ */
+public class IssueMilestoneListFragment extends PagedDataBaseFragment<GitLabMilestone> {
+    /** The tabs' states, as GitLab's list takes them; null is All. */
+    public static final String STATE_OPEN = "active";
+    public static final String STATE_CLOSED = "closed";
 
-    private final ActivityResultLauncher<Intent> mEditMilestoneLauncher = registerForActivityResult(
+    private static final int PAGE_SIZE = 20;
+
+    private boolean mGroup;
+    private String mPath;
+    private String mState;
+    private String mSearch;
+    private String mSort;
+
+    // A milestone changed or deleted on its page: the list again, and the caller told
+    private final ActivityResultLauncher<Intent> mMilestoneLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
             new ActivityResultHelpers.ActivityResultSuccessCallback(() -> {
-                onRefresh();
-                getActivity().setResult(Activity.RESULT_OK);
+                FragmentActivity activity = getActivity();
+                if (activity != null) activity.setResult(android.app.Activity.RESULT_OK);
+                if (isAdded()) onRefresh();
             })
     );
 
-    public static IssueMilestoneListFragment newInstance(String repoOwner, String repoName,
-            boolean showClosed, boolean fromPullRequest) {
+    /**
+     * @param state {@link #STATE_OPEN}, {@link #STATE_CLOSED} or null for all
+     * @param search GitLab's title search, or null
+     * @param sort GitLab's sort (due_date_asc …)
+     */
+    public static IssueMilestoneListFragment newInstance(Milestones.Ref ref, String state,
+            String search, String sort) {
         IssueMilestoneListFragment f = new IssueMilestoneListFragment();
-
         Bundle args = new Bundle();
-        args.putString("owner", repoOwner);
-        args.putString("repo", repoName);
-        args.putBoolean("closed", showClosed);
-        args.putBoolean("from_pr", fromPullRequest);
+        args.putBoolean("group", ref.group);
+        args.putString("path", ref.path);
+        args.putString("state", state);
+        args.putString("search", search);
+        args.putString("sort", sort);
         f.setArguments(args);
-
         return f;
     }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Bundle args = requireArguments();
+        mGroup = args.getBoolean("group");
+        mPath = args.getString("path");
+        mState = args.getString("state");
+        mSearch = args.getString("search");
+        mSort = args.getString("sort");
+    }
+
+    @Override
+    public void onViewCreated(View view, Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        if (STATE_CLOSED.equals(mState)) {
+            setHighlightColors(R.attr.colorIssueClosed, R.attr.colorIssueClosedDark);
+        } else {
+            setHighlightColors(R.attr.colorIssueOpen, R.attr.colorIssueOpenDark);
+        }
+    }
+
+    /** The tab's state: {@link #STATE_OPEN}, {@link #STATE_CLOSED} or null for all. */
+    public String state() {
         Bundle args = getArguments();
-        mRepoOwner = args.getString("owner");
-        mRepoName = args.getString("repo");
-        mShowClosed = args.getBoolean("closed");
-        mFromPullRequest = args.getBoolean("from_pr", false);
+        return args != null ? args.getString("state") : null;
+    }
+
+    /** Whether this tab shows {@code search} sorted by {@code sort}. */
+    public boolean shows(String search, String sort) {
+        Bundle args = getArguments();
+        return args != null && TextUtils.equals(args.getString("search"), search)
+                && Objects.equals(args.getString("sort"), sort);
+    }
+
+    private Milestones.Ref ref() {
+        return new Milestones.Ref(mGroup, mPath);
     }
 
     @Override
     protected RootAdapter<GitLabMilestone, ? extends RecyclerView.ViewHolder> onCreateAdapter() {
-        MilestoneAdapter adapter = new MilestoneAdapter(getActivity());
-        adapter.setOnItemClickListener(this);
-        return adapter;
+        // The project or group of each row only in a group's list, where they differ
+        return new MilestoneAdapter(getActivity(), mGroup);
     }
 
     @Override
     protected int getEmptyTextResId() {
-        return mShowClosed
-                ? R.string.no_closed_milestones_found
-                : R.string.no_open_milestones_found;
+        if (!TextUtils.isEmpty(mSearch)) return R.string.picker_nothing_found;
+        if (STATE_OPEN.equals(mState)) return R.string.no_open_milestones_found;
+        if (STATE_CLOSED.equals(mState)) return R.string.no_closed_milestones_found;
+        return R.string.no_milestones_found;
     }
 
     @Override
     public void onItemClick(GitLabMilestone milestone) {
-        Intent intent = IssueMilestoneEditActivity.makeEditIntent(
-                getActivity(), mRepoOwner, mRepoName, milestone, mFromPullRequest);
-        mEditMilestoneLauncher.launch(intent);
+        Milestones.Ref ref = Milestones.refOf(milestone, ref());
+        mMilestoneLauncher.launch(MilestoneActivity.makeIntent(requireActivity(),
+                ref.group, ref.path, milestone.iid));
     }
 
-    /** A page of 100, the next as the list is scrolled: the first 100 were all it showed (#354). */
     @Override
-    protected Single<Response<GitLabPage<GitLabMilestone>>> loadPage(int page, boolean bypassCache) {
-        final GitLabIssueService service = ServiceFactory.get(GitLabIssueService.class, bypassCache);
-        final String targetState = mShowClosed ? "closed" : "active";
-
-        return SingleFactory.getProjectId(mRepoOwner, mRepoName)
-                .flatMap(projectId -> service.getMilestones(projectId, targetState, page, 100))
+    protected Single<Response<GitLabPage<GitLabMilestone>>> loadPage(int page,
+            boolean bypassCache) {
+        GitLabMilestoneService service =
+                ServiceFactory.get(GitLabMilestoneService.class, bypassCache);
+        final Milestones.Ref ref = ref();
+        return service.list(ref.restScope(), mState, TextUtils.isEmpty(mSearch) ? null : mSearch,
+                        mSort, ref.group ? Boolean.TRUE : null, null, page, PAGE_SIZE)
                 .map(response -> {
-                    if (!response.isSuccessful() || response.body() == null) {
+                    if (!response.isSuccessful()) {
                         return Response.<GitLabPage<GitLabMilestone>>error(
                                 response.errorBody(), response.raw());
                     }
-                    return Response.success(ApiHelpers.toPage(response));
+                    GitLabPage<GitLabMilestone> result = ApiHelpers.toPage(response);
+                    // The page's counts in one query, before the rows show (#157)
+                    Milestones.loadCounts(result.items(), ref);
+                    return Response.success(result);
                 });
     }
 }

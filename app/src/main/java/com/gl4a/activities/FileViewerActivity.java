@@ -64,6 +64,13 @@ public class FileViewerActivity extends WebViewerActivity
         return makeIntent(context, repoOwner, repoName, ref, fullPath, highlightStart, highlightEnd);
     }
 
+    /** Opens a Markdown file at the heading {@code anchor} names, as GitLab does (#364). */
+    public static Intent makeIntentWithAnchor(Context context, String repoOwner, String repoName,
+            String ref, String fullPath, String anchor) {
+        return makeIntent(context, repoOwner, repoName, ref, fullPath, -1, -1)
+                .putExtra("anchor", anchor);
+    }
+
     private static Intent makeIntent(Context context, String repoOwner, String repoName, String ref,
             String fullPath, int highlightStart, int highlightEnd) {
         return new Intent(context, FileViewerActivity.class)
@@ -81,6 +88,7 @@ public class FileViewerActivity extends WebViewerActivity
     private String mRef;
     private int mHighlightStart;
     private int mHighlightEnd;
+    private String mAnchor;
     private GitLabFile mContent;
     // For markdown files: base64-encoded content with relative images pre-embedded as data URIs.
     private String mProcessedMarkdownBase64;
@@ -115,7 +123,8 @@ public class FileViewerActivity extends WebViewerActivity
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mRepoOwner + "/" + mRepoName;
+        // GitLab's display name for the project, as on its own screen (#157)
+        return com.gl4a.utils.ProjectTitles.project(this, mRepoOwner, mRepoName);
     }
 
     @Override
@@ -127,6 +136,13 @@ public class FileViewerActivity extends WebViewerActivity
         mRef = extras.getString("ref");
         mHighlightStart = extras.getInt("highlight_start", -1);
         mHighlightEnd = extras.getInt("highlight_end", -1);
+        mAnchor = extras.getString("anchor");
+    }
+
+    @Nullable
+    @Override
+    protected String getAnchor() {
+        return mAnchor;
     }
 
     @Override

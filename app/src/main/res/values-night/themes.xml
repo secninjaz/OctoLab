@@ -7,6 +7,9 @@
              Must be visible (blue link_text) — theme_surface (#121212) is invisible on dark bg. -->
         <item name="colorPrimary">@color/link_text</item>
         <item name="android:textColorPrimary">@color/theme_text_primary</item>
+        <!-- Secondary text too: the parent is the dark theme, whose secondary text is near-white,
+             so dates and counts in a header were white on the light theme (#157) -->
+        <item name="android:textColorSecondary">@color/theme_hint</item>
         <item name="colorOnSurface">@color/theme_text_primary</item>
     </style>
 

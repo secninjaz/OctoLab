@@ -71,8 +71,17 @@ public class IssueActivity extends BaseActivity implements
         View.OnClickListener, ConfirmationDialogFragment.Callback,
         com.gl4a.utils.Subscriptions.Host {
     public static Intent makeIntent(Context context, GitLabIssue issue, long projectId) {
-        return makeIntent(context, null, null, projectId, issue.number(), null);
+        Intent intent = makeIntent(context, null, null, projectId, issue.number(), null);
+        // Its project's path, only to ask for its formatted description at once (#366): the
+        // page itself still takes the path from the issue it loads (#348)
+        String[] path = ApiHelpers.projectFromWebUrl(issue.webUrl);
+        if (path != null) {
+            intent.putExtra(EXTRA_DESCRIPTION_PATH, path[0] + "/" + path[1]);
+        }
+        return intent;
     }
+
+    private static final String EXTRA_DESCRIPTION_PATH = "description_path";
 
     public static Intent makeIntent(Context context, String login, String repoName, int number) {
         return makeIntent(context, login, repoName, -1L, number, null);
@@ -134,8 +143,22 @@ public class IssueActivity extends BaseActivity implements
         addHeaderView(mHeader, false);
 
         setToolbarScrollable(true);
+        prefetchDescription();
         loadIssue(false);
         loadCollaboratorStatus(false);
+    }
+
+    /**
+     * Asks for the issue's formatted description, "Edited by" line and subscription now,
+     * alongside the issue itself, rather than once the page is built (#366). Only with its
+     * project's path: opened with only the project's number, the page asks once the issue has
+     * come, as before.
+     */
+    private void prefetchDescription() {
+        String path = mRepoOwner != null && mRepoName != null
+                ? mRepoOwner + "/" + mRepoName
+                : getIntent().getStringExtra(EXTRA_DESCRIPTION_PATH);
+        IssueFragment.prefetchDescriptionEdit("project", path, mIssueNumber);
     }
 
     @NonNull
@@ -146,7 +169,8 @@ public class IssueActivity extends BaseActivity implements
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mRepoOwner != null ? mRepoOwner + "/" + mRepoName : null;
+        // GitLab's display name for the project, as on its own screen (#157)
+        return com.gl4a.utils.ProjectTitles.project(this, mRepoOwner, mRepoName);
     }
 
     @Override
@@ -334,6 +358,7 @@ public class IssueActivity extends BaseActivity implements
         mHandler.post(this::updateFabVisibility);
 
         supportInvalidateOptionsMenu();
+        prefetchDescription();
         loadIssue(true);
         loadCollaboratorStatus(true);
         super.onRefresh();

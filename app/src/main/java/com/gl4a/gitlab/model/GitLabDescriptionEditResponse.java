@@ -34,5 +34,10 @@ public class GitLabDescriptionEditResponse {
         @Json(name = "lastEditedBy") public GitLabNoteReactionsResponse.User lastEditedBy;
         /** The notifications widget: whether the user is subscribed (#290). */
         @Json(name = "subscribed") public Boolean subscribed;
+        /**
+         * The description widget: GitLab's stored rendering of the description (#366); only
+         * when asked for, with a description to show.
+         */
+        @Json(name = "descriptionHtml") public String descriptionHtml;
     }
 }

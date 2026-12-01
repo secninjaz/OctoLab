@@ -57,6 +57,9 @@ public class LogRedactorTest {
                     + " /api/v4/groups/5/avatar",
             "11-27 21:06:14.000 [Image] Not a picture (33 bytes): https://" + SERVER
                     + "/api/v4/groups/5/avatar?s=158",
+            // Milestones: GitLab's GraphQL errors, quoted names left out (#157)
+            "11-29 12:00:00.000 [OctoLab] Milestone counts: GitLab answered Query has"
+                    + " complexity of 303, which exceeds max complexity of 300",
             "10-14 20:38:00.000 [Future] something new mentions " + SERVER.toUpperCase()
                     + " and fe80:0:0:0:200:f8ff:fe21:67cf and someone@" + SERVER,
     };

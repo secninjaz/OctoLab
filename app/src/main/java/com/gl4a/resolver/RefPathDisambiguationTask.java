@@ -86,6 +86,12 @@ public class RefPathDisambiguationTask extends UrlLoadTask {
                                 // ignore
                             }
                         }
+                        if (highlightStart < 0 && mFragment != null && !mFragment.isEmpty()) {
+                            // Not a line: a heading, opened there as on GitLab (#364)
+                            return Optional.of(FileViewerActivity.makeIntentWithAnchor(mActivity,
+                                    mRepoOwner, mRepoName, refAndPath.first, refAndPath.second,
+                                    mFragment));
+                        }
                         return Optional.of(FileViewerActivity.makeIntentWithHighlight(mActivity,
                                 mRepoOwner, mRepoName, refAndPath.first, refAndPath.second,
                                 highlightStart, highlightEnd));

@@ -1,19 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A milestone in a list, as a row of GitLab's Milestones page (#157, #327) -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
-    android:gravity="center_vertical"
     android:minHeight="?attr/listPreferredItemHeight"
     android:orientation="horizontal"
     android:padding="@dimen/content_padding">
 
+    <ImageView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginRight="12dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/milestone_small" />
+
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_gravity="center_vertical"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -22,50 +29,58 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textAppearance="@style/TextAppearance.ItemTitle"
-            tools:text="Milestone title" />
+            android:textStyle="bold"
+            tools:text="1.6.5" />
 
         <TextView
-            android:id="@+id/tv_desc"
+            android:id="@+id/tv_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
-            android:maxLines="2"
-            android:textAppearance="?android:attr/textAppearanceSmall"
-            tools:text="Description" />
+            android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.VerySmall"
+            android:textColor="?android:attr/textColorSecondary"
+            tools:text="testG / OctoLab" />
 
-    </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_vertical"
-        android:layout_marginLeft="8dp"
-        android:orientation="vertical">
+            <TextView
+                android:id="@+id/tv_dates"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginRight="8dp"
+                android:textAppearance="@style/TextAppearance.VerySmall"
+                android:textColor="?android:attr/textColorSecondary"
+                tools:text="Nov 29, 2026–Dec 30, 2026" />
+
+            <TextView
+                android:id="@+id/tv_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:paddingTop="1dp"
+                android:paddingBottom="1dp"
+                android:textAppearance="@style/TextAppearance.VerySmall"
+                tools:text="Open" />
+
+        </LinearLayout>
+
+        <include layout="@layout/milestone_progress" />
 
         <TextView
-            android:id="@+id/tv_open"
-            android:layout_width="wrap_content"
+            android:id="@+id/tv_counts"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
             android:textAppearance="@style/TextAppearance.VerySmall"
-            android:textColor="?attr/colorCommitAddition"
-            tools:text="3 open" />
-
-        <TextView
-            android:id="@+id/tv_closed"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textAppearance="@style/TextAppearance.VerySmall"
-            android:textColor="?attr/colorCommitDeletion"
-            tools:text="3 closed" />
-
-        <TextView
-            android:id="@+id/tv_due"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:drawableLeft="@drawable/due_small"
-            android:drawablePadding="4dp"
-            android:textAppearance="@style/TextAppearance.VerySmall"
-            tools:text="in 2 days" />
+            android:textColor="?android:attr/textColorSecondary"
+            tools:text="12 work items · 3 merge requests" />
 
     </LinearLayout>
 

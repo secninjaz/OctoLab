@@ -34,3 +34,5 @@ This software includes components from the following open-source projects:
 - PrettyTime (Apache 2.0) — https://github.com/ocpsoft/prettytime
 - AndroidSVG (Apache 2.0) — https://github.com/BigBadaboom/androidsvg
 - android-gif-drawable (MIT) — https://github.com/koral--/android-gif-drawable
+- GitLab Mono font (SIL Open Font License 1.1, see app/src/main/assets/fonts/OFL.txt,
+  also in the app) — https://gitlab.com/gitlab-org/frontend/fonts

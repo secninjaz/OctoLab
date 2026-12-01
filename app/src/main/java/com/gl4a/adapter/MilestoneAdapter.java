@@ -16,27 +16,29 @@
 package com.gl4a.adapter;
 
 import android.content.Context;
-import androidx.recyclerview.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import java.text.DateFormat;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.gl4a.R;
 import com.gl4a.gitlab.model.GitLabMilestone;
-import com.gl4a.utils.StringUtils;
-import com.gl4a.utils.UiUtils;
+import com.gl4a.utils.Milestones;
 
+/**
+ * A milestone in a list, as a row of GitLab's Milestones page (#157, #327): GitLab's milestone
+ * icon and the title; in a group's list, the project or group it belongs to; the dates and the
+ * status badge; the progress bar with "x% complete"; and its work item and merge request counts.
+ */
 public class MilestoneAdapter extends RootAdapter<GitLabMilestone, MilestoneAdapter.ViewHolder> {
-    private final int mTextColorPrimary;
-    private final int mTextColorSecondary;
+    private final boolean mShowContainer;
 
-    public MilestoneAdapter(Context context) {
+    public MilestoneAdapter(Context context, boolean showContainer) {
         super(context);
-        mTextColorPrimary = UiUtils.resolveColor(context, android.R.attr.textColorPrimary);
-        mTextColorSecondary = UiUtils.resolveColor(context, android.R.attr.textColorSecondary);
+        mShowContainer = showContainer;
     }
 
     @Override
@@ -48,43 +50,51 @@ public class MilestoneAdapter extends RootAdapter<GitLabMilestone, MilestoneAdap
     @Override
     public void onBindViewHolder(ViewHolder holder, GitLabMilestone milestone) {
         holder.tvTitle.setText(milestone.title());
-        holder.tvTitle.setTextColor("closed".equals(milestone.state())
-                ? mTextColorSecondary : mTextColorPrimary);
 
-        if (!StringUtils.isBlank(milestone.description())) {
-            holder.tvDesc.setVisibility(View.VISIBLE);
-            holder.tvDesc.setText(milestone.description());
-        } else {
-            holder.tvDesc.setVisibility(View.GONE);
+        String container = milestone.containerName;
+        if (container == null) {
+            Milestones.Ref ref = Milestones.refFromWebUrl(milestone.webUrl);
+            container = ref != null ? ref.path : null;
         }
+        setTextOrHide(holder.tvContainer, mShowContainer ? container : null);
 
-        holder.tvOpen.setText(mContext.getString(R.string.issue_milestone_open_issues,
-                milestone.openIssues()));
-        holder.tvClosed.setText(mContext.getString(R.string.issue_milestone_closed_issues,
-                milestone.closedIssues()));
+        setTextOrHide(holder.tvDates, Milestones.dateRange(mContext, milestone));
+        Milestones.bindStatusBadge(holder.tvStatus, milestone);
 
-        if (milestone.dueOn() != null) {
-            holder.tvDue.setText(DateFormat.getDateInstance().format(milestone.dueOn()));
-            holder.tvDue.setVisibility(View.VISIBLE);
-        } else {
-            holder.tvDue.setVisibility(View.GONE);
+        Integer percent = Milestones.percentComplete(milestone);
+        holder.progressRow.setVisibility(percent != null ? View.VISIBLE : View.GONE);
+        if (percent != null) {
+            holder.progress.setProgress(percent);
+            holder.tvProgress.setText(Milestones.progressText(mContext, milestone));
         }
+        setTextOrHide(holder.tvCounts, Milestones.countsText(mContext, milestone));
+    }
+
+    private static void setTextOrHide(TextView view, CharSequence text) {
+        view.setText(text);
+        view.setVisibility(text != null ? View.VISIBLE : View.GONE);
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {
         private ViewHolder(View view) {
             super(view);
             tvTitle = view.findViewById(R.id.tv_title);
-            tvDesc = view.findViewById(R.id.tv_desc);
-            tvOpen = view.findViewById(R.id.tv_open);
-            tvClosed = view.findViewById(R.id.tv_closed);
-            tvDue = view.findViewById(R.id.tv_due);
+            tvContainer = view.findViewById(R.id.tv_container);
+            tvDates = view.findViewById(R.id.tv_dates);
+            tvStatus = view.findViewById(R.id.tv_status);
+            progressRow = view.findViewById(R.id.progress_row);
+            progress = view.findViewById(R.id.progress);
+            tvProgress = view.findViewById(R.id.tv_progress);
+            tvCounts = view.findViewById(R.id.tv_counts);
         }
 
         private final TextView tvTitle;
-        private final TextView tvDesc;
-        private final TextView tvOpen;
-        private final TextView tvClosed;
-        private final TextView tvDue;
+        private final TextView tvContainer;
+        private final TextView tvDates;
+        private final TextView tvStatus;
+        private final View progressRow;
+        private final ProgressBar progress;
+        private final TextView tvProgress;
+        private final TextView tvCounts;
     }
 }

@@ -126,7 +126,8 @@ public class SingleFactory {
 
         return ProjectLookup.byPath(encodedPath(repoOwner, repoName), bypassCache)
                 .map(ApiHelpers::throwOnFailure)
-                .flatMap(project -> mrService.getMergeRequest(project.id, iid)
+                // With GitLab's rendering of the description, for the page (#366)
+                .flatMap(project -> mrService.getMergeRequest(project.id, iid, true)
                         .map(ApiHelpers::throwOnFailure)
                         .flatMap(mr -> {
                             if (mr.labelNames == null || mr.labelNames.isEmpty()) {

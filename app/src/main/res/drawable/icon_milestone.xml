@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "milestone" icon from gitlab-org/gitlab-svgs (MIT), for tinted places (rows, menus)
+     like the other icon_* drawables: opaque, the tint gives the colour (#363). The milestone*
+     drawables are the untinted ones, in the app's icon colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M8.354,2.664a0.5,0.5 0 0 0 -0.708,0L2.664,7.646a0.5,0.5 0 0 0 0,0.708l4.982,4.982a0.5,0.5 0 0 0 0.708,0l4.982,-4.982a0.5,0.5 0 0 0 0,-0.708L8.354,2.664ZM6.586,1.604a2,2 0 0 1 2.828,0l4.982,4.982a2,2 0 0 1 0,2.828l-4.982,4.982a2,2 0 0 1 -2.828,0L1.604,9.414a2,2 0 0 1 0,-2.828l4.982,-4.982Z" />
+</vector>

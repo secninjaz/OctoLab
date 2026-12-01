@@ -211,4 +211,15 @@
         <item name="android:textColor">?android:attr/textColorSecondary</item>
         <item name="android:textSize">12sp</item>
     </style>
+
+    <!-- A milestone chart's choices (Burndown / Burnup, Count / Weight) as small text buttons,
+         as the app's MoreButton; the chosen one in the accent colour (#157) -->
+    <style name="MilestoneChartChoice" parent="MoreButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingLeft">6dp</item>
+        <item name="android:paddingRight">6dp</item>
+    </style>
 </resources>

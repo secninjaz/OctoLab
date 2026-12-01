@@ -130,6 +130,7 @@ public class RepositoryFragment extends LoadingFragmentBase implements
 
     @Override
     public void onDestroyView() {
+        if (mContentView != null) mContentView.removeCallbacks(mRevealContent);
         super.onDestroyView();
         mImageGetter.destroy();
         mImageGetter = null;
@@ -172,7 +173,6 @@ public class RepositoryFragment extends LoadingFragmentBase implements
 
         mImageGetter = new HttpImageGetter(getActivity());
         fillData();
-        setContentShown(true);
 
         if (savedInstanceState != null) {
             mIsReadmeExpanded = savedInstanceState.getBoolean(STATE_KEY_IS_README_EXPANDED, false);
@@ -193,9 +193,63 @@ public class RepositoryFragment extends LoadingFragmentBase implements
             loadLanguages(false);
             loadLicense(false);
             loadBranchDetails(false);
+            revealWithOverview();
+        } else {
+            setContentShown(true);
         }
 
         updateReadmeVisibility();
+    }
+
+    // The card shows whole: the one loading state stays until the overview (languages, last
+    // commit, file shortcuts) is in, or REVEAL_TIMEOUT_MS have passed (#157). Its parts then
+    // fill space kept for them rather than pushing the card down.
+    private static final long REVEAL_TIMEOUT_MS = 3000;
+    private final Runnable mRevealContent = this::revealContent;
+    // The parts the card waits for, done (shown, or known to be absent): from the overview
+    // when it has them, else from their own requests as before (#350)
+    private boolean mLanguagesDone;
+    private boolean mFilesDone;
+    private boolean mLastCommitDone;
+
+    /**
+     * Shows the card once its parts are in, whichever way each comes: the overview's answer,
+     * or the part's own request when the overview didn't carry it (an older GitLab). No
+     * request of its own.
+     */
+    private void revealWithOverview() {
+        setContentShown(false);
+        mContentView.postDelayed(mRevealContent, REVEAL_TIMEOUT_MS);
+    }
+
+    /** A part is in; the card shows once all are. */
+    private void partDone() {
+        if (mContentView != null && mLanguagesDone && mFilesDone && mLastCommitDone) {
+            // After the part has shown itself
+            mContentView.post(mRevealContent);
+        }
+    }
+
+    private void revealContent() {
+        if (mContentView == null || getView() == null || isContentShown()) return;
+        mContentView.removeCallbacks(mRevealContent);
+        // Late parts: their space kept, so they appear where they belong
+        if (!mLanguagesDone) reserveSpace(R.id.ll_languages);
+        if (!mLastCommitDone) reserveSpace(R.id.ll_last_commit);
+        if (!mFilesDone) {
+            View shortcuts = mContentView.findViewById(R.id.cg_file_shortcuts);
+            if (shortcuts.getVisibility() == View.GONE) {
+                shortcuts.setMinimumHeight(Math.round(40
+                        * getResources().getDisplayMetrics().density));
+                shortcuts.setVisibility(View.INVISIBLE);
+            }
+        }
+        setContentShown(true);
+    }
+
+    private void reserveSpace(int id) {
+        View part = mContentView.findViewById(id);
+        if (part.getVisibility() == View.GONE) part.setVisibility(View.INVISIBLE);
     }
 
     @Override
@@ -318,6 +372,14 @@ public class RepositoryFragment extends LoadingFragmentBase implements
                 ? View.VISIBLE : View.GONE);
         pullsRow.setClickIntent(IssueListActivity.makeIntent(
                 getActivity(), owner, name, mRepository.id(), true));
+
+        // Milestones, with work items or merge requests: GitLab shows them under Plan (#157)
+        OverviewRow milestonesRow = mContentView.findViewById(R.id.milestones_row);
+        milestonesRow.setVisibility(com.gl4a.utils.ProjectAccess.canSeeIssues(mRepository)
+                || com.gl4a.utils.ProjectAccess.canSeeMergeRequests(mRepository)
+                ? View.VISIBLE : View.GONE);
+        milestonesRow.setClickIntent(com.gl4a.activities.IssueMilestoneListActivity.makeIntent(
+                getActivity(), owner, name, false));
 
         mContentView.findViewById(R.id.readme_card).setVisibility(
                 com.gl4a.utils.ProjectAccess.canReadCode(mRepository) ? View.VISIBLE : View.GONE);
@@ -572,7 +634,11 @@ public class RepositoryFragment extends LoadingFragmentBase implements
 
     /** The languages bar and legend, from GitLab's languages with its colours (#271). */
     private void loadLanguages(boolean force) {
-        if (mRepository.pathWithNamespace == null) return;
+        if (mRepository.pathWithNamespace == null) {
+            mLanguagesDone = true;
+            partDone();
+            return;
+        }
         java.util.Map<String, Object> variables = new java.util.HashMap<>();
         variables.put("path", mRepository.pathWithNamespace);
         java.util.Map<String, Object> body = new java.util.HashMap<>();
@@ -588,8 +654,15 @@ public class RepositoryFragment extends LoadingFragmentBase implements
                         .map(ApiHelpers::throwOnFailure)
                         .map(RepositoryFragment::languagesOf))
                 .compose(makeLoaderSingle(ID_LOADER_LANGUAGES, force))
-                .subscribe(this::showLanguages, error -> showLanguages(
-                        java.util.Collections.emptyList()));
+                .subscribe(languages -> {
+                    showLanguages(languages);
+                    mLanguagesDone = true;
+                    partDone();
+                }, error -> {
+                    showLanguages(java.util.Collections.emptyList());
+                    mLanguagesDone = true;
+                    partDone();
+                });
     }
 
     @SuppressWarnings("unchecked")
@@ -687,7 +760,18 @@ public class RepositoryFragment extends LoadingFragmentBase implements
                 .subscribe(files -> {
                     mTopFiles = files;
                     showFileShortcuts();
-                }, error -> { });
+                    mFilesDone = true;
+                    partDone();
+                }, error -> {
+                    // No shortcuts: nor the space kept for them
+                    if (mContentView != null) {
+                        View shortcuts = mContentView.findViewById(R.id.cg_file_shortcuts);
+                        shortcuts.setMinimumHeight(0);
+                        shortcuts.setVisibility(View.GONE);
+                    }
+                    mFilesDone = true;
+                    partDone();
+                });
         overview.<java.util.List<com.gl4a.gitlab.model.GitLabCommit>>flatMap(
                 o -> o.commits != null
                 ? Single.just(o.commitsCopy())
@@ -705,10 +789,16 @@ public class RepositoryFragment extends LoadingFragmentBase implements
                     return commits.get(0);
                 })
                 .compose(makeLoaderSingle(ID_LOADER_LAST_COMMIT, true))
-                .subscribe(this::showLastCommit, error -> {
+                .subscribe(commit -> {
+                    showLastCommit(commit);
+                    mLastCommitDone = true;
+                    partDone();
+                }, error -> {
                     if (mContentView != null) {
                         mContentView.findViewById(R.id.ll_last_commit).setVisibility(View.GONE);
                     }
+                    mLastCommitDone = true;
+                    partDone();
                 });
     }
 
@@ -794,6 +884,7 @@ public class RepositoryFragment extends LoadingFragmentBase implements
                     v -> startActivity(com.gl4a.activities.FileViewerActivity.makeIntent(
                             getActivity(), owner, name, ref, path)));
         }
+        group.setMinimumHeight(0);
         group.setVisibility(group.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
 

@@ -53,6 +53,13 @@ public class CommentViewHolder
     private final ReactionBar.AddReactionMenuHelper mReactionMenuHelper;
 
     private TimelineItem.TimelineComment mBoundItem;
+    /** The comment whose content (text or web view) the row shows (#355). */
+    private TimelineItem.TimelineComment mShownItem;
+    /**
+     * The code lines shown above the comment (GitLab's or the diff's), so the same ones aren't
+     * drawn again (#355).
+     */
+    private List<?> mShownSnippet;
     private final View mCard;
     private final ImageView mReplyAvatar;
     private final View mThreadToggle;
@@ -109,6 +116,14 @@ public class CommentViewHolder
         mResolved = view.findViewById(R.id.tv_resolved);
         mThreadContext = view.findViewById(R.id.tv_thread_context);
         mDiffFile = view.findViewById(R.id.tv_diff_file);
+        // Long press copies the file's path (#355)
+        mDiffFile.setOnLongClickListener(v -> {
+            com.gl4a.utils.IntentUtils.copyToClipboard(mContext,
+                    "File path", mDiffFile.getText());
+            com.google.android.material.snackbar.Snackbar.make(v, R.string.file_path_copied,
+                    com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show();
+            return true;
+        });
         mSnippetScroll = view.findViewById(R.id.sv_diff_snippet);
         mSnippet = view.findViewById(R.id.tv_diff_snippet);
         mImageGetter = imageGetter;
@@ -175,8 +190,11 @@ public class CommentViewHolder
     public void bind(TimelineItem.TimelineComment item) {
         // If rebinding the same comment (scroll back up), keep WebView state as-is to
         // avoid the height-collapse-then-expand jump in RecyclerView.
-        boolean sameItem = mBoundItem != null
-                && mBoundItem.comment().id() == item.comment().id();
+        // The comment whose content the row shows, not merely the last one bound: a reply of
+        // a collapsed thread is bound without its content, so the row still shows another
+        // comment's, which must not be kept once the thread is expanded (#355)
+        boolean sameItem = mShownItem != null
+                && mShownItem.comment().id() == item.comment().id();
         mBoundItem = item;
         // Replies of a collapsed thread take no space; the first note shows "N replies" (#179).
         GitLabComment threadNote = item.comment();
@@ -188,6 +206,7 @@ public class CommentViewHolder
         if (replyRow && collapsed) {
             return;
         }
+        mShownItem = item;
         bindThreadCard(threadNote, collapsed);
         bindThreadToggle(item, collapsed);
         bindResolved(threadNote);
@@ -302,7 +321,7 @@ public class CommentViewHolder
         }
     }
 
-    /** "▸ 7 replies · Last reply by Jay B · 3 weeks ago" / "▾ Hide replies", like GitLab web. */
+    /** "▸ 7 replies · Last reply by Jay B · 3 weeks ago" / "▾ Collapse replies", like GitLab web. */
     private void bindThreadToggle(TimelineItem.TimelineComment item, boolean collapsed) {
         GitLabComment.ThreadSummary summary = item.comment().threadSummary;
         boolean show = item.comment().threadPosition() == GitLabComment.THREAD_FIRST
@@ -338,7 +357,7 @@ public class CommentViewHolder
             }
             mThreadToggleText.setText(text);
         } else {
-            mThreadToggleText.setText(R.string.thread_hide_replies);
+            mThreadToggleText.setText(R.string.thread_collapse_replies);
         }
     }
 
@@ -375,19 +394,54 @@ public class CommentViewHolder
         boolean showCode = diffThread && !collapsed;
         mDiffFile.setVisibility(showCode ? View.VISIBLE : View.GONE);
         if (!diffThread) return;
-        mThreadContext.setText(mCallback.isOutdatedDiff(item)
-                ? R.string.thread_on_old_diff : R.string.thread_on_diff);
-        if (!showCode) return;
         GitLabComment.DiffPosition pos = comment.diffPosition;
+        // GitLab's lines, as GitLab web shows them, came with the notes (#355); without them
+        // the lines are the diff's at the thread's position, which on a thread still on the
+        // changes is the latest version, not always the one it was started on: said so
+        List<com.gl4a.utils.DiffLines.Line> gitLabLines = comment.gitLabDiffLines();
+        boolean onLine = pos.newLine != null || pos.oldLine != null;
+        mThreadContext.setText(mCallback.isOutdatedDiff(item) ? R.string.thread_on_old_diff
+                : gitLabLines == null && onLine ? R.string.thread_on_diff_latest
+                : R.string.thread_on_diff);
+        if (!showCode) return;
         mDiffFile.setText(pos.newLine != null || pos.oldPath == null ? pos.newPath : pos.oldPath);
+        if (gitLabLines != null) {
+            // Nothing to load: drawn with the row, at its full height (#256)
+            if (gitLabLines != mShownSnippet) {
+                com.gl4a.utils.DiffLines.show(mSnippet, gitLabLines);
+                mShownSnippet = gitLabLines;
+            }
+            mSnippetScroll.setVisibility(View.VISIBLE);
+            return;
+        }
+        // Already loaded (the row is shown again): drawn at once, so the row doesn't grow
+        // by the snippet's lines a moment after it's shown (#355)
+        List<com.gl4a.utils.DiffSnippetLoader.Line> loaded =
+                com.gl4a.utils.DiffSnippetLoader.loaded(pos);
+        if (loaded != null && !loaded.isEmpty()) {
+            showSnippet(loaded, pos);
+            return;
+        }
         mSnippetLoad = mCallback.loadDiffSnippet(item)
                 .compose(com.gl4a.utils.RxUtils::doInBackground)
                 .subscribe(lines -> {
                     if (mBoundItem != item || lines.isEmpty()) return;
-                    // Rendered with this row's context so the diff colours follow the app theme.
-                    mSnippet.setText(com.gl4a.utils.DiffSnippetLoader.render(mContext, lines));
-                    mSnippetScroll.setVisibility(View.VISIBLE);
+                    showSnippet(lines, pos);
                 }, error -> { /* the thread still shows without the code */ });
+    }
+
+    /**
+     * The code lines above the comment, in the look all code lines with +/- share (DiffLines,
+     * #355), with this row's context so they follow the app's theme; the same lines shown
+     * again (the row bound again, e.g. its thread toggled) aren't made again.
+     */
+    private void showSnippet(List<com.gl4a.utils.DiffSnippetLoader.Line> lines,
+            GitLabComment.DiffPosition pos) {
+        if (lines != mShownSnippet) {
+            com.gl4a.utils.DiffSnippetLoader.show(mSnippet, lines, pos);
+            mShownSnippet = lines;
+        }
+        mSnippetScroll.setVisibility(View.VISIBLE);
     }
 
     private String displayName(GitLabUser user) {

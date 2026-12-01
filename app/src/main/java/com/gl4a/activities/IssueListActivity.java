@@ -155,6 +155,7 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
         // We're restoring instance state before calling super.onCreate() because some of the fields
         // are used to populate the right navigation drawer, which is done in BaseActivity.onCreate()
         if (savedInstanceState != null) {
+            mSortHelper.restoreState(savedInstanceState);
             mSearchQuery = savedInstanceState.getString(STATE_KEY_SEARCH_QUERY);
             mSearchMode = savedInstanceState.getBoolean(STATE_KEY_SEARCH_MODE);
             mSearchIsExpanded = savedInstanceState.getBoolean(STATE_KEY_SEARCH_IS_EXPANDED);
@@ -189,12 +190,11 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
         return getString(mIsPullRequest ? R.string.pull_requests : R.string.issues);
     }
 
-    private String mDisplaySubtitle;
-
     @Nullable
     @Override
     protected String getActionBarSubtitle() {
-        return mDisplaySubtitle != null ? mDisplaySubtitle : mRepoOwner + "/" + mRepoName;
+        // GitLab's display name for the project, as on its own screen (#157)
+        return com.gl4a.utils.ProjectTitles.project(this, mRepoOwner, mRepoName);
     }
 
     @Override
@@ -204,22 +204,6 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
         mRepoName = extras.getString("repo");
         mProjectId = extras.getLong("project_id", -1L);
         mIsPullRequest = extras.getBoolean("is_pull_request");
-        // Fetch project display name for consistent casing in the subtitle.
-        if (mProjectId > 0) fetchDisplaySubtitle(mProjectId);
-    }
-
-    private void fetchDisplaySubtitle(long projectId) {
-        ServiceFactory.get(com.gl4a.gitlab.service.GitLabProjectService.class, false)
-            .getProject(projectId)
-            .subscribeOn(io.reactivex.schedulers.Schedulers.io())
-            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
-            .subscribe(resp -> {
-                if (resp.isSuccessful() && resp.body() != null) {
-                    mDisplaySubtitle = resp.body().displayName();
-                    androidx.appcompat.app.ActionBar ab = getSupportActionBar();
-                    if (ab != null) ab.setSubtitle(mDisplaySubtitle);
-                }
-            }, err -> { /* best-effort */ });
     }
 
     @Override
@@ -266,6 +250,7 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        mSortHelper.saveState(outState);
         outState.putString(STATE_KEY_SEARCH_QUERY, mSearchQuery);
         outState.putBoolean(STATE_KEY_SEARCH_MODE, mSearchMode);
         outState.putBoolean(STATE_KEY_SEARCH_IS_EXPANDED, mSearchIsExpanded);

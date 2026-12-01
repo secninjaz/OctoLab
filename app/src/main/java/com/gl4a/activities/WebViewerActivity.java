@@ -272,6 +272,8 @@ public abstract class WebViewerActivity extends BaseActivity implements
         content.append("<html><head>");
         HtmlUtils.writeScriptInclude(content, "showdown");
         HtmlUtils.writeCssInclude(content, "markdown", cssTheme);
+        // Code blocks in GitLab's colours, as on GitLab web (#365)
+        writeCodeColoringIncludes(content, ctx.getAssets(), "dark".equals(cssTheme));
         content.append("</head><body>");
         content.append("<div id='content'></div>");
         content.append("<script>");
@@ -291,6 +293,7 @@ public abstract class WebViewerActivity extends BaseActivity implements
                     repoOwner, repoName, actualRef, folderPath != null ? folderPath : ""));
         }
         content.append("document.getElementById('content').innerHTML = html;");
+        content.append(CODE_COLORING_SCRIPT);
         // Images tap open as in comments (#281)
         content.append(com.gl4a.utils.MarkdownImages.LINK_SCRIPT);
         // Which drags a wide code block or table keeps, where the view asks (#353)
@@ -444,12 +447,11 @@ public abstract class WebViewerActivity extends BaseActivity implements
         supportInvalidateOptionsMenu();
     }
 
-    private void loadLanguagePluginListIfNeeded() {
+    private static void loadLanguagePluginListIfNeeded(AssetManager am) {
         if (!sLanguagePlugins.isEmpty()) {
             return;
         }
 
-        AssetManager am = getAssets();
         try {
             String[] files = am.list("prettify-plugins");
             for (String filename : files) {
@@ -464,6 +466,33 @@ public abstract class WebViewerActivity extends BaseActivity implements
         }
     }
 
+    /**
+     * Colours the Markdown page's code blocks that name their language with prettify, as GitLab
+     * web colours them; blocks without a language, or plain text, stay plain, as on GitLab (#365).
+     */
+    private static final String CODE_COLORING_SCRIPT = "(function(){"
+            + "var codes=document.querySelectorAll('#content pre>code');var found=false;"
+            + "for(var i=0;i<codes.length;i++){"
+            + "var m=/(?:^|\\s)language-(\\S+)/.exec(codes[i].className||'');"
+            + "if(!m||/^(?:text|plaintext|plain|txt)$/i.test(m[1]))continue;"
+            + "codes[i].parentNode.className+=' prettyprint lang-'+m[1];found=true;}"
+            + "if(found&&window.prettyPrint)prettyPrint();})();\n";
+
+    /**
+     * What CODE_COLORING_SCRIPT needs: prettify, its languages and GitLab's colours; and code
+     * blocks and inline code as on GitLab web (#365).
+     */
+    private static void writeCodeColoringIncludes(StringBuilder content, AssetManager am,
+            boolean dark) {
+        HtmlUtils.writeScriptInclude(content, "prettify");
+        loadLanguagePluginListIfNeeded(am);
+        for (String plugin : sLanguagePlugins) {
+            HtmlUtils.writeScriptInclude(content, plugin);
+        }
+        content.append("<style>").append(com.gl4a.utils.MarkdownStyle.codeCss(dark))
+                .append(com.gl4a.utils.SyntaxColors.prettifyCss(dark)).append("</style>");
+    }
+
     protected String generateMarkdownHtml(String base64Data,
             String repoOwner, String repoName, String ref, String folderPath,
             String cssTheme, boolean addTitleHeader) {
@@ -476,6 +505,8 @@ public abstract class WebViewerActivity extends BaseActivity implements
         content.append("</title>");
         HtmlUtils.writeScriptInclude(content, "showdown");
         HtmlUtils.writeCssInclude(content, "markdown", cssTheme);
+        // Code blocks in GitLab's colours, as on GitLab web (#365)
+        writeCodeColoringIncludes(content, getAssets(), DARK_CSS_THEME.equals(cssTheme));
         content.append("</head>");
 
         content.append("<body>");
@@ -500,8 +531,15 @@ public abstract class WebViewerActivity extends BaseActivity implements
                     repoOwner, repoName, actualRef, folderPath));
         }
         content.append("document.getElementById('content').innerHTML = html;");
+        content.append(CODE_COLORING_SCRIPT);
         // Images tap open as in comments (#281)
         content.append(com.gl4a.utils.MarkdownImages.LINK_SCRIPT);
+        // Headings have GitLab's anchors, and links to them open there, as on GitLab (#364)
+        content.append(com.gl4a.utils.HeadingAnchors.SCRIPT);
+        String anchor = getAnchor();
+        if (!TextUtils.isEmpty(anchor)) {
+            content.append(com.gl4a.utils.HeadingAnchors.scrollScript(anchor));
+        }
         content.append("</script>");
 
         content.append("</body></html>");
@@ -524,7 +562,7 @@ public abstract class WebViewerActivity extends BaseActivity implements
 
         HtmlUtils.writeCssInclude(content, "prettify", cssTheme);
         HtmlUtils.writeScriptInclude(content, "prettify");
-        loadLanguagePluginListIfNeeded();
+        loadLanguagePluginListIfNeeded(getAssets());
         for (String plugin : sLanguagePlugins) {
             HtmlUtils.writeScriptInclude(content, plugin);
         }
@@ -567,6 +605,10 @@ public abstract class WebViewerActivity extends BaseActivity implements
     protected static String wrapWithMarkdownStyling(String html, String cssTheme, String title) {
         StringBuilder content = new StringBuilder();
         HtmlUtils.writeCssInclude(content, "markdown", cssTheme);
+        // Code blocks and inline code as on GitLab web, as in Markdown files (#365)
+        content.append("<style>")
+                .append(com.gl4a.utils.MarkdownStyle.codeCss(DARK_CSS_THEME.equals(cssTheme)))
+                .append("</style>");
         content.append("<body>");
         if (title != null) {
             content.append("<h2>").append(title).append("</h2>");
@@ -582,6 +624,13 @@ public abstract class WebViewerActivity extends BaseActivity implements
     protected boolean handlePrintRequest() {
         return false;
     }
+
+    /** The heading a Markdown file opens at, from the link's #fragment (#364). */
+    @Nullable
+    protected String getAnchor() {
+        return null;
+    }
+
     protected abstract String generateHtml(String cssTheme, boolean addTitleHeader);
     protected abstract String getDocumentTitle();
 
@@ -597,6 +646,11 @@ public abstract class WebViewerActivity extends BaseActivity implements
         public String rewriteRelativeUrls(final String html, final String repoUser,
                 final String repoName, final String branch, final String folderPath) {
             return HtmlUtils.rewriteRelativeUrls(html, repoUser, repoName, branch, folderPath);
+        }
+
+        @JavascriptInterface
+        public String headingAnchor(final String text) {
+            return com.gl4a.utils.HeadingAnchors.anchor(text);
         }
     }
 

@@ -31,6 +31,8 @@ public class GitLabComment implements Parcelable {
     @Json(name = "resolved_by") public GitLabUser resolvedBy;
     @Json(name = "position") public DiffPosition diffPosition;
     @Json(name = "award_emoji") public java.util.List<GitLabReaction> awardEmoji;
+    // Suggested changes in a comment on a merge request's changes, in the comment's order (#368)
+    @Json(name = "suggestions") public java.util.List<GitLabSuggestion> suggestions;
     // Commit comment top-level fields (not wrapped in a "position" object)
     @Json(name = "path") public String commitPath;
     @Json(name = "line") public Integer commitLine;
@@ -156,6 +158,18 @@ public class GitLabComment implements Parcelable {
         return this;
     }
 
+    // The code lines above a diff thread as GitLab web shows them, from GraphQL's
+    // truncatedDiffLines, the commented lines highlighted; null when GitLab didn't give them,
+    // and the lines are then taken from the diff (DiffSnippetLoader, #355)
+    private transient java.util.List<com.gl4a.utils.DiffLines.Line> mGitLabDiffLines;
+    public java.util.List<com.gl4a.utils.DiffLines.Line> gitLabDiffLines() {
+        return mGitLabDiffLines;
+    }
+    public GitLabComment withGitLabDiffLines(java.util.List<com.gl4a.utils.DiffLines.Line> lines) {
+        mGitLabDiffLines = lines;
+        return this;
+    }
+
     private transient GitLabReactions mCachedReactions;
     public GitLabReactions reactions() { return mCachedReactions; }
     public GitLabComment withReactions(GitLabReactions r) { mCachedReactions = r; return this; }
@@ -223,6 +237,38 @@ public class GitLabComment implements Parcelable {
         noteableIid = in.readLong();
         resolved = in.readByte() != 0;
         resolvable = in.readByte() != 0;
+        // Where it sits in a diff, so a changed file's diff opened with its comments shows them
+        // there (#368)
+        type = in.readString();
+        if (in.readByte() != 0) {
+            diffPosition = new DiffPosition();
+            diffPosition.baseSha = in.readString();
+            diffPosition.startSha = in.readString();
+            diffPosition.headSha = in.readString();
+            diffPosition.oldPath = in.readString();
+            diffPosition.newPath = in.readString();
+            diffPosition.positionType = in.readString();
+            diffPosition.oldLine = (Integer) in.readValue(Integer.class.getClassLoader());
+            diffPosition.newLine = (Integer) in.readValue(Integer.class.getClassLoader());
+        }
+        commitPath = in.readString();
+        commitLine = (Integer) in.readValue(Integer.class.getClassLoader());
+        commitLineType = in.readString();
+        int suggestionCount = in.readInt();
+        if (suggestionCount >= 0) {
+            suggestions = new java.util.ArrayList<>(suggestionCount);
+            for (int i = 0; i < suggestionCount; i++) {
+                GitLabSuggestion s = new GitLabSuggestion();
+                s.id = in.readLong();
+                s.fromLine = in.readInt();
+                s.toLine = in.readInt();
+                s.appliable = in.readByte() != 0;
+                s.applied = in.readByte() != 0;
+                s.fromContent = in.readString();
+                s.toContent = in.readString();
+                suggestions.add(s);
+            }
+        }
     }
 
     @Override
@@ -239,6 +285,33 @@ public class GitLabComment implements Parcelable {
         dest.writeLong(noteableIid);
         dest.writeByte((byte) (resolved ? 1 : 0));
         dest.writeByte((byte) (resolvable ? 1 : 0));
+        dest.writeString(type);
+        dest.writeByte((byte) (diffPosition != null ? 1 : 0));
+        if (diffPosition != null) {
+            dest.writeString(diffPosition.baseSha);
+            dest.writeString(diffPosition.startSha);
+            dest.writeString(diffPosition.headSha);
+            dest.writeString(diffPosition.oldPath);
+            dest.writeString(diffPosition.newPath);
+            dest.writeString(diffPosition.positionType);
+            dest.writeValue(diffPosition.oldLine);
+            dest.writeValue(diffPosition.newLine);
+        }
+        dest.writeString(commitPath);
+        dest.writeValue(commitLine);
+        dest.writeString(commitLineType);
+        dest.writeInt(suggestions != null ? suggestions.size() : -1);
+        if (suggestions != null) {
+            for (GitLabSuggestion s : suggestions) {
+                dest.writeLong(s.id);
+                dest.writeInt(s.fromLine);
+                dest.writeInt(s.toLine);
+                dest.writeByte((byte) (s.appliable ? 1 : 0));
+                dest.writeByte((byte) (s.applied ? 1 : 0));
+                dest.writeString(s.fromContent);
+                dest.writeString(s.toContent);
+            }
+        }
     }
 
     @Override
@@ -263,6 +336,21 @@ public class GitLabComment implements Parcelable {
         @Json(name = "old_path") public String oldPath;
         @Json(name = "new_path") public String newPath;
         @Json(name = "position_type") public String positionType;
+        @Json(name = "old_line") public Integer oldLine;
+        @Json(name = "new_line") public Integer newLine;
+        // The lines of a comment on several lines; null on one line (#355). Not parcelled.
+        @Json(name = "line_range") public LineRange lineRange;
+    }
+
+    /** A multi-line comment's first and last line (REST position.line_range, #355). */
+    public static class LineRange {
+        @Json(name = "start") public LinePoint start;
+        @Json(name = "end") public LinePoint end;
+    }
+
+    /** One end of a {@link LineRange}: its type ("new", "old" or null) and line numbers. */
+    public static class LinePoint {
+        @Json(name = "type") public String type;
         @Json(name = "old_line") public Integer oldLine;
         @Json(name = "new_line") public Integer newLine;
     }

@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The top of a milestone's Work items tab, as the issue page's description at the top of
+     its list (#157, #327), in GitLab web's order: the dates, the progress, the counts, the
+     description, the burn charts, GitLab's note when all its work items are closed. The
+     status and title are in the page's header line (issue_header) -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="12dp"
+    android:paddingLeft="@dimen/content_padding"
+    android:paddingRight="@dimen/content_padding"
+    android:paddingTop="12dp">
+
+    <TextView
+        android:id="@+id/tv_dates"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textAppearance="?android:attr/textAppearanceSmall"
+        android:textColor="?android:attr/textColorSecondary"
+        tools:text="Nov 29, 2026–Dec 30, 2026" />
+
+    <include layout="@layout/milestone_progress" />
+
+    <TextView
+        android:id="@+id/tv_counts"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textAppearance="@style/TextAppearance.VerySmall"
+        android:textColor="?android:attr/textColorSecondary"
+        tools:text="Work items: 2 open, 10 closed · 3 merge requests" />
+
+    <!-- The description, as GitLab renders it (the shared renderer), above the charts as on
+         GitLab web; none shown when empty (#157) -->
+    <LinearLayout
+        android:id="@+id/description_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <com.gl4a.widget.LinkHandlingTextView
+            android:id="@+id/tv_desc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textIsSelectable="true"
+            app:needsLinkHandling="true"
+            tools:text="Description of the milestone." />
+
+        <!-- Used instead of tv_desc when the description has a table, as on the issue page -->
+        <WebView
+            android:id="@+id/wv_table"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
+    </LinearLayout>
+
+    <!-- GitLab's burndown and burnup charts, under the progress (#157): which chart and
+         GitLab's "Display by" Count / Weight as small text choices, then the chart -->
+    <LinearLayout
+        android:id="@+id/burn_charts"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/chart_burndown"
+                style="@style/MilestoneChartChoice"
+                android:text="@string/milestone_burndown_chart" />
+
+            <TextView
+                android:id="@+id/chart_burnup"
+                style="@style/MilestoneChartChoice"
+                android:text="@string/milestone_burnup_chart" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/chart_count"
+                style="@style/MilestoneChartChoice"
+                android:text="@string/milestone_chart_count" />
+
+            <TextView
+                android:id="@+id/chart_weight"
+                style="@style/MilestoneChartChoice"
+                android:text="@string/milestone_chart_weight" />
+
+        </LinearLayout>
+
+        <com.gl4a.widget.BurnChartView
+            android:id="@+id/burn_chart"
+            android:layout_width="match_parent"
+            android:layout_height="140dp"
+            android:layout_marginTop="4dp" />
+
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tv_complete"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:textAppearance="?android:attr/textAppearanceSmall"
+        android:textColor="?android:attr/textColorPrimary"
+        android:visibility="gone"
+        tools:text="All issues for this milestone are closed. You may close this milestone now."
+        tools:visibility="visible" />
+
+</LinearLayout>

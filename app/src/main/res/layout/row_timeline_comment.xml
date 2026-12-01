@@ -50,28 +50,39 @@
             android:scaleType="center"
             android:src="@drawable/overflow" />
 
-        <com.gl4a.widget.LinkHandlingTextView
-            android:id="@+id/tv_extra"
+        <!-- The author's name takes the room left beside the time, up to two lines and then
+             cut short, so a long name never pushes the time out of the row (#355) -->
+        <LinearLayout
+            android:id="@+id/ll_author"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_alignParentTop="true"
-            android:layout_toRightOf="@id/iv_reply_avatar"
-            android:background="?selectableItemBackground"
-            android:textAppearance="?android:attr/textAppearanceSmall"
-            android:textColor="?android:attr/textColorPrimary"
-            tools:text="Display Name @username" />
-
-        <com.gl4a.widget.LinkHandlingTextView
-            android:id="@+id/tv_timestamp"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_alignBaseline="@id/tv_extra"
             android:layout_alignWithParentIfMissing="true"
-            android:layout_marginLeft="8dp"
             android:layout_toLeftOf="@id/iv_menu"
-            android:layout_toRightOf="@id/tv_extra"
-            android:textAppearance="@style/TextAppearance.VerySmall"
-            tools:text="5 days ago" />
+            android:layout_toRightOf="@id/iv_reply_avatar">
+
+            <com.gl4a.widget.LinkHandlingTextView
+                android:id="@+id/tv_extra"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?selectableItemBackground"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textAppearance="?android:attr/textAppearanceSmall"
+                android:textColor="?android:attr/textColorPrimary"
+                tools:ignore="InefficientWeight"
+                tools:text="Display Name @username" />
+
+            <com.gl4a.widget.LinkHandlingTextView
+                android:id="@+id/tv_timestamp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="8dp"
+                android:textAppearance="@style/TextAppearance.VerySmall"
+                tools:text="5 days ago" />
+
+        </LinearLayout>
 
         <!-- "Resolved 1 day ago by linsui" on a resolved thread's first note (#179) -->
         <TextView
@@ -85,12 +96,13 @@
             tools:text="Resolved 1 day ago by linsui" />
 
         <!-- Diff threads, like GitLab web (#179): "started a thread on (an old version of) the
-             diff", the file, and the code lines the thread is about -->
+             diff", the file (its whole path, wrapped; long press copies it, #355), and the
+             code lines the thread is about -->
         <TextView
             android:id="@+id/tv_thread_context"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_below="@id/tv_timestamp"
+            android:layout_below="@id/ll_author"
             android:layout_marginTop="2dp"
             android:textAppearance="@style/TextAppearance.VerySmall"
             android:visibility="gone"
@@ -102,36 +114,33 @@
             android:layout_height="wrap_content"
             android:layout_below="@id/tv_resolved"
             android:layout_marginTop="8dp"
-            android:ellipsize="middle"
-            android:singleLine="true"
             android:textAppearance="?android:attr/textAppearanceSmall"
             android:textColor="?android:attr/textColorPrimary"
             android:textStyle="bold"
             android:visibility="gone"
             tools:text="metadata/com.secninjaz.octolab.yml" />
 
+        <!-- GitLab's code box (set with the lines, DiffLines.show), its lines scrolling
+             sideways inside it, as "Suggested change" shows its lines (#355) -->
         <HorizontalScrollView
             android:id="@+id/sv_diff_snippet"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_below="@id/tv_diff_file"
             android:layout_marginTop="4dp"
-            android:background="@drawable/timeline_card"
             android:fillViewport="true"
             android:scrollbars="none"
             android:visibility="gone">
 
-            <!-- Fills the card's width so diff line colours reach the edge; still scrolls
-                 sideways for longer lines -->
+            <!-- Fills the box's width so diff line colours reach its border; still scrolls
+                 sideways for longer lines. Font, size and colours as code blocks' (#365) -->
             <TextView
                 android:id="@+id/tv_diff_snippet"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:padding="6dp"
+                android:textAppearance="?android:attr/textAppearanceSmall"
                 android:textColor="?android:attr/textColorPrimary"
-                android:textSize="12sp"
-                tools:text="   5 +   - NonFreeNet" />
+                tools:text=" 5  5   NonFreeNet" />
 
         </HorizontalScrollView>
 
