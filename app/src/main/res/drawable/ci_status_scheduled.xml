@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "status_scheduled_borderless" icon from gitlab-org/gitlab-svgs (MIT), as GitLab web's CI status
+     icons (#171). White: CiStatus draws it in the status's colour on its circle -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="22"
+    android:viewportHeight="22">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.78 16.17 a5.39 5.39 0 1 1 0 -10.78 a5.39 5.39 0 0 1 0 10.78 z m0 -1.54 a3.85 3.85 0 1 0 0 -7.7 a3.85 3.85 0 0 0 0 7.7 z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.777 7.7 H10.783 A0.767 0.767 0 0 1 11.55 8.467 V10.783 A0.767 0.767 0 0 1 10.783 11.55 H10.777 A0.767 0.767 0 0 1 10.01 10.783 V8.467 A0.767 0.767 0 0 1 10.777 7.7 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.777 10.01 H12.323 A0.767 0.767 0 0 1 13.09 10.777 V10.783 A0.767 0.767 0 0 1 12.323 11.55 H10.777 A0.767 0.767 0 0 1 10.01 10.783 V10.777 A0.767 0.767 0 0 1 10.777 10.01 Z" />
+</vector>

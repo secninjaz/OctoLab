@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "status_canceled_borderless" icon from gitlab-org/gitlab-svgs (MIT), as GitLab web's CI status
+     icons (#171). White: CiStatus draws it in the status's colour on its circle -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="22"
+    android:viewportHeight="22">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8.1714 5.9714 L15.8714 13.6714 C16.1857 13.9857 16.1857 14.4571 15.8714 14.7714 L14.7714 15.8714 C14.4571 16.1857 13.9857 16.1857 13.6714 15.8714 L5.9714 8.1714 C5.6571 7.8571 5.6571 7.3857 5.9714 7.0714 L7.0714 5.9714 C7.3857 5.6571 7.8571 5.6571 8.1714 5.9714" />
+</vector>

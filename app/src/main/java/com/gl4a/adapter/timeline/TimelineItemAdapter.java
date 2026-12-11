@@ -582,11 +582,22 @@ public class TimelineItemAdapter
                             R.plurals.event_labels, info.removed.size()));
                 }
                 break;
-            case "milestone":
+            case "milestone": {
+                int start = text.length();
                 text.append(context.getString(info.milestoneRemoved
                         ? R.string.event_milestone_removed : R.string.event_milestone_set,
                         info.milestone != null ? info.milestone : ""));
+                // The milestone's name opens its page, as other links in system notes (#370)
+                com.gl4a.widget.LinkSpan link = com.gl4a.utils.Milestones.linkSpan(
+                        info.milestoneItem, projectPath != null
+                                ? new com.gl4a.utils.Milestones.Ref(false, projectPath) : null);
+                int nameStart = info.milestone != null && !info.milestone.isEmpty()
+                        ? text.toString().lastIndexOf(info.milestone) : -1;
+                if (link != null && nameStart >= start) {
+                    text.setSpan(link, nameStart, nameStart + info.milestone.length(), 0);
+                }
                 break;
+            }
             default:
                 String state = info.state != null ? info.state : "";
                 text.append(state);

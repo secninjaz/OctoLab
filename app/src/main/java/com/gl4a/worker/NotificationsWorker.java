@@ -813,7 +813,8 @@ public class NotificationsWorker extends Worker {
             for (com.gl4a.gitlab.model.GitLabComment note : notes) {
                 if (posted >= MAX_TODO_NOTIFICATIONS_PER_ACCOUNT) break;
                 if (note.system || note.author == null
-                        || com.gl4a.utils.Accounts.isAccount(
+                        // From the account's own server: its own comments, by username (#374)
+                        || com.gl4a.utils.Accounts.isAccountOnItsServer(
                                 com.gl4a.utils.Accounts.of(login), note.author)
                         || com.gl4a.utils.Participation.isoMillis(note.createdAt) <= since) {
                     continue;

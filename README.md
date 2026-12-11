@@ -4,8 +4,6 @@
 
 **OctoLab** is a free and open-source, unofficial GitLab client for Android. It works with [gitlab.com](https://gitlab.com) and self-hosted GitLab instances (Community or Enterprise Edition).
 
-Built and maintained by [SecNinjaz](https://secninjaz.com).
-
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![F-Droid](https://img.shields.io/f-droid/v/com.secninjaz.octolab)](https://f-droid.org/packages/com.secninjaz.octolab)
 [![Privacy Policy](https://img.shields.io/badge/Privacy-Policy-informational)](PRIVACY.md)
@@ -168,7 +166,7 @@ We are deeply grateful to the Octodroid contributors:
 - **[Tunous](https://github.com/Tunous)** — contributor
 - All other contributors who made Octodroid what it is
 
-OctoLab is a GitLab port of Octodroid, maintained by [SecNinjaz](https://secninjaz.com). All original Octodroid code remains under the [Apache License 2.0](LICENSE). If you appreciate OctoLab, please also star and support the [Octodroid project](https://github.com/slapperwan/gh4a).
+OctoLab is a GitLab port of Octodroid, maintained by SecNinjaz. All original Octodroid code remains under the [Apache License 2.0](LICENSE). If you appreciate OctoLab, please also star and support the [Octodroid project](https://github.com/slapperwan/gh4a).
 
 ---
 

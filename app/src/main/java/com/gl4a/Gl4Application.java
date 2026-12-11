@@ -5,7 +5,6 @@ import android.content.SharedPreferences;
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener;
 import android.content.res.Configuration;
 import android.os.Build;
-import android.util.LongSparseArray;
 
 import com.gl4a.fragment.SettingsFragment;
 import com.gl4a.gitlab.model.GitLabUser;
@@ -200,13 +199,17 @@ public class Gl4Application extends Application implements
         return getPrefs().getString(KEY_ACTIVE_LOGIN, null);
     }
 
-    public LongSparseArray<String> getAccounts() {
-        LongSparseArray<String> accounts = new LongSparseArray<>();
-        for (String login : getPrefs().getStringSet(KEY_ALL_LOGINS, new HashSet<>())) {
-            long id = getPrefs().getLong(KEY_PREFIX_USER_ID + login, -1);
-            if (id > 0) accounts.put(id, login);
+    /**
+     * The account keys for the account list, ordered by user id as before, then by key. Keyed
+     * by user id, accounts with the same id on two servers became one, as ids are per server
+     * (#374): read each one's user id, name and picture by its key.
+     */
+    public java.util.List<String> getAccounts() {
+        java.util.Map<String, Long> userIds = new java.util.HashMap<>();
+        for (String login : getAllLogins()) {
+            userIds.put(login, getPrefs().getLong(KEY_PREFIX_USER_ID + login, -1));
         }
-        return accounts;
+        return com.gl4a.utils.AccountKeys.ordered(userIds);
     }
 
     public String getAuthToken() {
@@ -310,13 +313,19 @@ public class Gl4Application extends Application implements
         return null;
     }
 
-    /** The active account's own GitLab user, kept under the account's key (#318). */
-    public void setCurrentAccountInfo(GitLabUser user) {
-        String login = getAuthLogin();
-        if (login == null) return;
+    /**
+     * An account's own GitLab user, as its server answered, kept under the account's key
+     * (#318): the account asked for, not whichever is active when the answer arrives, and
+     * nothing for an account no longer added (#374). Its picture and name are kept with it, as
+     * when signing in.
+     */
+    public void setAccountInfo(String login, GitLabUser user) {
+        if (login == null || user == null || !getAllLogins().contains(login)) return;
         getPrefs().edit()
                 .putLong(KEY_PREFIX_USER_ID + login, user.id())
                 .apply();
+        updateStoredAvatarUrl(login, user.avatarUrl());
+        updateStoredName(login, user.name());
     }
 
     public void logout() {

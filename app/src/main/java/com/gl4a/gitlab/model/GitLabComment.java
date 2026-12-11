@@ -88,6 +88,8 @@ public class GitLabComment implements Parcelable {
         public final java.util.List<GitLabLabel> added = new java.util.ArrayList<>();
         public final java.util.List<GitLabLabel> removed = new java.util.ArrayList<>();
         public String milestone;
+        // The milestone itself, for the link on its name (#370)
+        public GitLabMilestone milestoneItem;
         public boolean milestoneRemoved;
         public String state;
         public String sourceCommit;

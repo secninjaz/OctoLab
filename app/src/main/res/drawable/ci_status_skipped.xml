@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "status_skipped_borderless" icon from gitlab-org/gitlab-svgs (MIT), as GitLab web's CI status
+     icons (#171). White: CiStatus draws it in the status's colour on its circle -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="22"
+    android:viewportHeight="22">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.072 11.063 l-2.82 2.82 a0.46 0.46 0 0 0 -0.001 0.652 l0.495 0.495 a0.457 0.457 0 0 0 0.653 -0.001 l3.7 -3.7 a0.46 0.46 0 0 0 0.001 -0.653 l-0.196 -0.196 a0.453 0.453 0 0 0 -0.03 -0.033 l-3.479 -3.479 a0.464 0.464 0 0 0 -0.654 0.007 l-0.548 0.548 a0.463 0.463 0 0 0 -0.007 0.654 l2.886 2.886 z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.08 11.063 l-2.819 2.82 a0.46 0.46 0 0 0 -0.002 0.652 l0.496 0.495 a0.457 0.457 0 0 0 0.652 -0.001 l3.7 -3.7 a0.46 0.46 0 0 0 0.002 -0.653 l-0.196 -0.196 a0.453 0.453 0 0 0 -0.03 -0.033 l-3.48 -3.479 a0.464 0.464 0 0 0 -0.653 0.007 l-0.548 0.548 a0.463 0.463 0 0 0 -0.007 0.654 l2.886 2.886 z" />
+</vector>

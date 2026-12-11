@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "clock" icon from gitlab-org/gitlab-svgs (MIT), as in GitLab web's job list (#171) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- A margin around GitLab's 16-unit icon, as milestone and comments -->
+    <group
+        android:translateX="2"
+        android:translateY="2">
+        <path
+            android:fillColor="#99343434"
+            android:fillType="evenOdd"
+            android:pathData="M14.5 8 a6.5 6.5 0 1 1 -13 0 a6.5 6.5 0 0 1 13 0 Z M16 8 A8 8 0 1 1 0 8 a8 8 0 0 1 16 0 Z M8.75 3.75 a0.75 0.75 0 0 0 -1.5 0 v4.56 l0.22 0.22 l2.254 2.254 a0.75 0.75 0 1 0 1.06 -1.06 L8.75 7.689 V3.75 Z" />
+    </group>
+</vector>

@@ -92,4 +92,31 @@
         <item quantity="one">1 issue</item>
         <item quantity="other">%d issues</item>
     </plurals>
+
+    <!-- Durations and counts on the pipeline and job pages, GitLab's words (#171) -->
+    <plurals name="ci_duration_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="ci_duration_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="ci_duration_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="ci_duration_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <plurals name="pipeline_job_count">
+        <item quantity="one">%d job</item>
+        <item quantity="other">%d jobs</item>
+    </plurals>
+    <!-- Under a merge request's pipeline (#351) -->
+    <plurals name="mr_pipeline_failed_jobs">
+        <item quantity="one">%d failed job</item>
+        <item quantity="other">%d failed jobs</item>
+    </plurals>
 </resources>

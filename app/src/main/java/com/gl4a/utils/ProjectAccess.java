@@ -72,6 +72,26 @@ public final class ProjectAccess {
         return allows(project, project != null ? project.wikiAccessLevel : null, true);
     }
 
+    /**
+     * Pipelines and jobs (#171), as GitLab's project policy has it: none when CI/CD or the
+     * repository is turned off; Reporters and above see them; Guests and Planners only with
+     * GitLab's "Project-based pipeline visibility" (public_jobs) and where they may read the
+     * code (not on a private project: GitLab then counts the repository as off for them).
+     * CI/CD for "members only" lets them, as members. Without a role in the data (an admin who
+     * isn't a member, or no token), shown, as the other rules: what GitLab then refuses is
+     * handled by {@link #isRefused}. No extra request: from what GitLab sends with the project.
+     */
+    public static boolean canSeePipelines(GitLabProject project) {
+        if (project == null) return true;
+        if ("disabled".equals(project.buildsAccessLevel)
+                || "disabled".equals(project.repositoryAccessLevel)) {
+            return false;
+        }
+        int role = role(project);
+        if (role < 0 || role >= REPORTER) return true;
+        return !Boolean.FALSE.equals(project.publicJobs) && canReadCode(project);
+    }
+
     /** GitLab refused it for this user (403), or says there's nothing there for them (404). */
     public static boolean isRefused(Throwable error) {
         for (Throwable t = error; t != null; t = t.getCause() == t ? null : t.getCause()) {

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "log" icon from gitlab-org/gitlab-svgs (MIT), as on GitLab web: a job bookmark (#171) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- A margin around GitLab's 16-unit icon, as milestone and comments -->
+    <group
+        android:translateX="2"
+        android:translateY="2">
+        <path
+            android:fillColor="#ccffffff"
+            android:fillType="evenOdd"
+            android:pathData="M3.5 2.5 v11 h9 v-11 h-9 Z M3 1 a1 1 0 0 0 -1 1 v12 a1 1 0 0 0 1 1 h10 a1 1 0 0 0 1 -1 V2 a1 1 0 0 0 -1 -1 H3 Z m5 10 a0.75 0.75 0 0 1 0.75 -0.75 h1.75 a0.75 0.75 0 0 1 0 1.5 H8.75 A0.75 0.75 0 0 1 8 11 Z m-2 1 a1 1 0 1 0 0 -2 a1 1 0 0 0 0 2 Z m2 -4 a0.75 0.75 0 0 1 0.75 -0.75 h1.75 a0.75 0.75 0 0 1 0 1.5 H8.75 A0.75 0.75 0 0 1 8 8 Z M6 9 a1 1 0 1 0 0 -2 a1 1 0 0 0 0 2 Z m2 -4 a0.75 0.75 0 0 1 0.75 -0.75 h1.75 a0.75 0.75 0 0 1 0 1.5 H8.75 A0.75 0.75 0 0 1 8 5 Z M6 6 a1 1 0 1 0 0 -2 a1 1 0 0 0 0 2 Z" />
+    </group>
+</vector>

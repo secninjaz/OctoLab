@@ -29,6 +29,7 @@ import com.gl4a.activities.UserActivity;
 import com.gl4a.gitlab.model.GitLabIssue;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;
+import com.gl4a.utils.CiStatus;
 import com.gl4a.utils.StringUtils;
 import com.gl4a.widget.LabelBadgeView;
 
@@ -65,6 +66,14 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
             holder.tvComments.setVisibility(View.GONE);
         }
 
+        // GitLab's pipeline status, in a project's merge request list (#351)
+        if (issue.pipelineStatus != null) {
+            holder.ivPipelineStatus.setVisibility(View.VISIBLE);
+            CiStatus.bindIcon(holder.ivPipelineStatus, issue.pipelineStatus);
+        } else {
+            holder.ivPipelineStatus.setVisibility(View.GONE);
+        }
+
         if (issue.milestone() != null) {
             holder.tvMilestone.setVisibility(View.VISIBLE);
             holder.tvMilestone.setText(issue.milestone().title());
@@ -97,6 +106,7 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
             lvLabels = view.findViewById(R.id.labels);
             tvComments = view.findViewById(R.id.tv_comments);
             tvMilestone = view.findViewById(R.id.tv_milestone);
+            ivPipelineStatus = view.findViewById(R.id.iv_pipeline_status);
         }
 
         final ImageView ivGravatar;
@@ -107,5 +117,6 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
         final LabelBadgeView lvLabels;
         final TextView tvComments;
         final TextView tvMilestone;
+        final ImageView ivPipelineStatus;
     }
 }

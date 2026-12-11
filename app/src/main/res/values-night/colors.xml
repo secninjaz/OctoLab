@@ -107,4 +107,25 @@
          read on the dark header (#157) -->
     <color name="burn_chart_first">#7992F5</color>
     <color name="burn_chart_second">#E07E41</color>
+    <!-- GitLab's CI status icons and badges in its dark theme (#171), as in values -->
+    <color name="ci_success_bg">#35B597</color>
+    <color name="ci_success_text">#003C36</color>
+    <color name="ci_success_circle">#003C36</color>
+    <color name="ci_success_glyph">#35B597</color>
+    <color name="ci_warning_bg">#FB8017</color>
+    <color name="ci_warning_text">#5D220D</color>
+    <color name="ci_warning_circle">#5D220D</color>
+    <color name="ci_warning_glyph">#FB8017</color>
+    <color name="ci_danger_bg">#FC7988</color>
+    <color name="ci_danger_text">#641925</color>
+    <color name="ci_danger_circle">#641925</color>
+    <color name="ci_danger_glyph">#FC7988</color>
+    <color name="ci_info_bg">#64A7E9</color>
+    <color name="ci_info_text">#1F3166</color>
+    <color name="ci_info_circle">#1F3166</color>
+    <color name="ci_info_glyph">#64A7E9</color>
+    <color name="ci_neutral_bg">#A4A3A8</color>
+    <color name="ci_neutral_text">#28272D</color>
+    <color name="ci_neutral_circle">#28272D</color>
+    <color name="ci_neutral_glyph">#A4A3A8</color>
 </resources>

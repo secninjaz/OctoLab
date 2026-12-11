@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "status_created_borderless" icon from gitlab-org/gitlab-svgs (MIT), as GitLab web's CI status
+     icons (#171). White: CiStatus draws it in the status's colour on its circle -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="22"
+    android:viewportHeight="22">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.8929 11 A5.1071 5.1071 0 1 0 16.1071 11 A5.1071 5.1071 0 1 0 5.8929 11 Z" />
+</vector>

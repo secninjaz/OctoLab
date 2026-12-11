@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "status_notfound_borderless" icon from gitlab-org/gitlab-svgs (MIT), as GitLab web's CI status
+     icons (#171). White: CiStatus draws it in the status's colour on its circle -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="22"
+    android:viewportHeight="22">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12.822 11.29 c0.816 -0.581 1.421 -1.348 1.683 -2.322 c0.603 -2.243 -0.973 -4.553 -3.53 -4.553 c-1.15 0 -2.085 0.41 -2.775 1.089 c-0.42 0.413 -0.672 0.835 -0.8 1.167 a1.179 1.179 0 0 0 2.2 0.847 c0.016 -0.043 0.1 -0.184 0.252 -0.334 c0.264 -0.259 0.613 -0.412 1.123 -0.412 c0.938 0 1.47 0.78 1.254 1.584 c-0.105 0.39 -0.37 0.726 -0.773 1.012 a3.25 3.25 0 0 1 -0.945 0.47 a1.179 1.179 0 0 0 -0.874 1.138 v2.234 a1.179 1.179 0 1 0 2.358 0 V11.78 a5.9 5.9 0 0 0 0.827 -0.492 z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9.55 16.711 A1.275 1.322 0 1 0 12.1 16.711 A1.275 1.322 0 1 0 9.55 16.711 Z" />
+</vector>

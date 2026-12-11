@@ -94,8 +94,23 @@ public final class Accounts {
         return ApiHelpers.loginEquals(username, myUsername());
     }
 
-    /** Whether {@code user}, as GitLab sent it for {@code account}, is that account. */
+    /**
+     * Whether {@code user} is {@code account}: the same username on the account's server. The
+     * same username on another server is someone else, or another account (#374); a user
+     * without a web address is taken to be on the account's server.
+     */
     public static boolean isAccount(@Nullable Account account, @Nullable GitLabUser user) {
+        return isAccountOnItsServer(account, user)
+                && AccountKeys.onServer(user.htmlUrl(), account.instanceUrl);
+    }
+
+    /**
+     * Whether {@code user}, as the account's own server sent it, is that account: by username
+     * alone, as GitLab can name its users' web addresses with another host than the one the
+     * account signed in to.
+     */
+    public static boolean isAccountOnItsServer(@Nullable Account account,
+            @Nullable GitLabUser user) {
         return account != null && user != null
                 && ApiHelpers.loginEquals(user.login(), account.username);
     }

@@ -88,6 +88,12 @@ public class EventAdapter extends RootAdapter<GitLabEvent, EventAdapter.EventVie
         holder.ivIcon.setVisibility(iconResId != 0 ? View.VISIBLE : View.GONE);
 
         CharSequence content = formatDescription(event);
+        // Not the title again under it, e.g. a milestone's or an issue's title already in the
+        // line above (#370)
+        if (content != null && event.note == null && event.pushData == null
+                && title.toString().contains(content)) {
+            content = null;
+        }
         holder.tvDesc.setText(content);
         holder.tvDesc.setVisibility(content != null ? View.VISIBLE : View.GONE);
         holder.tvTitle.setVisibility(title.length() > 0 ? View.VISIBLE : View.GONE);
@@ -171,6 +177,18 @@ public class EventAdapter extends RootAdapter<GitLabEvent, EventAdapter.EventVie
             case "Note":
             case "DiscussionNote":
                 return formatNoteTitle(action, event, projectPath);
+            case "Milestone":
+                // With its title, when GitLab gives it (#370)
+                if (!TextUtils.isEmpty(event.targetTitle)) {
+                    switch (action) {
+                        case "opened":    return mContext.getString(R.string.event_milestone_open_title, event.targetTitle);
+                        case "closed":    return mContext.getString(R.string.event_milestone_close_title, event.targetTitle);
+                        case "reopened":  return mContext.getString(R.string.event_milestone_reopen_title, event.targetTitle);
+                        case "destroyed":
+                        case "deleted":   return mContext.getString(R.string.event_milestone_delete_title, event.targetTitle);
+                    }
+                }
+                return toSentenceCase(action) + " " + targetType;
             default:
                 return toSentenceCase(action) + " " + targetType;
         }

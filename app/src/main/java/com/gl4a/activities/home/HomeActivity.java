@@ -18,7 +18,6 @@ import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.appcompat.app.ActionBar;
 
 import android.text.TextUtils;
-import android.util.LongSparseArray;
 import android.util.SparseArray;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -256,6 +255,18 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
             mSelectedFactoryId = determineInitialPage();
         }
         mFactory = getFactoryForItem(mSelectedFactoryId);
+        // Opened from a GitLab dashboard link (/dashboard/merge_requests/merged…, #375): My
+        // issues / My merge requests in its state, then on its tab once the tabs are there
+        int linkTab = -1;
+        String linkQuery = getIntent() != null
+                ? getIntent().getStringExtra(com.gl4a.resolver.ListLinkParams.EXTRA_QUERY) : null;
+        if (linkQuery != null) {
+            getIntent().removeExtra(com.gl4a.resolver.ListLinkParams.EXTRA_QUERY);
+            if (savedInstanceState == null && mFactory instanceof IssueListFactory) {
+                linkTab = ((IssueListFactory) mFactory).applyLinkParams(
+                        com.gl4a.resolver.ListLinkParams.parse(linkQuery));
+            }
+        }
 
         // Restarted by an account switch: built fresh for the new account, as at a cold start,
         // only the screen kept. Android restoring the previous account's parts brought back a
@@ -270,6 +281,12 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
             mSwitchingScreen = true;
             getPager().setCurrentItem(count > 0 ? Math.min(Math.max(tab, 0), count - 1) : 0,
                     false);
+            mSwitchingScreen = false;
+        }
+        if (linkTab >= 0) {
+            // Shown, not kept as the screen's last tab: a link doesn't change what's remembered
+            mSwitchingScreen = true;
+            selectInitialPage(linkTab);
             mSwitchingScreen = false;
         }
 
@@ -624,10 +641,9 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
 
     /** Whether another account has pending to-dos or unread notifications (#290). */
     private boolean otherAccountsHaveCounts() {
-        LongSparseArray<String> accounts = Gl4Application.get().getAccounts();
-        for (int i = 0; i < accounts.size(); i++) {
-            String login = accounts.valueAt(i);
-            if (!ApiHelpers.loginEquals(mUserLogin, login) && getAccountCount(login) > 0) {
+        // Account keys are compared exactly: "Jay" and "jay" can be two accounts (#374)
+        for (String login : Gl4Application.get().getAccounts()) {
+            if (!login.equals(mUserLogin) && getAccountCount(login) > 0) {
                 return true;
             }
         }
@@ -936,10 +952,10 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
             mOtherAccountLogins.clear();
 
             int id = OTHER_ACCOUNTS_GROUP_BASE_ID;
-            LongSparseArray<String> accounts = Gl4Application.get().getAccounts();
-            for (int i = 0; i < accounts.size(); i++) {
-                String login = accounts.valueAt(i);
-                if (ApiHelpers.loginEquals(mUserLogin, login)) {
+            // Every account by its key, with its own user id: ids are per server, so two
+            // accounts can have the same one; keys are compared exactly (#374)
+            for (String login : Gl4Application.get().getAccounts()) {
+                if (login.equals(mUserLogin)) {
                     continue;
                 }
 
@@ -949,7 +965,8 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
                 MenuItem item = mLeftDrawerMenu.add(R.id.other_accounts, id, Menu.NONE, label);
                 mOtherAccountLogins.put(id, login);
                 id++;
-                AvatarHandler.assignAvatar(this, item, login, accounts.keyAt(i));
+                AvatarHandler.assignAvatar(this, item, login,
+                        Gl4Application.get().getUserIdForLogin(login));
             }
             updateAccountBadges();
         }
@@ -1011,11 +1028,15 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
 
     private void loadUserInfo(boolean force) {
         GitLabUserService service = ServiceFactory.get(GitLabUserService.class, force);
+        // The account asked for: its answer is kept for it, not for whichever account is
+        // active when it arrives (#374), and, as the to-do count, isn't shown for another
+        String login = mUserLogin;
         service.getCurrentUser()
                 .map(ApiHelpers::throwOnFailure)
                 .compose(makeLoaderSingle(ID_LOADER_USER, force))
                 .subscribe(result -> {
-                    Gl4Application.get().setCurrentAccountInfo(result);
+                    Gl4Application.get().setAccountInfo(login, result);
+                    if (login == null || !login.equals(mUserLogin)) return;
                     mUserInfo = result;
                     updateUserInfo();
                 }, this::handleLoadFailure);
@@ -1032,7 +1053,7 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
                         ApiHelpers.throwOnFailure(response)))
                 .compose(makeLoaderSingle(ID_LOADER_NOTIFICATIONS_INDICATOR, force))
                 .subscribe(count -> {
-                    if (!ApiHelpers.loginEquals(login, mUserLogin)) return;
+                    if (login == null || !login.equals(mUserLogin)) return;
                     setTodoCount(count);
                     setNotificationsIndicatorVisible(count != 0);
                 }, this::handleLoadFailure);

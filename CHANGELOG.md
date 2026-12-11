@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.6] - 2026-12-11
+
+### Added
+- Pipelines open in the app, as on GitLab: "Pipeline #id" with its status and commit title; who started it and when it finished, its commit, branch or tag, merge request, GitLab's badges (latest, branch, merge request…), job count and duration; tabs for the pipeline (its stages with their jobs, parallel jobs together, and its upstream and downstream pipelines), all jobs (failed ones first), failed jobs and test counts; Share, Open in browser, Bookmark (listed in Bookmarks) and Copy commit SHA. Shown to the roles GitLab shows pipelines to; nothing is run, retried or cancelled from the app (#171)
+- Jobs open in the app: their status, stage, durations, runner, tags, pipeline and commit, and their log as on GitLab, in its dark terminal box, the same in both themes, in GitLab's colours, with its collapsible sections and their durations, numbered as on GitLab; a long log shows its end ("Showing last 500 KiB of log.") with Show complete raw for the rest; the runner's timestamps are read as GitLab reads them, and shown with Show timestamps; the log opens at its end, as on GitLab, or at the line a link points to, and keeps its place when the phone turns; GitLab's log bar on top of the log, staying in view while it scrolls, with GitLab's icons: "Log timestamps in UTC." (on wider screens, as on GitLab), its search ("Search visible log output": the lines found marked as on GitLab, opening the sections they are in, with how many were found, Scroll to previous and next result, and Enter for the next one; on a phone behind a search button), Show complete raw, Scroll to top and bottom, Wrap lines and Show full screen; Share, Open in browser, Bookmark and Print (dark on white, lines wrapped). A manual job is never started from the app (#171)
+- Links to a pipeline (also to its Jobs, Failed jobs and Tests tabs) and to a job or its raw log open in the app, also older links without "/-/"; a job's artifacts and the pipelines list still open in the browser (#171)
+- A merge request shows its pipeline, as GitLab's merge request widget: GitLab's status icon, "Merge request pipeline #id passed" (or Merged results, Merge train or plain Pipeline, as GitLab names it), its commit, its branch (for a branch's pipeline) and when it finished, and the test coverage; below, its stages' statuses and its failed jobs (failed ones first, allowed to fail in GitLab's warning colour), opened with a tap. The pipeline opens its page in the app and a failed job its job's page, also when the pipeline ran in a fork. Shown to the roles GitLab shows pipelines to; nothing is run or merged from it (#351)
+- A project's merge request list shows each merge request's pipeline status, GitLab's icon beside the comment count, as on GitLab (#351)
+- Links to a project's merge request or work item list, a group's epics or work items, and a project's or group's milestones open the list as the link shows it on GitLab: on its tab (Open, Closed, Merged or All), in its sort (Newest, Oldest, Most or Least recently updated, or popularity, which the app's Most and Least commented sort by), with its label, milestone and assignee filters (one label or person, or None) and its search, shown in the side panel and search box as if chosen there. What the app's list can't show (other sorts, author, reviewer and other filters, several labels or assignees) is left out and the list still opens. Links to your dashboard's issues and merge requests (/dashboard/issues, /dashboard/work_items, /dashboard/merge_requests and its Merged and search pages) open My issues and My merge requests, as /issues and /merge_requests links do: Closed (with merged merge requests) when the link shows closed or merged ones, and on the Assigned, Created or Reviews tab when it filters on your own assignee, author or reviewer; their sort stays the one you chose there (#375)
+
+### Changed
+- A work item's or merge request's milestone opens the milestone's page: tap the Milestone row, or the milestone's name in "changed milestone to" and "removed milestone" in the activity, as on GitLab; project and group milestones alike (#370)
+- In activity feeds, a milestone opened, closed, reopened or deleted shows its title, as on GitLab, without repeating it on a second line, and tapping a project milestone's item or title opens the milestone's page (#370)
+
+### Fixed
+- With accounts on two servers that have the same user ID there, or usernames differing only in upper and lower case, the accounts list shows each of them, so switching between them no longer asks to sign in again; an account's picture and name are no longer taken from someone with the same username on another server, nor its profile kept for another account after a quick switch (#374)
+- In the merge request, work item and epic lists' side panel, the sort in use stays checked after a filter is changed or the phone is turned, instead of Newest; and the + button stays hidden while a search shows after turning the phone
+
 ## [1.6.5] - 2026-12-01
 
 ### Added
@@ -32,7 +50,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A link to a heading in a Markdown file (e.g. CONTRIBUTING.md#some-section) opens the file at that heading instead of at the top, and links to a heading within the file go there, as on GitLab (#364)
 - A comment's time shows beside its author also when the author's name is long; a very long name is cut short instead (#355)
 - Comments, descriptions and the Markdown preview no longer show an empty gap above a heading they start with (#355)
-- Mentions of users and groups (@name, @all) in comments and descriptions show on GitLab's mention background, as on GitLab, instead of as plain links; tapping one still opens the user or group (#355)
+- Mentions of users and groups (`@name`, `@all`) in comments and descriptions show on GitLab's mention background, as on GitLab, instead of as plain links; tapping one still opens the user or group (#355)
 - Text in tables in comments and descriptions is the same size as the text around it, as on GitLab, not slightly larger (#355)
 - Code under a comment on a merge request's changes shows its added and removed lines in colour again after a moment without network or a fast scroll, instead of staying plain until the app restarts (#355)
 - A merge request's Files tab no longer shows an empty card above its changed files count (#367)

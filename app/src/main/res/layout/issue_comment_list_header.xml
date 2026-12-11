@@ -335,6 +335,7 @@
         android:id="@+id/milestone_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
         android:paddingBottom="@dimen/overview_item_spacing"
         android:paddingLeft="@dimen/content_padding"
         android:paddingRight="@dimen/content_padding"
@@ -582,10 +583,12 @@
         android:orientation="vertical"
         android:visibility="gone" />
 
+    <!-- A merge request's head pipeline (#351), as GitLab's merge request widget -->
     <com.gl4a.widget.CommitStatusBox
         android:id="@+id/commit_status_box"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:paddingBottom="@dimen/overview_item_spacing"
         android:visibility="gone"
         tools:visibility="visible" />
 

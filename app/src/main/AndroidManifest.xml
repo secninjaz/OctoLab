@@ -150,6 +150,11 @@
         <activity android:name=".activities.IssueMilestoneEditActivity" android:exported="false" />
         <activity android:name=".activities.IssueMilestoneListActivity" android:exported="false" />
         <activity android:name=".activities.MilestoneActivity" android:exported="false" />
+        <!-- A pipeline's and a job's pages (#171); the job's log keeps its place when turned -->
+        <activity android:name=".activities.PipelineActivity" android:exported="false" />
+        <activity android:name=".activities.JobActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize" />
         <activity android:name=".activities.LabelEditActivity" android:exported="false" />
         <activity android:name=".activities.OrganizationMemberListActivity" android:exported="false" />
         <activity android:name=".activities.GroupActivity" android:exported="false" />

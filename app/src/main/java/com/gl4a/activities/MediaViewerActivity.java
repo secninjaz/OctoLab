@@ -14,9 +14,6 @@ import android.widget.MediaController;
 import android.widget.VideoView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.gl4a.BaseActivity;
 import com.gl4a.Gl4Application;
@@ -196,25 +193,9 @@ public class MediaViewerActivity extends BaseActivity implements
         mFullScreen = fullScreen;
         setAppBarShown(!fullScreen);
         // Drawn behind where the bars were, so the whole screen is the video's; otherwise their
-        // space stayed as light bands above and below it
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), !fullScreen);
-        WindowInsetsControllerCompat bars =
-                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (fullScreen) {
-            bars.setSystemBarsBehavior(
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            bars.hide(WindowInsetsCompat.Type.systemBars());
-        } else {
-            bars.show(WindowInsetsCompat.Type.systemBars());
-        }
-        // In full screen the video may also use the camera cutout's edge of the screen
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-            android.view.WindowManager.LayoutParams attrs = getWindow().getAttributes();
-            attrs.layoutInDisplayCutoutMode = fullScreen
-                    ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
-            getWindow().setAttributes(attrs);
-        }
+        // space stayed as light bands above and below it. The video may also use the camera
+        // cutout's edge of the screen
+        com.gl4a.utils.UiUtils.setSystemBarsHidden(this, fullScreen, true);
         mFullScreenButton.setImageResource(fullScreen
                 ? R.drawable.fullscreen_exit : R.drawable.fullscreen);
         mFullScreenButton.setContentDescription(getString(fullScreen

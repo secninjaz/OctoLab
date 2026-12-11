@@ -407,4 +407,33 @@ public class UiUtils {
 
         item.setTitle(builder);
     }
+
+    /**
+     * Full screen's system bars (#259, #171): hidden, with the window drawn where they were
+     * (otherwise their space stays as bands) and a swipe showing them briefly; or back as
+     * before. {@code intoCutout}: the window may also use the camera cutout's edge of the
+     * screen (a video; not a page with a toolbar).
+     */
+    public static void setSystemBarsHidden(android.app.Activity activity, boolean hidden,
+            boolean intoCutout) {
+        android.view.Window window = activity.getWindow();
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, !hidden);
+        androidx.core.view.WindowInsetsControllerCompat bars =
+                androidx.core.view.WindowCompat.getInsetsController(window,
+                        window.getDecorView());
+        if (hidden) {
+            bars.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat
+                    .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+        } else {
+            bars.show(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+        }
+        if (intoCutout && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            android.view.WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.layoutInDisplayCutoutMode = hidden
+                    ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            window.setAttributes(attrs);
+        }
+    }
 }

@@ -32,7 +32,15 @@ public final class TodoCounts {
 
     public static int get(Context context, @Nullable String login) {
         if (login == null) return -1;
-        return prefs(context).getInt(key(login), -1);
+        SharedPreferences prefs = prefs(context);
+        if (prefs.contains(key(login))) return prefs.getInt(key(login), -1);
+        // Kept in lower case before #374: still this account's, unless that's another's key
+        String before = login.toLowerCase(java.util.Locale.ROOT);
+        if (!before.equals(login)
+                && !com.gl4a.Gl4Application.get().getAllLogins().contains(before)) {
+            return prefs.getInt(before, -1);
+        }
+        return -1;
     }
 
     public static void set(Context context, @Nullable String login, int count) {
@@ -40,8 +48,9 @@ public final class TodoCounts {
         prefs(context).edit().putInt(key(login), count).apply();
     }
 
+    /** The account's key, exactly: "Jay" and "jay" on two servers are two accounts (#374). */
     private static String key(String login) {
-        return login.toLowerCase(java.util.Locale.ROOT);
+        return login;
     }
 
     private static SharedPreferences prefs(Context context) {

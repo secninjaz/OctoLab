@@ -173,11 +173,11 @@ public final class ParticipatingInbox extends SQLiteOpenHelper {
         return count != null ? count : 0;
     }
 
-    /** Unread entries of every account but {@code login}. */
+    /** Unread entries of every account but {@code login}, by its exact key (#374). */
     public int unreadCountOthers(@Nullable String login) {
         int total = 0;
         for (Map.Entry<String, Integer> e : unreadCounts().entrySet()) {
-            if (login == null || !ApiHelpers.loginEquals(login, e.getKey())) {
+            if (login == null || !login.equals(e.getKey())) {
                 total += e.getValue();
             }
         }

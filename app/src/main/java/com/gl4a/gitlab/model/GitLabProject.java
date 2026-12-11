@@ -40,6 +40,10 @@ public class GitLabProject implements Parcelable {
     @Json(name = "merge_requests_access_level") public String mergeRequestsAccessLevel;
     @Json(name = "issues_access_level") public String issuesAccessLevel;
     @Json(name = "wiki_access_level") public String wikiAccessLevel;
+    // CI/CD (pipelines and jobs) and GitLab's "Project-based pipeline visibility" (#171);
+    // null when GitLab doesn't send them (e.g. without a token)
+    @Json(name = "builds_access_level") public String buildsAccessLevel;
+    @Json(name = "public_jobs") public Boolean publicJobs;
 
     // GitHub SDK compatible methods
     public long id() { return id; }
@@ -179,6 +183,9 @@ public class GitLabProject implements Parcelable {
         mergeRequestsAccessLevel = in.readString();
         issuesAccessLevel = in.readString();
         wikiAccessLevel = in.readString();
+        buildsAccessLevel = in.readString();
+        int publicJobsValue = in.readInt();
+        publicJobs = publicJobsValue < 0 ? null : publicJobsValue == 1;
         String licenseName = in.readString();
         if (licenseName != null) {
             license = new License();
@@ -217,6 +224,8 @@ public class GitLabProject implements Parcelable {
         dest.writeString(mergeRequestsAccessLevel);
         dest.writeString(issuesAccessLevel);
         dest.writeString(wikiAccessLevel);
+        dest.writeString(buildsAccessLevel);
+        dest.writeInt(publicJobs == null ? -1 : publicJobs ? 1 : 0);
         dest.writeString(license != null ? license.name : null);
     }
 

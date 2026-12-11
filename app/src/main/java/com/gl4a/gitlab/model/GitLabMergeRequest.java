@@ -57,6 +57,12 @@ public class GitLabMergeRequest implements Parcelable {
      * it's large, and after the app is restored the page asks for it over GraphQL instead.
      */
     @Json(name = "description_html") public String descriptionHtml;
+    /**
+     * The merge request's head pipeline, for the page's pipeline box (#351): only in the
+     * single merge request's answer, and only where the user may see pipelines; null otherwise.
+     * Kept in the parcel, so the box is there again after the app is restored.
+     */
+    @Json(name = "head_pipeline") public HeadPipeline headPipeline;
 
     // GitHub SDK compatible methods (PullRequest)
     public long id() { return id; }
@@ -140,6 +146,10 @@ public class GitLabMergeRequest implements Parcelable {
             milestone.iid = in.readInt();
             milestone.title = in.readString();
             milestone.state = in.readString();
+            // Where it lives, so the Milestone row opens it (#370)
+            milestone.projectId = in.readLong();
+            milestone.groupId = in.readLong();
+            milestone.webUrl = in.readString();
         }
         // diffRefs
         int hasDiffRefs = in.readInt();
@@ -151,6 +161,7 @@ public class GitLabMergeRequest implements Parcelable {
         }
         subscribed = (Boolean) in.readValue(Boolean.class.getClassLoader());
         timeStats = GitLabIssue.TimeStats.readFrom(in);
+        headPipeline = HeadPipeline.readFrom(in);
     }
 
     @Override
@@ -197,6 +208,9 @@ public class GitLabMergeRequest implements Parcelable {
             dest.writeInt(milestone.iid);
             dest.writeString(milestone.title());
             dest.writeString(milestone.state());
+            dest.writeLong(milestone.projectId);
+            dest.writeLong(milestone.groupId);
+            dest.writeString(milestone.webUrl);
         } else {
             dest.writeInt(0);
         }
@@ -211,6 +225,7 @@ public class GitLabMergeRequest implements Parcelable {
         }
         dest.writeValue(subscribed);
         GitLabIssue.TimeStats.writeTo(dest, timeStats);
+        HeadPipeline.writeTo(dest, headPipeline);
     }
 
     @Override
@@ -228,6 +243,95 @@ public class GitLabMergeRequest implements Parcelable {
         @Json(name = "base_sha") public String baseSha;
         @Json(name = "head_sha") public String headSha;
         @Json(name = "start_sha") public String startSha;
+    }
+
+    /**
+     * GitLab's head_pipeline (#351): what the pipeline box's header shows. Its path and
+     * web_url are GitLab's, so a pipeline in a fork opens where it is.
+     */
+    public static class HeadPipeline {
+        @Json(name = "id") public long id;
+        @Json(name = "iid") public long iid;
+        @Json(name = "sha") public String sha;
+        @Json(name = "ref") public String ref;
+        @Json(name = "status") public String status;
+        @Json(name = "source") public String source;
+        @Json(name = "created_at") public String createdAt;
+        @Json(name = "finished_at") public String finishedAt;
+        @Json(name = "web_url") public String webUrl;
+        @Json(name = "coverage") public String coverage;
+        @Json(name = "detailed_status") public DetailedStatus detailedStatus;
+
+        /** GitLab's path for the pipeline ("/group/project/-/pipelines/12"). */
+        public String path() {
+            if (detailedStatus != null && detailedStatus.detailsPath != null) {
+                return detailedStatus.detailsPath;
+            }
+            return webUrl;
+        }
+
+        /** Writes a flag, then the fields if there is a pipeline. */
+        public static void writeTo(Parcel dest, @androidx.annotation.Nullable HeadPipeline p) {
+            if (p == null) {
+                dest.writeInt(0);
+                return;
+            }
+            dest.writeInt(1);
+            dest.writeLong(p.id);
+            dest.writeLong(p.iid);
+            dest.writeString(p.sha);
+            dest.writeString(p.ref);
+            dest.writeString(p.status);
+            dest.writeString(p.source);
+            dest.writeString(p.createdAt);
+            dest.writeString(p.finishedAt);
+            dest.writeString(p.webUrl);
+            dest.writeString(p.coverage);
+            DetailedStatus s = p.detailedStatus;
+            dest.writeInt(s != null ? 1 : 0);
+            if (s != null) {
+                dest.writeString(s.icon);
+                dest.writeString(s.text);
+                dest.writeString(s.label);
+                dest.writeString(s.group);
+                dest.writeString(s.detailsPath);
+            }
+        }
+
+        @androidx.annotation.Nullable
+        public static HeadPipeline readFrom(Parcel in) {
+            if (in.readInt() != 1) return null;
+            HeadPipeline p = new HeadPipeline();
+            p.id = in.readLong();
+            p.iid = in.readLong();
+            p.sha = in.readString();
+            p.ref = in.readString();
+            p.status = in.readString();
+            p.source = in.readString();
+            p.createdAt = in.readString();
+            p.finishedAt = in.readString();
+            p.webUrl = in.readString();
+            p.coverage = in.readString();
+            if (in.readInt() == 1) {
+                DetailedStatus s = new DetailedStatus();
+                s.icon = in.readString();
+                s.text = in.readString();
+                s.label = in.readString();
+                s.group = in.readString();
+                s.detailsPath = in.readString();
+                p.detailedStatus = s;
+            }
+            return p;
+        }
+    }
+
+    /** GitLab's detailed_status, as REST gives it. */
+    public static class DetailedStatus {
+        @Json(name = "icon") public String icon;
+        @Json(name = "text") public String text;
+        @Json(name = "label") public String label;
+        @Json(name = "group") public String group;
+        @Json(name = "details_path") public String detailsPath;
     }
 
     public static class GitLabMRBranch {

@@ -14,6 +14,7 @@ import com.gl4a.BaseFragmentPagerActivity;
 import com.gl4a.R;
 import com.gl4a.fragment.EpicListFragment;
 import com.gl4a.fragment.IssueListFragment;
+import com.gl4a.resolver.ListLinkParams;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.UiUtils;
 import com.gl4a.widget.SearchView;
@@ -57,7 +58,27 @@ public class EpicListActivity extends BaseFragmentPagerActivity implements
             mShownQuery = mSearchQuery;
             mSearchIsExpanded = savedInstanceState.getBoolean(STATE_KEY_SEARCH_IS_EXPANDED);
         }
+        // Opened from a GitLab link with its list's parameters (…/-/epics?state=closed&sort=
+        // updated_desc): shown with them, as if chosen here
+        String linkQuery = savedInstanceState == null
+                ? getIntent().getStringExtra(ListLinkParams.EXTRA_QUERY) : null;
+        ListLinkParams linkParams = linkQuery != null ? ListLinkParams.parse(linkQuery) : null;
+        // Epics aren't sorted by popularity here (no such item in the side panel)
+        if (linkParams != null && linkParams.sortMode != null
+                && !ListLinkParams.SORT_POPULARITY.equals(linkParams.sortMode)) {
+            mSortHelper.setSortMode(linkParams.sortMode, linkParams.sortOrder);
+        }
+        if (linkParams != null && linkParams.search != null) {
+            mSearchQuery = linkParams.search;
+            mShownQuery = linkParams.search.trim();
+            mSearchIsExpanded = true;
+        }
         super.onCreate(savedInstanceState);
+        int tab = linkParams != null ? linkParams.tabIndex(ListLinkParams.STATE_OPENED,
+                ListLinkParams.STATE_CLOSED, ListLinkParams.STATE_ALL) : -1;
+        if (tab > 0) {
+            selectInitialPage(tab);
+        }
     }
 
     @Override
@@ -112,7 +133,8 @@ public class EpicListActivity extends BaseFragmentPagerActivity implements
 
     @Override
     protected int getInitialRightDrawerSelection() {
-        return R.id.sort_created_desc;
+        // The sort in use, also when the panel is built again (a link's sort)
+        return mSortHelper.getMenuItemId();
     }
 
     @Override

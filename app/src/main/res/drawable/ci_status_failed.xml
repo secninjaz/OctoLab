@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "status_failed_borderless" icon from gitlab-org/gitlab-svgs (MIT), as GitLab web's CI status
+     icons (#171). White: CiStatus draws it in the status's colour on its circle -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="22"
+    android:viewportHeight="22">
+    <group
+        android:pivotX="11"
+        android:pivotY="11"
+        android:rotation="-45">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M12.1458 9.8542 L12.1458 6.7405 C12.1458 6.4826 11.9382 6.2857 11.6821 6.2857 L10.3179 6.2857 C10.0657 6.2857 9.8542 6.4893 9.8542 6.7405 L9.8542 9.8542 L6.7405 9.8542 C6.4826 9.8542 6.2857 10.0618 6.2857 10.3179 L6.2857 11.6821 C6.2857 11.9343 6.4893 12.1458 6.7405 12.1458 L9.8542 12.1458 L9.8542 15.2595 C9.8542 15.5174 10.0618 15.7143 10.3179 15.7143 L11.6821 15.7143 C11.9343 15.7143 12.1458 15.5107 12.1458 15.2595 L12.1458 12.1458 L15.2595 12.1458 C15.5174 12.1458 15.7143 11.9382 15.7143 11.6821 L15.7143 10.3179 C15.7143 10.0657 15.5107 9.8542 15.2595 9.8542 L12.1458 9.8542 Z" />
+    </group>
+</vector>

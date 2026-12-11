@@ -46,4 +46,10 @@
     <dimen name="divider_span_height">1dp</dimen>
 
     <dimen name="code_diff_padding">8dp</dimen>
+
+    <!-- A merge request's pipeline box (#351): its stages' line and its failed jobs' line,
+         fixed, so the spinner before them keeps their height -->
+    <dimen name="pipeline_stage_row_height">28dp</dimen>
+    <dimen name="pipeline_stage_icon_size">20dp</dimen>
+    <dimen name="pipeline_failed_row_height">36dp</dimen>
 </resources>

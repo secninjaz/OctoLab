@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A job page's menu (#171): in ⋯ the issue page's Share, Open in browser and Bookmark and
+     Show timestamps (a log with the runner's timestamps only); Print is added by the web
+     viewer. The log's search, Show complete raw, Scroll to top / bottom, Wrap lines and Show /
+     Exit full screen are in its bar, in the page, as on GitLab. Read-only: no run, retry,
+     cancel or erase -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/share"
+        android:icon="@drawable/menu_share"
+        android:title="@string/share"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/browser"
+        android:icon="@drawable/menu_web"
+        android:title="@string/open_in_browser"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/bookmark"
+        android:title="@string/bookmark"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/timestamps"
+        android:checkable="true"
+        android:title="@string/job_show_timestamps"
+        android:visible="false"
+        app:showAsAction="never" />
+</menu>

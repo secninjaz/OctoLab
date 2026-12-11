@@ -65,6 +65,7 @@ public final class TimelineEvents {
         for (GitLabResourceEvent e : fetch(service, projectId, type, iid, "milestone")) {
             GitLabComment.EventInfo info = new GitLabComment.EventInfo("milestone");
             info.milestone = e.milestone != null ? e.milestone.title : null;
+            info.milestoneItem = e.milestone;
             info.milestoneRemoved = "remove".equals(e.action);
             notes.add(makeNote(e, info));
         }

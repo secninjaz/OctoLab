@@ -34,6 +34,7 @@ import com.gl4a.BaseFragmentPagerActivity;
 import com.gl4a.R;
 import com.gl4a.fragment.IssueMilestoneListFragment;
 import com.gl4a.fragment.LoadingListFragmentBase;
+import com.gl4a.resolver.ListLinkParams;
 import com.gl4a.utils.ActivityResultHelpers;
 import com.gl4a.utils.Milestones;
 import com.gl4a.widget.SearchView;
@@ -122,7 +123,24 @@ public class IssueMilestoneListActivity extends BaseFragmentPagerActivity implem
             mSearchIsExpanded = savedInstanceState.getBoolean(STATE_KEY_SEARCH_IS_EXPANDED);
             mSort = savedInstanceState.getString(STATE_KEY_SORT);
         }
+        // Opened from a GitLab link with its page's parameters (…/-/milestones?state=closed&
+        // sort=name_asc&search_title=1.6): shown with them, as if chosen here
+        String linkQuery = savedInstanceState == null
+                ? getIntent().getStringExtra(ListLinkParams.EXTRA_QUERY) : null;
+        ListLinkParams linkParams = linkQuery != null ? ListLinkParams.parse(linkQuery) : null;
+        if (linkParams != null && linkParams.milestoneSort != null) {
+            mSort = linkParams.milestoneSort;
+        }
+        if (linkParams != null && linkParams.search != null) {
+            mSearchQuery = linkParams.search.trim();
+            mSearchIsExpanded = true;
+        }
         super.onCreate(savedInstanceState);
+        int tab = linkParams != null ? linkParams.tabIndex(ListLinkParams.STATE_OPENED,
+                ListLinkParams.STATE_CLOSED, ListLinkParams.STATE_ALL) : -1;
+        if (tab > 0) {
+            selectInitialPage(tab);
+        }
 
         // + only for the roles that may create one, as GitLab's "New milestone"
         CoordinatorLayout rootLayout = getRootLayout();

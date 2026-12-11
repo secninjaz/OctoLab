@@ -212,9 +212,58 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
         }
     }
 
+    /**
+     * A project's merge request list's rows with their head pipelines' statuses, as GitLab's
+     * list (#351): one GraphQL query per page, next to the page's request. Best effort: if
+     * it fails, the rows are shown without them. Not asked for a role that may not see the
+     * project's pipelines (ProjectAccess), from the project the list already looked up.
+     */
+    private Single<Response<GitLabPage<GitLabIssue>>> withPipelineStatuses(
+            Response<GitLabPage<GitLabIssue>> response) {
+        GitLabPage<GitLabIssue> page = response.isSuccessful() ? response.body() : null;
+        java.util.List<GitLabIssue> items = page != null ? page.items() : null;
+        if (items == null || items.isEmpty()) return Single.just(response);
+        // The project's path as GitLab gives it now (its rows' web addresses)
+        String path = com.gl4a.utils.Pipelines.projectOf(items.get(0).webUrl);
+        if (path == null) return Single.just(response);
+        java.util.List<Integer> iids = new java.util.ArrayList<>();
+        for (GitLabIssue item : items) {
+            iids.add(item.iid);
+        }
+        return canSeePipelines(path)
+                .flatMap(allowed -> allowed
+                        ? com.gl4a.utils.Pipelines.loadMergeRequestStatuses(path, iids)
+                        : Single.<java.util.Map<Integer, com.gl4a.utils.Pipelines.Summary>>just(
+                                new java.util.HashMap<>()))
+                .map(statuses -> {
+                    for (GitLabIssue item : items) {
+                        com.gl4a.utils.Pipelines.Summary summary = statuses.get(item.iid);
+                        item.pipelineStatus = summary != null ? summary.detailedStatus : null;
+                    }
+                    return response;
+                })
+                .onErrorReturnItem(response);
+    }
+
+    /** Whether the user's role may see the project's pipelines; asked once per list. */
+    private volatile Boolean mCanSeePipelines;
+
+    private Single<Boolean> canSeePipelines(String projectPath) {
+        Boolean known = mCanSeePipelines;
+        if (known != null) return Single.just(known);
+        return com.gl4a.utils.ProjectLookup.byPath(android.net.Uri.encode(projectPath), false)
+                .map(r -> com.gl4a.utils.ProjectAccess.canSeePipelines(
+                        r.isSuccessful() ? r.body() : null))
+                // Without the project's answer, as the other rules: GitLab decides
+                .onErrorReturnItem(true)
+                .doOnSuccess(allowed -> mCanSeePipelines = allowed);
+    }
+
     @Override
     public void onRefresh() {
         mSeenMentionedIds.clear();
+        // The role may have changed
+        mCanSeePipelines = null;
         // Pull to refresh reads the activity feed again for the Participating tab (#267)
         mRebuildParticipation = true;
         super.onRefresh();
@@ -314,7 +363,9 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
                             return Response.<GitLabPage<GitLabIssue>>error(response.errorBody(), response.raw());
                         return Response.success(ApiHelpers.toPage(
                                 retrofit2.Response.success(mrStubs(response.body()), response.headers())));
-                    }));
+                    }))
+                    // GitLab's pipeline status for each row (#351)
+                    .flatMap(this::withPipelineStatuses);
         } else if (mProjectMode) {
             // Project-level Issues: GET /projects/:id/issues?state=...
             final GitLabIssueService service = ServiceFactory.get(GitLabIssueService.class, bypassCache);
@@ -601,6 +652,16 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
             if (index >= 0) {
                 menu.findItem(SORT_LOOKUP.keyAt(index)).setChecked(true);
             }
+        }
+
+        /**
+         * The side panel's item for the current sort, to show it checked whenever the panel
+         * is built again (a filter changed, the phone turned, a link's sort applied); Newest
+         * if none matches.
+         */
+        public int getMenuItemId() {
+            int index = findEntryIndex(getSortMode(), getSortOrder());
+            return index >= 0 ? SORT_LOOKUP.keyAt(index) : R.id.sort_created_desc;
         }
 
         public boolean handleItemSelection(MenuItem item) {

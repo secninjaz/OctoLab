@@ -15,7 +15,8 @@ import com.gl4a.db.BookmarksProvider;
 
 /**
  * THE bookmark handling for every screen that can be bookmarked (users, projects, groups,
- * issues, epics, merge requests, commits, snippets, milestones): its menu item, saving and removing, the list's
+ * issues, epics, merge requests, commits, snippets, milestones, pipelines, jobs): its menu
+ * item, saving and removing, the list's
  * icon and opening a bookmark (#263). A new kind (e.g. milestones, epics) is a type in
  * {@link BookmarksProvider.Columns}, an icon in {@link #iconFor} and a {@link Target} on its
  * screen.
@@ -89,6 +90,22 @@ public final class BookmarkActions {
          */
         public static Target milestone(String url, String title, String container) {
             return new Target(BookmarksProvider.Columns.TYPE_MILESTONE, url, title, container);
+        }
+
+        /**
+         * A pipeline, titled as its page ("Pipeline #12"), with its project and ref below
+         * (#171); by GitLab's address for it, so one in a fork is the fork's.
+         */
+        public static Target pipeline(String url, String title, String project,
+                @Nullable String ref) {
+            return new Target(BookmarksProvider.Columns.TYPE_PIPELINE, url, title,
+                    ref != null ? project + " \u00b7 " + ref : project);
+        }
+
+        /** A job, by its name, with its project and ref below, as {@link #pipeline} (#171). */
+        public static Target job(String url, String name, String project, @Nullable String ref) {
+            return new Target(BookmarksProvider.Columns.TYPE_JOB, url, name,
+                    ref != null ? project + " \u00b7 " + ref : project);
         }
 
         /** A commit, with its project and short ID below, as {@link #issue} (#289). */
@@ -265,6 +282,9 @@ public final class BookmarkActions {
             case BookmarksProvider.Columns.TYPE_EPIC: return R.drawable.epic;
             // GitLab's milestone icon (#363)
             case BookmarksProvider.Columns.TYPE_MILESTONE: return R.drawable.milestone;
+            // GitLab's pipeline and log icons (#171)
+            case BookmarksProvider.Columns.TYPE_PIPELINE: return R.drawable.pipeline;
+            case BookmarksProvider.Columns.TYPE_JOB: return R.drawable.job_log;
             default: return 0;
         }
     }

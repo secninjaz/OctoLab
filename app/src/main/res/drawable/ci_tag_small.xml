@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "tag" icon from gitlab-org/gitlab-svgs (MIT), as in GitLab web's pipeline header (#171) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- A margin around GitLab's 16-unit icon, as milestone and comments -->
+    <group
+        android:translateX="2"
+        android:translateY="2">
+        <path
+            android:fillColor="#99343434"
+            android:fillType="evenOdd"
+            android:pathData="M11.172 5.5 a0.5 0.5 0 0 1 0.353 0.146 l1.06 -1.06 l-1.06 1.06 L13.88 8 l-2.354 2.354 a0.5 0.5 0 0 1 -0.353 0.146 H2 a0.5 0.5 0 0 1 -0.5 -0.5 V6 a0.5 0.5 0 0 1 0.5 -0.5 h9.172 Z m3.767 1.44 l-2.353 -2.354 A2 2 0 0 0 11.172 4 H2 a2 2 0 0 0 -2 2 v4 a2 2 0 0 0 2 2 h9.172 a2 2 0 0 0 1.414 -0.586 l2.353 -2.353 L16 8 l-1.06 -1.06 Z m-8.189 0.31 a0.75 0.75 0 0 0 0 1.5 h3.5 a0.75 0.75 0 0 0 0 -1.5 h-3.5 Z" />
+    </group>
+</vector>

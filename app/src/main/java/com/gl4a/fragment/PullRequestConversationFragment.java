@@ -55,9 +55,16 @@ import retrofit2.Response;
  */
 public class PullRequestConversationFragment extends IssueFragmentBase {
     private static final int ID_LOADER_HEAD_REF = 1;
+    /** The pipeline box's query (#351), kept when the phone is turned. */
+    private static final int ID_LOADER_PIPELINE = 2;
+    private static final String STATE_PIPELINE_EXPANDED = "pipeline_failed_expanded";
 
     private GitLabMergeRequest mMergeRequest;
     private boolean mHasLoadedHeadInfo;
+    private boolean mPipelineFailedExpanded;
+    private io.reactivex.disposables.Disposable mPipelineSubscription;
+    /** The pipeline the box's query answered for; another one is asked again. */
+    private long mPipelineLoadedId;
 
     public static PullRequestConversationFragment newInstance(GitLabMergeRequest mr,
             String repoOwner, String repoName,
@@ -132,6 +139,7 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
         if (mListHeaderView != null) {
             fillReviewers(mListHeaderView);
             bindTimeTracking();
+            bindPipeline(mListHeaderView, false);
         }
         assignHighlightColor();
         reloadEvents(false);
@@ -141,6 +149,9 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
     public void onCreate(Bundle savedInstanceState) {
         mMergeRequest = getArguments().getParcelable("mr");
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            mPipelineFailedExpanded = savedInstanceState.getBoolean(STATE_PIPELINE_EXPANDED);
+        }
         // If no GitLabIssue was passed (common for MR screens), synthesise a stub from
         // the MergeRequest so that IssueFragmentBase.fillData() does not NPE.
         if (mIssue == null && mMergeRequest != null) {
@@ -173,6 +184,24 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
     }
 
     @Override
+    public void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_PIPELINE_EXPANDED, pipelineFailedExpanded());
+    }
+
+    @Override
+    public void onDestroyView() {
+        // Whether its failed jobs were open, for the next view (the phone turned)
+        mPipelineFailedExpanded = pipelineFailedExpanded();
+        if (mPipelineSubscription != null) {
+            mPipelineSubscription.dispose();
+            mPipelineSubscription = null;
+        }
+        mPipelineLoadedId = 0;
+        super.onDestroyView();
+    }
+
+    @Override
     public void onCreateOptionsMenu(Menu menu, MenuInflater inflater) {
         super.onCreateOptionsMenu(menu, inflater);
         inflater.inflate(R.menu.pull_request_fragment_menu, menu);
@@ -190,7 +219,8 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
     @Override
     public void onRefresh() {
         if (mListHeaderView != null) {
-            fillStatus(new ArrayList<>());
+            // Asked again, with the merge request, when the page is filled again
+            hidePipeline(mListHeaderView);
         }
         super.onRefresh();
     }
@@ -204,6 +234,7 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
             branchContainer.setVisibility(View.VISIBLE);
         }
         fillReviewers(headerView);
+        bindPipeline(headerView, false);
     }
 
     private void fillReviewers(View headerView) {
@@ -251,13 +282,77 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
         }
     }
 
-    private void fillStatus(List<Object> statuses) {
-        // GitLab pipeline status is loaded separately via pipeline API.
-        // The commit_status_box widget is hidden when there are no statuses.
-        View statusBox = mListHeaderView.findViewById(R.id.commit_status_box);
-        if (statusBox != null) {
-            statusBox.setVisibility(statuses.isEmpty() ? View.GONE : View.VISIBLE);
+    // ---- The pipeline box (#351) ----
+
+    /**
+     * The merge request's head pipeline, as GitLab's merge request widget: the header from
+     * the merge request's own answer (head_pipeline), at once; its stages and failed jobs from
+     * one query, best effort (without them the header stays). Not there without a head
+     * pipeline, or for a role that may not see the project's pipelines (ProjectAccess, from
+     * the project the page looked up, kept for a minute: usually no extra request).
+     */
+    private void bindPipeline(View headerView, boolean force) {
+        com.gl4a.widget.CommitStatusBox box = headerView.findViewById(R.id.commit_status_box);
+        if (box == null) return;
+        GitLabMergeRequest.HeadPipeline pipeline =
+                mMergeRequest != null ? mMergeRequest.headPipeline : null;
+        if (pipeline == null || android.text.TextUtils.isEmpty(mRepoOwner)
+                || android.text.TextUtils.isEmpty(mRepoName)) {
+            hidePipeline(headerView);
+            return;
         }
+        if (!force && pipeline.id == mPipelineLoadedId && box.getVisibility() == View.VISIBLE) {
+            // Already shown for this pipeline (e.g. the merge request was edited)
+            return;
+        }
+        if (mPipelineSubscription != null) {
+            mPipelineSubscription.dispose();
+        }
+        box.setFailedExpanded(mPipelineFailedExpanded);
+        box.bindHeader(pipeline);
+        final String projectPath = mRepoOwner + "/" + mRepoName;
+        final int iid = mMergeRequest.iid;
+        final long pipelineId = pipeline.id;
+        // A different pipeline than the one asked about before (or a refresh): asked again
+        final boolean ask = force || (mPipelineLoadedId != 0 && mPipelineLoadedId != pipelineId);
+        mPipelineLoadedId = pipelineId;
+        mPipelineSubscription = com.gl4a.utils.ProjectLookup
+                .byPath(android.net.Uri.encode(projectPath), false)
+                .map(response -> com.gl4a.utils.ProjectAccess.canSeePipelines(
+                        response.isSuccessful() ? response.body() : null))
+                // Without the project's answer, as the other rules: shown
+                .onErrorReturnItem(true)
+                .compose(RxUtils::doInBackground)
+                .flatMap(allowed -> {
+                    // At once, the project being kept from the page's own lookup
+                    box.setVisibility(allowed ? View.VISIBLE : View.GONE);
+                    if (!allowed) return Single.<com.gl4a.utils.Pipelines.Summary>never();
+                    return com.gl4a.utils.Pipelines.loadMergeRequestPipeline(projectPath, iid)
+                            // Best effort: without it, the header alone
+                            .onErrorReturn(error -> new com.gl4a.utils.Pipelines.Summary())
+                            .compose(makeLoaderSingle(ID_LOADER_PIPELINE, ask));
+                })
+                .subscribe(summary -> {
+                    // A newer pipeline than the merge request's answer named: its stages
+                    // aren't this one's, so the header alone until the page is loaded again
+                    box.bindDetails(summary.id == 0 || summary.id == pipelineId ? summary : null);
+                }, error -> box.bindDetails(null));
+    }
+
+    private void hidePipeline(View headerView) {
+        if (mPipelineSubscription != null) {
+            mPipelineSubscription.dispose();
+            mPipelineSubscription = null;
+        }
+        mPipelineLoadedId = 0;
+        View box = headerView.findViewById(R.id.commit_status_box);
+        if (box != null) box.setVisibility(View.GONE);
+    }
+
+    private boolean pipelineFailedExpanded() {
+        com.gl4a.widget.CommitStatusBox box = mListHeaderView != null
+                ? mListHeaderView.findViewById(R.id.commit_status_box) : null;
+        return box != null ? box.isFailedExpanded() : mPipelineFailedExpanded;
     }
 
     @Override

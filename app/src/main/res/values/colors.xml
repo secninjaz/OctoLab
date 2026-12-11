@@ -140,4 +140,28 @@
          the same in both themes, as on GitLab web (#157) -->
     <color name="burn_chart_first">#617AE2</color>
     <color name="burn_chart_second">#B14F18</color>
+    <!-- GitLab's CI status icons and badges (ci_icon.vue, framework/icons.scss), its light
+         theme's colours (#171): per variant the badge's background and text, and the icon's
+         circle and glyph. Success green, warning (also pending) orange, danger red, info
+         (running) blue, neutral grey for everything else -->
+    <color name="ci_success_bg">#BEE6D0</color>
+    <color name="ci_success_text">#0B645A</color>
+    <color name="ci_success_circle">#0D8070</color>
+    <color name="ci_success_glyph">#FFFFFF</color>
+    <color name="ci_warning_bg">#FADA9C</color>
+    <color name="ci_warning_text">#9E3811</color>
+    <color name="ci_warning_circle">#C74816</color>
+    <color name="ci_warning_glyph">#FFFFFF</color>
+    <color name="ci_danger_bg">#FFD3D7</color>
+    <color name="ci_danger_text">#AC203A</color>
+    <color name="ci_danger_circle">#DE1D4B</color>
+    <color name="ci_danger_glyph">#FFFFFF</color>
+    <color name="ci_info_bg">#C8E0F9</color>
+    <color name="ci_info_text">#27599F</color>
+    <color name="ci_info_circle">#FFFFFF</color>
+    <color name="ci_info_glyph">#1F73CA</color>
+    <color name="ci_neutral_bg">#DCDCDE</color>
+    <color name="ci_neutral_text">#4C4B51</color>
+    <color name="ci_neutral_circle">#FFFFFF</color>
+    <color name="ci_neutral_glyph">#737278</color>
 </resources>

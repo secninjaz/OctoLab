@@ -46,11 +46,32 @@ public final class EventLinks {
             String target = targetUrl(project, event.note.noteableType, event.note.noteableIid);
             return target != null ? target + "#note_" + event.note.id : project;
         }
+        String milestone = milestoneUrl(event, projectPath);
+        if (milestone != null) return milestone;
         if (event.targetType != null && event.targetIid != null) {
             String target = targetUrl(project, event.targetType, event.targetIid);
             if (target != null) return target;
         }
         return project;
+    }
+
+    /**
+     * A project milestone's page, for an item about the milestone (#370), from the shared
+     * milestone address (Milestones.webUrlOf); null for other items and a deleted milestone.
+     */
+    @Nullable
+    private static String milestoneUrl(GitLabEvent event, @Nullable String projectPath) {
+        if (!"Milestone".equals(event.targetType) || event.targetIid == null
+                || "destroyed".equals(event.actionName) || "deleted".equals(event.actionName)
+                || event.projectId <= 0) {
+            return null;
+        }
+        com.gl4a.gitlab.model.GitLabMilestone milestone =
+                new com.gl4a.gitlab.model.GitLabMilestone();
+        milestone.iid = event.targetIid.intValue();
+        milestone.projectId = event.projectId;
+        milestone.title = event.targetTitle;
+        return Milestones.webUrlOf(milestone, new Milestones.Ref(false, projectPath));
     }
 
     /** The issue, merge request or snippet an item refers to, without a comment's anchor. */
@@ -99,6 +120,9 @@ public final class EventLinks {
             } else if (event.pushData != null && text.equals(event.pushData.ref)) {
                 url = "deleted".equals(event.pushData.action) ? project
                         : refUrl(project, event.pushData.ref);
+            } else if ("Milestone".equals(event.targetType) && text.equals(event.targetTitle)) {
+                // The milestone's title opens its page (#370)
+                url = milestoneUrl(event, projectPath);
             } else if (text.startsWith("#") || text.startsWith("!") || text.contains(" #")) {
                 // The issue or merge request itself; only tapping the item opens a comment
                 url = referenceUrl(event, project);

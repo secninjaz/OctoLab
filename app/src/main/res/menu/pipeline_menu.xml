@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A pipeline page's menu, as the issue page's (issue_menu): Share, Open in browser and
+     Bookmark, then GitLab's Copy commit SHA (#171). Read-only: no retry, cancel or delete -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/share"
+        android:icon="@drawable/menu_share"
+        android:title="@string/share"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/browser"
+        android:icon="@drawable/menu_web"
+        android:title="@string/open_in_browser"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/bookmark"
+        android:title="@string/bookmark"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/copy_sha"
+        android:title="@string/pipeline_copy_sha"
+        app:showAsAction="never" />
+</menu>

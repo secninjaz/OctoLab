@@ -428,6 +428,30 @@ public abstract class WebViewerActivity extends BaseActivity implements
         mWebView.loadUrl("javascript:applyLineWrapping(" + enabled + ")");
     }
 
+    /**
+     * Wrap lines on or off, as the toolbar's Wrap lines does: the setting kept for all pages
+     * and the shown page re-wrapped. For a button in the page, e.g. the job log's bar (#171).
+     */
+    protected void toggleLineWrapping() {
+        boolean enabled = !shouldWrapLines();
+        setLineWrapping(enabled);
+        applyLineWrapping(enabled);
+    }
+
+    /**
+     * Gives the shown page's scripts an object to call, e.g. the job log bar's buttons (#171).
+     * Added from onCreate, before the page loads: WebView offers it only from the next load.
+     */
+    @SuppressLint("JavascriptInterface")
+    protected void addPageInterface(Object object, String name) {
+        if (mWebView != null) mWebView.addJavascriptInterface(object, name);
+    }
+
+    /** Runs a script in the shown page, e.g. the job log's scroll to top / bottom (#171). */
+    protected void runPageScript(String script) {
+        if (mWebView != null) mWebView.evaluateJavascript(script, null);
+    }
+
     protected void handleUrlLoad(Uri uri) {
         IntentUtils.openLinkInternallyOrExternally(this, uri);
     }

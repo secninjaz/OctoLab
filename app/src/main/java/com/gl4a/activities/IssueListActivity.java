@@ -46,6 +46,7 @@ import com.gl4a.fragment.SingleChoiceDialogFragment;
 import com.gl4a.gitlab.model.GitLabLabel;
 import com.gl4a.gitlab.model.GitLabMilestone;
 import com.gl4a.gitlab.model.GitLabUser;
+import com.gl4a.resolver.ListLinkParams;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.SingleFactory;
@@ -169,6 +170,13 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
                     savedInstanceState.getParcelable(STATE_KEY_SELECTED_ASSIGNEE_ITEM);
             mSelectedParticipatingStatus = savedInstanceState.getInt(STATE_KEY_PARTICIPATING_STATUS);
         }
+        // Opened from a GitLab link with its list's parameters (…/-/merge_requests?state=merged
+        // &sort=created_date): shown with them, as if chosen here; turning the phone keeps
+        // what's shown then instead
+        ListLinkParams linkParams = savedInstanceState == null ? linkParams() : null;
+        if (linkParams != null) {
+            applyLinkParams(linkParams);
+        }
 
         super.onCreate(savedInstanceState);
         mUserLogin = com.gl4a.utils.Accounts.myUsername();
@@ -179,9 +187,46 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
                     R.layout.add_fab, rootLayout, false);
             mCreateFab.setOnClickListener(this);
             rootLayout.addView(mCreateFab);
+            // No + while searching, as when the search is made here
+            if (mSearchMode) {
+                mCreateFab.setVisibility(View.GONE);
+            }
+        }
+
+        if (linkParams != null) {
+            int tab = mIsPullRequest
+                    ? linkParams.tabIndex(ListLinkParams.STATE_OPENED,
+                            ListLinkParams.STATE_CLOSED, ListLinkParams.STATE_MERGED)
+                    : linkParams.tabIndex(ListLinkParams.STATE_OPENED,
+                            ListLinkParams.STATE_CLOSED);
+            if (tab > 0) {
+                selectInitialPage(tab);
+            }
         }
 
         loadCollaboratorStatus(false);
+    }
+
+    /** The GitLab link's list parameters the list was opened with, or null. */
+    @Nullable
+    private ListLinkParams linkParams() {
+        String query = getIntent().getStringExtra(ListLinkParams.EXTRA_QUERY);
+        return query != null ? ListLinkParams.parse(query) : null;
+    }
+
+    /** The link's sort, filters and search, set as the side panel and search set them. */
+    private void applyLinkParams(ListLinkParams params) {
+        if (params.sortMode != null) {
+            mSortHelper.setSortMode(params.sortMode, params.sortOrder);
+        }
+        mSelectedLabel = params.label;
+        mSelectedMilestone = params.milestone;
+        mSelectedAssignee = params.assignee;
+        if (params.search != null) {
+            mSearchQuery = params.search;
+            mSearchMode = true;
+            mSearchIsExpanded = true;
+        }
     }
 
     @Nullable
@@ -364,7 +409,8 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
 
     @Override
     protected int getInitialRightDrawerSelection() {
-        return R.id.sort_created_desc;
+        // The sort in use, also when the panel is built again (a filter, a link's sort)
+        return mSortHelper.getMenuItemId();
     }
 
     @Override

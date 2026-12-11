@@ -35,8 +35,8 @@ android {
     defaultConfig {
         minSdkVersion 23
         targetSdkVersion 35
-        versionCode 230
-        versionName "1.6.5"
+        versionCode 231
+        versionName "1.6.6"
         applicationId "com.secninjaz.octolab"
         resourceConfigurations += ['en']
 

@@ -95,6 +95,55 @@ public final class Milestones {
     }
 
     // ---------------------------------------------------------------------------------------
+    // Opening a milestone wherever the app shows one (#370)
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * The address that opens {@code milestone}'s page: GitLab's own web_url, which says whether
+     * it's a project's or a group's; without one, built from {@code fallback} (where it was
+     * shown, e.g. the issue's project) and its number, but only when the milestone says it
+     * belongs to that kind of place. Null when neither is known: then nothing is tappable.
+     */
+    @Nullable
+    public static String webUrlOf(@Nullable GitLabMilestone milestone, @Nullable Ref fallback) {
+        if (milestone == null) return null;
+        if (!TextUtils.isEmpty(milestone.webUrl)) return milestone.webUrl;
+        if (fallback == null || TextUtils.isEmpty(fallback.path) || milestone.iid <= 0) {
+            return null;
+        }
+        boolean known = fallback.group ? milestone.groupId != 0 : milestone.projectId != 0;
+        if (!known) return null;
+        return Gl4Application.get().getInstanceUrl() + "/"
+                + (fallback.group ? "groups/" : "") + fallback.path
+                + "/-/milestones/" + milestone.iid;
+    }
+
+    /**
+     * Opens {@code milestone}'s page through the app's link handling, as any milestone link
+     * (LinkParser → MilestoneActivity, project and group milestones alike). Does nothing
+     * without an address ({@link #webUrlOf}).
+     */
+    public static void open(Context context, @Nullable GitLabMilestone milestone,
+            @Nullable Ref fallback) {
+        String url = webUrlOf(milestone, fallback);
+        androidx.fragment.app.FragmentActivity activity = IntentUtils.findActivity(context);
+        if (url != null && activity != null) {
+            IntentUtils.openLinkInternallyOrExternally(activity, Uri.parse(url));
+        }
+    }
+
+    /**
+     * The link for a milestone's name in text (timeline events), in the app's link style;
+     * null without an address ({@link #webUrlOf}).
+     */
+    @Nullable
+    public static com.gl4a.widget.LinkSpan linkSpan(@Nullable GitLabMilestone milestone,
+            @Nullable Ref fallback) {
+        String url = webUrlOf(milestone, fallback);
+        return url != null ? new com.gl4a.widget.LinkSpan(url) : null;
+    }
+
+    // ---------------------------------------------------------------------------------------
     // Status, dates, progress: as GitLab web (timeboxes_helper.rb, milestoneish.rb)
     // ---------------------------------------------------------------------------------------
 

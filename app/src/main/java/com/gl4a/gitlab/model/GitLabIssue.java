@@ -41,6 +41,12 @@ public class GitLabIssue implements Parcelable {
     @Json(name = "group_id") public long groupId;
     @Json(name = "work_item_id") public long workItemId;
     @Json(name = "start_date") public String startDate;
+    /**
+     * A merge request's head pipeline's status in a project's merge request list (#351), from
+     * the list's GraphQL query; null elsewhere. Only in memory: not in GitLab's JSON (transient,
+     * which Moshi skips) nor in the parcel.
+     */
+    public transient com.gl4a.utils.CiStatus.Status pipelineStatus;
 
     // GitHub SDK compatible methods
     public long id() { return id; }
@@ -126,6 +132,10 @@ public class GitLabIssue implements Parcelable {
             milestone.iid = in.readInt();
             milestone.title = in.readString();
             milestone.state = in.readString();
+            // Where it lives, so the Milestone row opens it (#370)
+            milestone.projectId = in.readLong();
+            milestone.groupId = in.readLong();
+            milestone.webUrl = in.readString();
         }
         int hasWeight = in.readInt();
         if (hasWeight == 1) {
@@ -169,6 +179,9 @@ public class GitLabIssue implements Parcelable {
             dest.writeInt(milestone.iid);
             dest.writeString(milestone.title());
             dest.writeString(milestone.state());
+            dest.writeLong(milestone.projectId);
+            dest.writeLong(milestone.groupId);
+            dest.writeString(milestone.webUrl);
         } else {
             dest.writeInt(0);
         }

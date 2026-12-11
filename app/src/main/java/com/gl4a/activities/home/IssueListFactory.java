@@ -10,6 +10,7 @@ import android.view.MenuItem;
 
 import com.gl4a.R;
 import com.gl4a.fragment.IssueListFragment;
+import com.gl4a.resolver.ListLinkParams;
 import com.gl4a.utils.ApiHelpers;
 
 public class IssueListFactory extends FragmentFactory {
@@ -99,6 +100,30 @@ public class IssueListFactory extends FragmentFactory {
             if (tab == 0 || tab == 1) editor.putInt(key, 1 - tab);
         }
         editor.putBoolean(PREF_ASSIGNED_FIRST, true).apply();
+    }
+
+    /**
+     * Opened from a GitLab dashboard link (/dashboard/merge_requests/merged, /dashboard/
+     * work_items?assignee_username=me…, read by ListLinkParams): its closed or merged state
+     * as the Closed view, before the screen is shown. Returns the tab for its own-username
+     * filter (Assigned, Created, Reviews), or -1 to keep the tab it opens on. The link's sort
+     * isn't applied: this screen's sort is the one kept from its side panel, not changed by a
+     * link, as GitLab's own dashboard issues keep the saved sort; its label, milestone,
+     * assignee and search filters aren't on this screen and are left out.
+     */
+    public int applyLinkParams(ListLinkParams params) {
+        if (ListLinkParams.STATE_CLOSED.equals(params.state)
+                || (mIsPullRequest && ListLinkParams.STATE_MERGED.equals(params.state))) {
+            // Merged merge requests are in the Closed view
+            mShowingClosed = true;
+            mHeaderColorAttrs = headerColorAttrs();
+        }
+        String scope = params.myScope(mLogin, mIsPullRequest);
+        String[] scopes = mIsPullRequest ? MR_SCOPES : ISSUE_SCOPES;
+        for (int i = 0; scope != null && i < scopes.length; i++) {
+            if (scope.equals(scopes[i])) return i;
+        }
+        return -1;
     }
 
     @Override
@@ -201,17 +226,20 @@ public class IssueListFactory extends FragmentFactory {
     }
 
     private void updateHeaderColor() {
+        mHeaderColorAttrs = headerColorAttrs();
+        mActivity.invalidateTabs();
+    }
+
+    private int[] headerColorAttrs() {
         if (mShowingClosed) {
-            mHeaderColorAttrs = mIsPullRequest
+            return mIsPullRequest
                 ? new int[] { R.attr.colorMergeRequestClosed, R.attr.colorMergeRequestClosedDark }
                 : new int[] { R.attr.colorIssueClosed, R.attr.colorIssueClosedDark };
-        } else {
-            // Open: green tab indicator (toolbar background stays light grey via BasePagerActivity)
-            mHeaderColorAttrs = new int[] {
-                R.attr.colorIssueOpen, R.attr.colorIssueOpenDark
-            };
         }
-        mActivity.invalidateTabs();
+        // Open: green tab indicator (toolbar background stays light grey via BasePagerActivity)
+        return new int[] {
+            R.attr.colorIssueOpen, R.attr.colorIssueOpenDark
+        };
     }
 
     private String getSortOrderPrefKey() {

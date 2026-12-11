@@ -43,6 +43,8 @@ import java.util.List;
  *   Releases:        /{owner}/{repo}/-/releases[/{tagName}]
  *   Groups:          /groups/{groupPath}[-/members]
  *   Epics:           /groups/{groupPath}/-/epics[/{iid}], also as /-/work_items/{iid}
+ *   Your work:       /dashboard/work_items, /dashboard/merge_requests (DashboardLinks)
+ *   Pipelines, jobs: /{owner}/{repo}/-/pipelines/{id}[/builds…], /-/jobs/{id}[/raw] (CiLinks)
  */
 public class LinkParser {
 
@@ -105,7 +107,7 @@ public class LinkParser {
             // Handle a few top-level paths
             switch (first) {
                 case "dashboard":
-                    return new ParseResult(HomeActivity.makeIntent(activity, R.id.news_feed));
+                    return parseDashboardLink(activity, uri, parts);
                 case "groups":
                     return parseGroupLink(activity, uri, parts, initialCommentFallback);
                 case "explore":
@@ -189,7 +191,11 @@ public class LinkParser {
                 case "members":
                     return new ParseResult(OrganizationMemberListActivity.makeIntent(activity, user));
                 case "milestones":
-                    return parseMilestoneLink(activity, false, user + "/" + repo, id);
+                    return parseMilestoneLink(activity, uri, false, user + "/" + repo, id);
+                case "pipelines":
+                case "jobs":
+                case "builds":
+                    return parseCiLink(activity, uri, parts, user + "/" + repo, dashIndex);
                 case "snippets":
                     // A project's snippet opens in-app like a personal one (#324)
                     if (id != null && id.matches("[0-9]+")) {
@@ -228,6 +234,8 @@ public class LinkParser {
         for (int i = 2; i < parts.size(); i++) {
             String action = parts.get(i);
             String next = i + 1 < parts.size() ? parts.get(i + 1) : null;
+            // A pipeline's or job's, with its number after it (#171)
+            if (CiLinks.isLegacyAction(action, next)) return i;
             switch (action) {
                 case "issues":
                 case "merge_requests":
@@ -284,14 +292,15 @@ public class LinkParser {
             }
             if ("milestones".equals(action)) {
                 String id = parts.size() > dashIndex + 2 ? parts.get(dashIndex + 2) : null;
-                return parseMilestoneLink(activity, true, groupPath, id);
+                return parseMilestoneLink(activity, uri, true, groupPath, id);
             }
             // A group's work items are its epics (#312)
             if ("epics".equals(action) || "work_items".equals(action)) {
                 String id = parts.size() > dashIndex + 2 ? parts.get(dashIndex + 2) : null;
                 if (id == null) {
-                    return new ParseResult(
-                            com.gl4a.activities.EpicListActivity.makeIntent(activity, groupPath));
+                    return new ParseResult(withListParams(
+                            com.gl4a.activities.EpicListActivity.makeIntent(activity, groupPath),
+                            uri));
                 }
                 if (!id.matches("\\d+")) return null;
                 IntentUtils.InitialCommentMarker initialComment = generateInitialCommentMarker(
@@ -308,20 +317,74 @@ public class LinkParser {
      * number there), in the app (#157, #327); "new" and others open in the browser.
      */
     @Nullable
-    private static ParseResult parseMilestoneLink(FragmentActivity activity, boolean group,
-            String path, @Nullable String id) {
+    private static ParseResult parseMilestoneLink(FragmentActivity activity, @NonNull Uri uri,
+            boolean group, String path, @Nullable String id) {
         if (StringUtils.isBlank(id)) {
             if (group) {
-                return new ParseResult(com.gl4a.activities.IssueMilestoneListActivity
-                        .makeGroupIntent(activity, path));
+                return new ParseResult(withListParams(com.gl4a.activities.IssueMilestoneListActivity
+                        .makeGroupIntent(activity, path), uri));
             }
             int slash = path.lastIndexOf('/');
-            return new ParseResult(com.gl4a.activities.IssueMilestoneListActivity.makeIntent(
-                    activity, path.substring(0, slash), path.substring(slash + 1), false));
+            return new ParseResult(withListParams(
+                    com.gl4a.activities.IssueMilestoneListActivity.makeIntent(activity,
+                            path.substring(0, slash), path.substring(slash + 1), false), uri));
         }
         if (!id.matches("\\d+")) return null;
         return new ParseResult(com.gl4a.activities.MilestoneActivity.makeIntent(activity,
                 group, path, Integer.parseInt(id)));
+    }
+
+    /**
+     * A pipeline (and its tab) or a job, in the app (#171); the pipelines list, artifacts and
+     * the rest open in the browser for now.
+     */
+    @Nullable
+    private static ParseResult parseCiLink(FragmentActivity activity, @NonNull Uri uri,
+            List<String> parts, String projectPath, int dashIndex) {
+        CiLinks.Target target = CiLinks.parse(parts, dashIndex);
+        if (target == null) return null;
+        if (target.kind == CiLinks.KIND_PIPELINE) {
+            return new ParseResult(com.gl4a.activities.PipelineActivity.makeIntent(activity,
+                    projectPath, target.id, target.tab));
+        }
+        // A link to a line of the log (#L120) opens there, as on GitLab
+        return new ParseResult(com.gl4a.activities.JobActivity.makeIntent(activity,
+                projectPath, target.id, CiLinks.logLine(uri.getFragment())));
+    }
+
+    /**
+     * GitLab's dashboard issues and merge requests (/dashboard/work_items, /dashboard/issues,
+     * /dashboard/merge_requests[/search|/merged]) are the signed-in user's: My issues and My
+     * merge requests, with the link's state and own-username tab; the rest of the dashboard
+     * opens the news feed, as before (DashboardLinks).
+     */
+    @NonNull
+    private static ParseResult parseDashboardLink(FragmentActivity activity, @NonNull Uri uri,
+            List<String> parts) {
+        int screen = DashboardLinks.screen(parts);
+        if (screen == DashboardLinks.NEWS_FEED) {
+            return new ParseResult(HomeActivity.makeIntent(activity, R.id.news_feed));
+        }
+        Intent intent = HomeActivity.makeIntent(activity,
+                screen == DashboardLinks.MY_ISSUES ? R.id.my_issues : R.id.my_prs);
+        String query = DashboardLinks.listQuery(parts, uri.getEncodedQuery());
+        if (query != null) {
+            intent.putExtra(ListLinkParams.EXTRA_QUERY, query);
+        }
+        return new ParseResult(intent);
+    }
+
+    /**
+     * A list link's query (its state, sort, filters and search) for the list to show it with,
+     * read there by the shared ListLinkParams.
+     */
+    @NonNull
+    private static Intent withListParams(@NonNull Intent intent, @NonNull Uri uri) {
+        String query = uri.getEncodedQuery();
+        if (!TextUtils.isEmpty(query)) {
+            intent.putExtra(ListLinkParams.EXTRA_QUERY, query);
+        }
+        return intent;
     }
 
     private static ParseResult parseUserLink(FragmentActivity activity, @NonNull Uri uri,
@@ -345,7 +408,8 @@ public class LinkParser {
             String user, String repo, String id,
             IntentUtils.InitialCommentMarker initialCommentFallback) {
         if (StringUtils.isBlank(id)) {
-            return new ParseResult(IssueListActivity.makeIntent(activity, user, repo));
+            return new ParseResult(withListParams(
+                    IssueListActivity.makeIntent(activity, user, repo), uri));
         }
         if ("new".equals(id)) {
             return new ParseResult(IssueEditActivity.makeCreateIntent(activity, user, repo));
@@ -366,7 +430,8 @@ public class LinkParser {
             List<String> parts, String user, String repo, String id,
             int dashIndex, IntentUtils.InitialCommentMarker initialCommentFallback) {
         if (StringUtils.isBlank(id)) {
-            return new ParseResult(IssueListActivity.makeIntent(activity, user, repo, true));
+            return new ParseResult(withListParams(
+                    IssueListActivity.makeIntent(activity, user, repo, true), uri));
         }
 
         int mrNumber;

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "branch" icon from gitlab-org/gitlab-svgs (MIT), as in GitLab web's pipeline header (#171) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- A margin around GitLab's 16-unit icon, as milestone and comments -->
+    <group
+        android:translateX="2"
+        android:translateY="2">
+        <path
+            android:fillColor="#ccffffff"
+            android:fillType="evenOdd"
+            android:pathData="M11.5 4.5 a1 1 0 1 0 0 -2 a1 1 0 0 0 0 2 Z m2.5 -1 a2.501 2.501 0 0 1 -1.872 2.42 A3.502 3.502 0 0 1 8.75 8.5 h-1.5 a2 2 0 0 0 -1.965 1.626 a2.501 2.501 0 1 1 -1.535 -0.011 v-4.23 a2.501 2.501 0 1 1 1.5 0 v1.742 a3.484 3.484 0 0 1 2 -0.627 h1.5 a2 2 0 0 0 1.823 -1.177 A2.5 2.5 0 1 1 14 3.5 Z m-8.5 9 a1 1 0 1 1 -2 0 a1 1 0 0 1 2 0 Z m0 -9 a1 1 0 1 1 -2 0 a1 1 0 0 1 2 0 Z" />
+    </group>
+</vector>

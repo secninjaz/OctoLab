@@ -485,6 +485,21 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         if (mIssue.milestone() != null) {
             TextView tvMilestone = mListHeaderView.findViewById(R.id.tv_milestone);
             tvMilestone.setText(mIssue.milestone().title());
+            // Opens the milestone's page, as the Parent row opens the parent (#370)
+            com.gl4a.gitlab.model.GitLabMilestone milestone = mIssue.milestone();
+            com.gl4a.utils.Milestones.Ref projectRef =
+                    new com.gl4a.utils.Milestones.Ref(false, getProjectPath());
+            if (com.gl4a.utils.Milestones.webUrlOf(milestone, projectRef) != null) {
+                // In the link colour, as the Parent row's title
+                tvMilestone.setTextColor(tvMilestone.getLinkTextColors());
+                milestoneGroup.setOnClickListener(v -> com.gl4a.utils.Milestones.open(
+                        v.getContext(), milestone, projectRef));
+            } else {
+                tvMilestone.setTextColor(com.gl4a.utils.UiUtils.resolveColor(
+                        tvMilestone.getContext(), android.R.attr.textColorTertiary));
+                milestoneGroup.setOnClickListener(null);
+                milestoneGroup.setClickable(false);
+            }
             milestoneGroup.setVisibility(View.VISIBLE);
         } else {
             milestoneGroup.setVisibility(View.GONE);

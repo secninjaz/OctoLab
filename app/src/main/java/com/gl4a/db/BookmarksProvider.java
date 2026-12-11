@@ -48,6 +48,9 @@ public class BookmarksProvider extends ContentProvider {
         int TYPE_EPIC = 7;
         // A project's or group's milestone (#157); kinds are numbers, so no schema change
         int TYPE_MILESTONE = 8;
+        // A pipeline and a job (#171)
+        int TYPE_PIPELINE = 9;
+        int TYPE_JOB = 10;
     }
 
     private static final int MATCH_ALL = 0;
