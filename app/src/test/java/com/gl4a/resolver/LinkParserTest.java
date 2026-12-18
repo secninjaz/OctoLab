@@ -4,7 +4,9 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -170,5 +172,124 @@ public class LinkParserTest {
                 parts("/dashboard/merge_requests/merged"), "state=closed"));
         assertEquals("state=opened", DashboardLinks.listQuery(
                 parts("/dashboard/merge_requests/search"), "state=opened"));
+    }
+
+    // Incidents are issues (#377)
+
+    private static String issueId(String path) {
+        List<String> parts = parts(path);
+        return IssueLinks.issueId(parts, parts.indexOf("-"));
+    }
+
+    @Test
+    public void incidentLink__opensTheIssue() {
+        assertEquals("7", issueId("/testg/octolab/-/issues/incident/7"));
+        assertEquals("7", issueId("/testg/octolab/-/issues/incident/7/timeline"));
+        assertEquals("7", issueId("/it/int/proxmox/-/issues/incident/7/alerts"));
+        assertEquals("7", issueId("/testg/octolab/-/incidents/7"));
+    }
+
+    @Test
+    public void incidentsList__opensTheIssueList() {
+        assertNull(issueId("/testg/octolab/-/incidents"));
+    }
+
+    @Test
+    public void issueAndWorkItemLinks__unchanged() {
+        assertEquals("96", issueId("/testg/octolab/-/issues/96"));
+        assertEquals("96", issueId("/testg/octolab/-/work_items/96"));
+        assertEquals("new", issueId("/testg/octolab/-/issues/new"));
+        assertNull(issueId("/testg/octolab/-/issues"));
+        // No number after it: not an issue's, so the browser
+        assertEquals("incident", issueId("/testg/octolab/-/issues/incident"));
+    }
+
+    // A group's work item that isn't an epic (#377), from GitLab's GraphQL answer
+
+    private static Map<String, Object> workItem(String type, String projectPath, String webUrl) {
+        return workItem(type, null, projectPath, webUrl);
+    }
+
+    private static Map<String, Object> workItem(String type, String iconName, String projectPath,
+            String webUrl) {
+        Map<String, Object> item = new HashMap<>();
+        Map<String, Object> workItemType = new HashMap<>();
+        workItemType.put("name", type);
+        if (iconName != null) workItemType.put("iconName", iconName);
+        item.put("workItemType", workItemType);
+        item.put("webUrl", webUrl);
+        if (projectPath != null) {
+            Map<String, Object> project = new HashMap<>();
+            project.put("fullPath", projectPath);
+            item.put("project", project);
+        } else {
+            item.put("project", null);
+        }
+        Map<String, Object> group = new HashMap<>();
+        group.put("workItem", item);
+        Map<String, Object> data = new HashMap<>();
+        data.put("group", group);
+        Map<String, Object> response = new HashMap<>();
+        response.put("data", data);
+        return response;
+    }
+
+    @Test
+    public void groupsOwnIssue__opensItsPage() {
+        // gitlab.com: {"workItemType":{"name":"Issue"},"webUrl":".../groups/gitlab-org/-/work_items/22257","project":null}
+        IssueLinks.NotAnEpic item = IssueLinks.notAnEpic(workItem("Issue", null,
+                "https://gitlab.com/groups/gitlab-org/-/work_items/22257"));
+        assertNotNull(item);
+        assertNull(item.projectPath);
+        assertEquals("https://gitlab.com/groups/gitlab-org/-/work_items/22257", item.webUrl);
+    }
+
+    @Test
+    public void projectsWorkItem__opensTheIssue() {
+        IssueLinks.NotAnEpic item = IssueLinks.notAnEpic(
+                workItem("Task", "testg/octolab", "https://h/testg/octolab/-/work_items/5"));
+        assertNotNull(item);
+        assertEquals("testg/octolab", item.projectPath);
+    }
+
+    @Test
+    public void epicOrNothing__staysAnEpicsFailure() {
+        assertNull(IssueLinks.notAnEpic(workItem("Epic", null, "https://h/groups/g/-/work_items/1")));
+        Map<String, Object> group = new HashMap<>();
+        group.put("workItem", null);
+        Map<String, Object> data = new HashMap<>();
+        data.put("group", group);
+        Map<String, Object> response = new HashMap<>();
+        response.put("data", data);
+        assertNull(IssueLinks.notAnEpic(response));
+        assertNull(IssueLinks.notAnEpic(new HashMap<>()));
+        assertNull(IssueLinks.notAnEpic(null));
+    }
+
+    @Test
+    public void groupWorkItemQuery__asksTheTypesIcon() {
+        for (boolean features : new boolean[] { true, false }) {
+            String query = com.gl4a.utils.GroupWorkItems.itemQuery(features,
+                    com.gl4a.utils.GroupWorkItems.LEVEL_WHERE);
+            assertTrue(query.contains("workItemType { name iconName }"));
+            assertTrue(query.contains("project { fullPath }"));
+        }
+    }
+
+    @Test
+    public void epicByIcon__evenRenamed() {
+        // An instance that renamed its epic type: still an epic by GitLab's icon
+        assertNull(IssueLinks.notAnEpic(workItem("Initiative", "work-item-epic", null,
+                "https://h/groups/g/-/work_items/1")));
+        assertNull(IssueLinks.notAnEpic(workItem("Epic", "work-item-epic", null,
+                "https://h/groups/g/-/work_items/1")));
+        // A renamed issue type called "Epic" is not one
+        assertNotNull(IssueLinks.notAnEpic(workItem("Epic", "work-item-issue", null,
+                "https://h/groups/g/-/work_items/2")));
+        // As gitlab.com answers a group's own issue
+        IssueLinks.NotAnEpic item = IssueLinks.notAnEpic(workItem("Issue", "work-item-issue",
+                null, "https://gitlab.com/groups/gitlab-org/-/work_items/22257"));
+        assertNotNull(item);
+        assertNull(item.projectPath);
     }
 }

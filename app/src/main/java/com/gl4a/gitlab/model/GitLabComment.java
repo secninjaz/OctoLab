@@ -16,6 +16,15 @@ public class GitLabComment implements Parcelable {
     @Json(name = "body") public String body;
     @Json(name = "note") public String note;  // commit comments use "note" instead of "body"
     @Json(name = "author") public GitLabUser author;
+    /**
+     * Whether GitLab lets the user edit and delete it (GraphQL's userPermissions.adminNote),
+     * where it was asked: a group's own work item's notes (#377); null elsewhere, where the
+     * author decides as before. Kept in a parcel, null kept as null.
+     */
+    @Json(name = "user_can_admin") public Boolean userCanAdmin;
+    // Whether the user may resolve this note's thread, where GitLab said (GraphQL's
+    // userPermissions.resolveNote, a group's own work item, #378); null: not said (REST)
+    @Json(name = "user_can_resolve") public Boolean userCanResolve;
     @Json(name = "created_at") public String createdAt;
     @Json(name = "updated_at") public String updatedAt;
     @Json(name = "system") public boolean system;
@@ -202,7 +211,17 @@ public class GitLabComment implements Parcelable {
                 .eyes(counts.getOrDefault("eyes", 0))
                 .build();
         mViewerReactedContents = viewerReacted;
+        mReactionDetails = details;
         return this;
+    }
+
+    // Who reacted with what, as loaded with the note (#377); null when not loaded that way
+    private transient java.util.List<GitLabReaction> mReactionDetails;
+
+    /** Who reacted with what, as loaded with the note; null when it wasn't (#377). */
+    @androidx.annotation.Nullable
+    public java.util.List<GitLabReaction> reactionDetails() {
+        return mReactionDetails;
     }
     public String htmlUrl() { return ""; }
     public String pullRequestUrl() { return mrWebUrl; }
@@ -271,6 +290,9 @@ public class GitLabComment implements Parcelable {
                 suggestions.add(s);
             }
         }
+        // GitLab's word on editing and resolving it, where it gave one (#377, #378)
+        userCanAdmin = (Boolean) in.readValue(Boolean.class.getClassLoader());
+        userCanResolve = (Boolean) in.readValue(Boolean.class.getClassLoader());
     }
 
     @Override
@@ -314,6 +336,8 @@ public class GitLabComment implements Parcelable {
                 dest.writeString(s.toContent);
             }
         }
+        dest.writeValue(userCanAdmin);
+        dest.writeValue(userCanResolve);
     }
 
     @Override

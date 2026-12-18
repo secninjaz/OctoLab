@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "review-list" icon from gitlab-org/gitlab-svgs (MIT), as on GitLab web's release evidence (#386) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- A margin around GitLab's 16-unit icon, as milestone and comments -->
+    <group
+        android:translateX="2"
+        android:translateY="2">
+        <path
+            android:fillColor="#ccffffff"
+            android:fillType="evenOdd"
+            android:pathData="M 9 2.5 a 1 1 0 1 1 -2 0 1 1 0 0 1 2 0 Z m 1.45 -0.5 a 2.5 2.5 0 0 0 -4.9 0 H 3 a 1 1 0 0 0 -1 1 v 12 a 1 1 0 0 0 1 1 h 10 a 1 1 0 0 0 1 -1 V 3 a 1 1 0 0 0 -1 -1 h -2.55 Z M 8 5 H 5.5 V 3.5 h -2 v 11 h 9 v -11 h -2 V 5 H 8 Z M 5 7.75 A 0.75 0.75 0 0 1 5.75 7 h 4.5 a 0.75 0.75 0 0 1 0 1.5 h -4.5 A 0.75 0.75 0 0 1 5 7.75 Z m 0.75 1.75 a 0.75 0.75 0 0 0 0 1.5 h 4.5 a 0.75 0.75 0 0 0 0 -1.5 h -4.5 Z" />
+    </group>
+</vector>

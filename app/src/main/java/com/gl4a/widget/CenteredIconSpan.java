@@ -15,13 +15,36 @@ import androidx.annotation.Nullable;
  */
 public class CenteredIconSpan extends ReplacementSpan {
     private final Drawable mIcon;
+    // The icon's own size, never more than the text's (#383); 0 for the text's size
+    private final int mMaxSize;
+    private final float mScale;
 
     public CenteredIconSpan(@NonNull Drawable icon) {
+        this(icon, false, 1f);
+    }
+
+    /** @param ownSize at the icon's own size where the text is bigger, as a small icon */
+    public CenteredIconSpan(@NonNull Drawable icon, boolean ownSize) {
+        this(icon, ownSize, 1f);
+    }
+
+    /**
+     * {@code scale} times the text's size: for icons whose shape fills less of their box, so
+     * icons side by side look the same size (#382).
+     */
+    public CenteredIconSpan(@NonNull Drawable icon, float scale) {
+        this(icon, false, scale);
+    }
+
+    private CenteredIconSpan(@NonNull Drawable icon, boolean ownSize, float scale) {
         mIcon = icon.mutate();
+        mMaxSize = ownSize ? icon.getIntrinsicHeight() : 0;
+        mScale = scale;
     }
 
     private int size(Paint paint) {
-        return Math.round(paint.getTextSize());
+        int size = Math.round(paint.getTextSize() * mScale);
+        return mMaxSize > 0 ? Math.min(size, mMaxSize) : size;
     }
 
     @Override

@@ -296,8 +296,12 @@ public class ParticipatingListFragment extends LoadingListFragmentBase implement
             boolean keep;
             switch (mFilter) {
                 case FILTER_UNREAD: keep = !entry.read; break;
-                case FILTER_ISSUES: keep = "Issue".equals(type); break;
-                case FILTER_MERGE_REQUESTS: keep = "MergeRequest".equals(type); break;
+                // Through the shared helper (#377): the app stores "Issue" itself
+                // (NotificationsWorker), and an issue sent as "WorkItem" stays one
+                case FILTER_ISSUES: keep = com.gl4a.utils.TargetTypes.isIssue(type); break;
+                case FILTER_MERGE_REQUESTS:
+                    keep = com.gl4a.utils.TargetTypes.isMergeRequest(type);
+                    break;
                 default: keep = true;
             }
             if (keep) result.add(entry);

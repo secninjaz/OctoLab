@@ -267,14 +267,15 @@ public final class Pipelines {
         }
     }
 
-    private static final String STATUS = "detailedStatus { icon text label group }";
+    // Asked as every server takes it (CiStatus.FIELDS, statusGraphQL, #377)
+    private static final String STATUS = CiStatus.FIELDS;
     private static final String JOB_FIELDS =
             "id name status allowFailure duration finishedAt webPath " + STATUS;
 
     /**
-     * The pipeline page's query (GitLab's complexity: 154 with the optional part, 104 without,
-     * measured on GitLab 19.6 and gitlab.com, whose limits are 200 without a token and 250
-     * with). Its {@code %s} is {@link #PIPELINE_OPTIONAL} or nothing.
+     * The pipeline page's query (GitLab's complexity: 163 with the optional part and the
+     * statuses' names (#377), measured on GitLab 19.6 and gitlab.com, whose limits are 200
+     * without a token and 250 with). Its {@code %s} is {@link #PIPELINE_OPTIONAL} or nothing.
      */
     private static final String PIPELINE_QUERY =
             "query($path: ID!, $id: CiPipelineID!) { project(fullPath: $path) {"
@@ -300,7 +301,7 @@ public final class Pipelines {
             + " upstream { id iid path name project { name fullPath } " + STATUS + " }";
 
     /**
-     * The job page's query (complexity 47 with the optional part, 45 without). The project's
+     * The job page's query (complexity 48 with the optional part, #377). The project's
      * ID is for the log (REST).
      */
     private static final String JOB_QUERY =
@@ -328,7 +329,7 @@ public final class Pipelines {
 
     /**
      * The merge request page's pipeline box: its head pipeline's stages and failed jobs, in one
-     * query (GitLab's complexity: 45 with the optional part, 44 without, on GitLab 19.6 and
+     * query (GitLab's complexity: 49 with the optional part (#377), on GitLab 19.6 and
      * gitlab.com, with or without a token; its limits 250 and 200).
      * The head pipeline may be in a fork: its path is GitLab's. Its {@code %s} is
      * {@link #MERGE_REQUEST_PIPELINE_OPTIONAL} or nothing.
@@ -366,13 +367,13 @@ public final class Pipelines {
 
     /**
      * A page of a project's merge requests' pipeline statuses, for the list's rows: one query
-     * per page, $first the page's size (GitLab's complexity: 25 for a page of 25, 63 for 100,
-     * on GitLab 19.6 and gitlab.com).
+     * per page, $first the page's size (GitLab's complexity: 33 for a page of 25, 82 for 100,
+     * on GitLab 19.6 and gitlab.com, #377).
      */
     private static final String MERGE_REQUEST_LIST_QUERY =
             "query($path: ID!, $iids: [String!], $first: Int) { project(fullPath: $path) {"
             + " mergeRequests(iids: $iids, first: $first) { nodes {"
-            + " iid headPipeline { path detailedStatus { icon label } } } } } }";
+            + " iid headPipeline { path " + STATUS + " } } } } }";
 
     /**
      * The head pipelines' statuses of a project's merge requests, by their numbers: only those
@@ -391,7 +392,7 @@ public final class Pipelines {
         variables.put("iids", numbers);
         // GitLab's limit on a page is 100
         variables.put("first", Math.min(100, numbers.size()));
-        return WorkItemWidgets.graphQL(MERGE_REQUEST_LIST_QUERY, variables)
+        return statusGraphQL(MERGE_REQUEST_LIST_QUERY, variables)
                 .map(response -> {
                     Map<Integer, Summary> statuses = new HashMap<>();
                     Map<String, Object> project = child(child(response, "data"), "project");
@@ -435,17 +436,42 @@ public final class Pipelines {
      */
     private static Single<Map<String, Object>> query(String what, String query, String optional,
             Map<String, Object> variables) {
-        String key = Gl4Application.get().getInstanceUrl() + "|" + what;
+        String key = ServiceFactory.currentServer() + "|" + what;
         if (sWithoutOptional.contains(key)) {
-            return WorkItemWidgets.graphQL(String.format(query, ""), variables);
+            return statusGraphQL(String.format(query, ""), variables);
         }
-        return WorkItemWidgets.graphQL(String.format(query, optional), variables)
+        return statusGraphQL(String.format(query, optional), variables)
                 .onErrorResumeNext(error -> {
                     if (!isMissingField(error)) return Single.error(error);
                     DebugLogger.get().log(Gl4Application.LOG_TAG,
                             "CI " + what + ": asked again without the optional fields");
                     sWithoutOptional.add(key);
-                    return WorkItemWidgets.graphQL(String.format(query, ""), variables);
+                    return statusGraphQL(String.format(query, ""), variables);
+                });
+    }
+
+    /**
+     * A query with {@link #STATUS}: when GitLab refuses one of its fields (before 16.4 it has
+     * no name; one day it will drop the deprecated icon, text and group), once more without,
+     * remembered for the server for good (ServerCapabilities, CiStatus.CAPABILITY); a
+     * remembered way that GitLab refuses too (e.g. after an upgrade) is learnt again the same
+     * way, once.
+     */
+    private static Single<Map<String, Object>> statusGraphQL(String query,
+            Map<String, Object> variables) {
+        String server = ServiceFactory.currentServer();
+        String remembered = CiStatus.fieldsOfKey(
+                ServerCapabilities.get(server, CiStatus.CAPABILITY));
+        String fields = remembered != null ? remembered : STATUS;
+        return WorkItemWidgets.graphQL(query.replace(STATUS, fields), variables)
+                .onErrorResumeNext(error -> {
+                    String other = error instanceof ApiRequestException
+                            ? CiStatus.fieldsAfter(error.getMessage()) : null;
+                    if (other == null || other.equals(fields)) return Single.error(error);
+                    DebugLogger.get().log(Gl4Application.LOG_TAG,
+                            "CI status: asked again with " + other);
+                    ServerCapabilities.put(server, CiStatus.CAPABILITY, CiStatus.keyOf(other));
+                    return WorkItemWidgets.graphQL(query.replace(STATUS, other), variables);
                 });
     }
 
@@ -545,7 +571,8 @@ public final class Pipelines {
         job.duration = longOf(node.get("duration"));
         job.finishedAt = string(node, "finishedAt");
         job.webPath = string(node, "webPath");
-        job.detailedStatus = CiStatus.Status.from(node.get("detailedStatus"));
+        job.detailedStatus = CiStatus.Status.from(node.get("detailedStatus"),
+                job.allowFailure);
         job.stage = stage;
         return job;
     }
@@ -652,7 +679,7 @@ public final class Pipelines {
         j.commitPath = string(node, "commitPath");
         j.manualJob = Boolean.TRUE.equals(node.get("manualJob"));
         j.stage = string(child(node, "stage"), "name");
-        j.detailedStatus = CiStatus.Status.from(node.get("detailedStatus"));
+        j.detailedStatus = CiStatus.Status.from(node.get("detailedStatus"), j.allowFailure);
         Map<String, Object> runner = child(node, "runner");
         j.runnerId = idOf(runner != null ? runner.get("id") : null);
         j.runnerDescription = string(runner, "description");

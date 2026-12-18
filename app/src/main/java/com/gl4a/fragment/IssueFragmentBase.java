@@ -140,10 +140,6 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         mRepoName = args.getString("repo");
         mIssue = args.getParcelable("issue");
         mIsCollaborator = args.getBoolean("collaborator");
-        String projectPath = getProjectPath();
-        if (projectPath != null) {
-            Gl4Application.get().setCurrentProjectPath(projectPath);
-        }
         mInitialComment = args.getParcelable("initial_comment");
         args.remove("initial_comment");
 
@@ -251,6 +247,7 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
             mImageGetter.clearHtmlCache();
         }
         mReactionDetailsCache.clear();
+        forgetBodyAwardEmojis();
         super.onRefresh();
     }
 
@@ -278,6 +275,12 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         return getBaseActivity().getRootLayout();
     }
 
+    @androidx.annotation.Nullable
+    @Override
+    public String getMarkdownProjectPath() {
+        return getProjectPath();
+    }
+
     @Override
     protected void setHighlightColors(int colorAttrId, int statusBarColorAttrId) {
         super.setHighlightColors(colorAttrId, statusBarColorAttrId);
@@ -292,8 +295,10 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         inflater.inflate(R.menu.issue_fragment_menu, menu);
 
         MenuItem reactItem = menu.findItem(R.id.react);
-        if (!Gl4Application.get().isAuthorized() || isLocked()) {
+        // canAddReaction: also not where GitLab's data says no, e.g. a locked epic (#378)
+        if (!Gl4Application.get().isAuthorized() || !canAddReaction()) {
             reactItem.setVisible(false);
+            mReactionMenuHelper = null;
         } else {
             inflater.inflate(R.menu.reaction_menu, reactItem.getSubMenu());
             mReactionMenuHelper = new ReactionBar.AddReactionMenuHelper(getActivity(),
@@ -323,6 +328,8 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         mAdapter = new TimelineItemAdapter(getActivity(), mRepoOwner, mRepoName, mIssue.number(),
                 mIssue.pullRequest() != null, true, this);
         mAdapter.setLocked(isLocked());
+        mAdapter.setReactionsAllowed(mReactionsAllowed);
+        mAdapter.setCommentsEditable(canEditComments());
         mAdapter.setProjectPath(getProjectPath());
         return mAdapter;
     }
@@ -414,7 +421,22 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
     }
 
     private boolean isLocked() {
-        return mIssue.locked() && !mIsCollaborator;
+        return mIssue.locked() && !mIsCollaborator || !canComment();
+    }
+
+    /** What the comment box says while commenting isn't possible here. */
+    protected int getCommentLockedHintResId() {
+        return R.string.comment_editor_locked_hint;
+    }
+
+    /** Whether GitLab lets the user comment here; the item's lock decides elsewhere (#377). */
+    protected boolean canComment() {
+        return true;
+    }
+
+    /** Whether the user's own comments offer Edit and Delete here (#377). */
+    protected boolean canEditComments() {
+        return true;
     }
 
     private void updateMentionUsers() {
@@ -426,7 +448,39 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
     }
 
     private void updateCommentLockState() {
-        mBottomSheet.setLocked(isLocked(), R.string.comment_editor_locked_hint);
+        mBottomSheet.setLocked(isLocked(), getCommentLockedHintResId());
+    }
+
+    /** The description's Quote, only while commenting is open (#378). */
+    private void bindDescriptionQuote(TextView descriptionView) {
+        if (!isLocked()) {
+            descriptionView.setCustomSelectionActionModeCallback(
+                    new UiUtils.QuoteActionModeCallback(descriptionView) {
+                @Override
+                public void onTextQuoted(CharSequence text) {
+                    quoteText(text);
+                }
+            });
+        } else {
+            descriptionView.setCustomSelectionActionModeCallback(null);
+        }
+    }
+
+    /**
+     * Commenting became locked once the page knew it (canComment), e.g. from an epic's details:
+     * the comment box, replies, quotes and reactions follow, as when known from the start
+     * (#378).
+     */
+    protected void refreshCommentLock() {
+        if (mBottomSheet != null) updateCommentLockState();
+        if (mAdapter != null) mAdapter.setLocked(isLocked());
+        if (mListHeaderView != null) {
+            ((ReactionBar) mListHeaderView.findViewById(R.id.reactions)).setCallback(this, this);
+            // The description's Quote too
+            bindDescriptionQuote(mListHeaderView.findViewById(R.id.tv_desc));
+        }
+        // The toolbar's Add reaction too (#378)
+        if (getActivity() != null) getActivity().invalidateOptionsMenu();
     }
 
     private void fillData() {
@@ -464,17 +518,7 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
                 loadDescriptionHtml(descriptionView, body);
             }
 
-            if (!isLocked()) {
-                descriptionView.setCustomSelectionActionModeCallback(
-                        new UiUtils.QuoteActionModeCallback(descriptionView) {
-                    @Override
-                    public void onTextQuoted(CharSequence text) {
-                        quoteText(text);
-                    }
-                });
-            } else {
-                descriptionView.setCustomSelectionActionModeCallback(null);
-            }
+            bindDescriptionQuote(descriptionView);
         } else {
             SpannableString noDescriptionString = new SpannableString(getString(R.string.issue_no_description));
             noDescriptionString.setSpan(new StyleSpan(Typeface.ITALIC), 0, noDescriptionString.length(), 0);
@@ -521,13 +565,25 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
     }
 
     // %1$s: the work item's container, "project", or "group" for epics (#312), read as
-    // project; %2$s: " descriptionHtml" when GitLab's stored rendering is wanted too (#366)
+    // project; %2$s: its description and notifications widgets, as the server takes them
+    // (descriptionEditQuery, #377)
     private static final String DESCRIPTION_EDIT_QUERY =
             "query($path: ID!, $iid: String!) { project: %1$s(fullPath: $path) {"
-            + " workItems(iid: $iid) { nodes { widgets {"
-            + " ... on WorkItemWidgetDescription { lastEditedAt lastEditedBy { username name }%2$s }"
-            + " ... on WorkItemWidgetNotifications { subscribed }"
-            + " } } } } }";
+            + " workItems(iid: $iid) { nodes { %2$s } } } }";
+
+    /**
+     * {@link #DESCRIPTION_EDIT_QUERY} for {@code container}, its widgets asked with features
+     * or widgets (#377); with GitLab's stored rendering of the description if {@code withHtml}
+     * (#366).
+     */
+    static String descriptionEditQuery(String container, boolean features, boolean withHtml) {
+        return String.format(DESCRIPTION_EDIT_QUERY, container,
+                com.gl4a.utils.WorkItemFeatures.select(features, false,
+                        com.gl4a.utils.WorkItemFeatures.description(
+                                "lastEditedAt lastEditedBy { username name }"
+                                + (withHtml ? " descriptionHtml" : "")),
+                        com.gl4a.utils.WorkItemFeatures.notifications("subscribed")));
+    }
 
     /** Whether {@link #loadDescriptionEdited} asks GitLab: for issues and epics, not MRs. */
     private boolean asksDescriptionEdited() {
@@ -608,12 +664,14 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         Map<String, Object> variables = new HashMap<>();
         variables.put("path", path);
         variables.put("iid", String.valueOf(iid));
-        Map<String, Object> body = new HashMap<>();
-        body.put("query", String.format(DESCRIPTION_EDIT_QUERY, container,
-                withHtml ? " descriptionHtml" : ""));
-        body.put("variables", variables);
-        return ServiceFactory.getGraphQL(com.gl4a.gitlab.service.GitLabGraphQLService.class)
-                .getDescriptionEdit(body)
+        return com.gl4a.utils.WorkItemWidgets.withWidgets(features -> {
+                    Map<String, Object> body = new HashMap<>();
+                    body.put("query", descriptionEditQuery(container, features, withHtml));
+                    body.put("variables", variables);
+                    return ServiceFactory.getGraphQL(
+                            com.gl4a.gitlab.service.GitLabGraphQLService.class)
+                            .getDescriptionEdit(body);
+                }, response -> response.body() != null ? response.body().errors : null)
                 .map(response -> {
                     DescriptionEdit result = new DescriptionEdit();
                     com.gl4a.gitlab.model.GitLabDescriptionEditResponse payload = response.body();
@@ -624,9 +682,9 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
                     }
                     for (com.gl4a.gitlab.model.GitLabDescriptionEditResponse.WorkItem item
                             : payload.data.project.workItems.nodes) {
-                        if (item == null || item.widgets == null) continue;
+                        if (item == null || item.widgets() == null) continue;
                         for (com.gl4a.gitlab.model.GitLabDescriptionEditResponse.Widget widget
-                                : item.widgets) {
+                                : item.widgets()) {
                             if (widget != null && widget.subscribed != null) {
                                 result.subscribed = widget.subscribed;
                             }
@@ -801,7 +859,7 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
      * GitLab doesn't know (GitLab Free, older versions) fails the whole query, so the shared
      * query, also the edit screen's, asks once more without those (#348).
      */
-    private void loadWorkItemRows() {
+    protected void loadWorkItemRows() {
         String path = getWorkItemContainerPath();
         if (isMergeRequestView() || path == null) {
             return;
@@ -816,7 +874,7 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
                         "Work item details unavailable", error));
     }
 
-    private void showWorkItemRows(com.gl4a.utils.WorkItemWidgets.Fields rows) {
+    protected void showWorkItemRows(com.gl4a.utils.WorkItemWidgets.Fields rows) {
         bindTextRow(R.id.status_container, R.id.tv_status, rows.status);
         bindParentRow(rows.parentTitle, rows.parentUrl);
         if (mIssue.weight == null && rows.weight != null) {
@@ -847,11 +905,25 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         Map<String, Object> variables = new HashMap<>();
         variables.put("path", projectPath);
         variables.put("iid", String.valueOf(mIssue.number()));
-        Map<String, Object> body = new HashMap<>();
-        body.put("query", getDescriptionHtmlQuery());
-        body.put("variables", variables);
-        ServiceFactory.getGraphQL(com.gl4a.gitlab.service.GitLabGraphQLService.class)
-                .getDescriptionHtml(body)
+        // A server without the query's field (an older one): its older query, remembered for
+        // the server for good, so it's asked that way first from then on; if that fails too
+        // (e.g. after an upgrade), the newer one again, once (#377)
+        String fallback = getDescriptionHtmlFallbackQuery();
+        String capability = fallback != null ? getDescriptionHtmlCapability() : null;
+        String server = Gl4Application.get().getInstanceUrl();
+        boolean older = capability != null && com.gl4a.utils.ServerCapabilities.is(server,
+                capability, DESCRIPTION_HTML_OLDER);
+        String first = older ? fallback : getDescriptionHtmlQuery();
+        String other = fallback == null ? null : older ? getDescriptionHtmlQuery() : fallback;
+        descriptionHtmlRequest(first, variables)
+                .flatMap(response -> other != null && needsOtherQuery(response)
+                        ? descriptionHtmlRequest(other, variables).doOnSuccess(again -> {
+                            if (capability != null && !needsOtherQuery(again)) {
+                                com.gl4a.utils.ServerCapabilities.put(server, capability,
+                                        older ? null : DESCRIPTION_HTML_OLDER);
+                            }
+                        })
+                        : io.reactivex.Single.just(response))
                 .map(response -> {
                     com.gl4a.gitlab.model.GitLabDescriptionHtmlResponse payload =
                             response.body();
@@ -869,6 +941,38 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
                                     "Stored description rendering unavailable", error);
                             showDescriptionHtml(descriptionView, markdown, id, null, false);
                         });
+    }
+
+    private static final String DESCRIPTION_HTML_OLDER = "older";
+
+    /** GitLab answered with errors and no data: a field or argument it doesn't have. */
+    private static boolean isRefusedQuery(
+            retrofit2.Response<com.gl4a.gitlab.model.GitLabDescriptionHtmlResponse> response) {
+        return response.body() != null && response.body().data == null
+                && response.body().errors != null;
+    }
+
+    /**
+     * Asked the other way (only where there is one, an epic's): GitLab refused the query, or
+     * answered it with no item, as a group's workItem can for an epic on a server that has it
+     * only as an epic; the same as a refusal, remembered the same way (#377).
+     */
+    private static boolean needsOtherQuery(
+            retrofit2.Response<com.gl4a.gitlab.model.GitLabDescriptionHtmlResponse> response) {
+        if (isRefusedQuery(response)) return true;
+        com.gl4a.gitlab.model.GitLabDescriptionHtmlResponse payload = response.body();
+        return payload != null && payload.data != null && payload.data.project != null
+                && payload.data.project.item == null;
+    }
+
+    private static io.reactivex.Single<retrofit2.Response<
+            com.gl4a.gitlab.model.GitLabDescriptionHtmlResponse>> descriptionHtmlRequest(
+            String query, Map<String, Object> variables) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("query", query);
+        body.put("variables", variables);
+        return ServiceFactory.getGraphQL(com.gl4a.gitlab.service.GitLabGraphQLService.class)
+                .getDescriptionHtml(body);
     }
 
     /**
@@ -913,6 +1017,24 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
     }
 
     /**
+     * The same as {@link #getDescriptionHtmlQuery} for servers without one of its fields,
+     * asked when GitLab answers that one with errors and no data; null for none.
+     */
+    @androidx.annotation.Nullable
+    protected String getDescriptionHtmlFallbackQuery() {
+        return null;
+    }
+
+    /**
+     * The name under which a server's need for {@link #getDescriptionHtmlFallbackQuery} is
+     * remembered for good (ServerCapabilities, #377); null not to remember it.
+     */
+    @androidx.annotation.Nullable
+    protected String getDescriptionHtmlCapability() {
+        return null;
+    }
+
+    /**
      * The issue's or MR's project path: from owner/repo, or, when opened from a cross-project
      * list with only a project ID, from its web URL (namespace/repo before "/-/"). Notes are
      * rendered against it so their references link to the right project (#197).
@@ -922,24 +1044,9 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         // The web URL first: it's the project's current path. owner/repo can be an old one, from
         // a link to a moved or renamed project (Nulide/findmydevice → fmd-foss/fmd-android); the
         // REST API follows those redirects, but the markdown API answers 404, so no note got its
-        // links (#199)
-        String webUrl = mIssue != null ? mIssue.webUrl : null;
-        if (webUrl != null) {
-            List<String> segments = android.net.Uri.parse(webUrl).getPathSegments();
-            int dash = segments.indexOf("-");
-            // A group's page (an epic, #312) has no project to render against
-            if (!segments.isEmpty() && "groups".equals(segments.get(0))) {
-                return null;
-            }
-            if (dash >= 2) {
-                return android.text.TextUtils.join("/", segments.subList(0, dash));
-            }
-        }
-        if (!android.text.TextUtils.isEmpty(mRepoOwner)
-                && !android.text.TextUtils.isEmpty(mRepoName)) {
-            return mRepoOwner + "/" + mRepoName;
-        }
-        return null;
+        // links (#199); the shared rule (#378)
+        return ApiHelpers.markdownProjectPath(mIssue != null ? mIssue.webUrl : null,
+                mRepoOwner, mRepoName);
     }
 
     /** Subclasses override to true when displaying a merge request rather than an issue. */
@@ -954,8 +1061,31 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
                 : service.getIssueAwardEmojis(mIssue.projectId, mIssue.iid, 1, 100);
     }
 
-    private void loadIssueBodyReactions(ReactionBar bar) {
-        loadBodyAwardEmojis(false).map(ApiHelpers::throwOnFailure)
+    // The description's reactions, asked once and shared by its reaction bar and the React
+    // menu, which both asked GitLab for them as the page opened (#378)
+    private Single<Response<List<GitLabAwardEmoji>>> mBodyAwardEmojis;
+
+    /**
+     * The description's reactions: one request, its answer shared by every caller until the
+     * page is refreshed or they change; asked again after a failure. {@code bypassCache}: a
+     * new request.
+     */
+    private Single<Response<List<GitLabAwardEmoji>>> bodyAwardEmojis(boolean bypassCache) {
+        if (bypassCache || mBodyAwardEmojis == null) {
+            mBodyAwardEmojis = loadBodyAwardEmojis(bypassCache)
+                    .doOnError(error -> mBodyAwardEmojis = null)
+                    .cache();
+        }
+        return mBodyAwardEmojis;
+    }
+
+    /** The description's reactions are to be asked again, e.g. once the page knows them. */
+    protected void forgetBodyAwardEmojis() {
+        mBodyAwardEmojis = null;
+    }
+
+    protected void loadIssueBodyReactions(ReactionBar bar) {
+        bodyAwardEmojis(false).map(ApiHelpers::throwOnFailure)
                 .compose(RxUtils::doInBackground)
                 .subscribe(emojis -> {
                     Map<String, Integer> counts = new HashMap<>();
@@ -1027,13 +1157,9 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
 
     @Override
     public Single<List<GitLabReaction>> loadReactionDetails(ReactionBar.Item item, boolean bypassCache) {
-        // Load award emojis for the issue/MR body itself (shown in the reaction popup)
-        GitLabAwardEmojiService service = ServiceFactory.get(GitLabAwardEmojiService.class, bypassCache);
-        boolean isMR = mIssue.pullRequest() != null;
-        Single<Response<List<GitLabAwardEmoji>>> request = isMR
-                ? service.getMergeRequestAwardEmojis(mIssue.projectId, mIssue.iid, 1, 100)
-                : loadBodyAwardEmojis(bypassCache);
-        return request.map(response -> {
+        // The issue's, MR's or epic's own reactions (the popup and the React menu): the same
+        // answer as its reaction bar's, not asked again (#378)
+        return bodyAwardEmojis(bypassCache).map(response -> {
             List<GitLabReaction> result = new java.util.ArrayList<>();
             if (response.isSuccessful() && response.body() != null) {
                 for (GitLabAwardEmoji e : response.body()) {
@@ -1048,7 +1174,25 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
 
     @Override
     public boolean canAddReaction() {
-        return !isLocked();
+        return !isLocked() && mReactionsAllowed;
+    }
+
+    // Whether GitLab's data allows reactions here (#378)
+    private boolean mReactionsAllowed = true;
+
+    /**
+     * GitLab's data says reactions can't be added here, e.g. an epic whose discussion is
+     * locked: the reaction buttons go, on the item and its comments, as on GitLab web (#378).
+     */
+    protected void setReactionsAllowed(boolean allowed) {
+        if (mReactionsAllowed == allowed) return;
+        mReactionsAllowed = allowed;
+        if (mListHeaderView != null) {
+            ((ReactionBar) mListHeaderView.findViewById(R.id.reactions)).setCallback(this, this);
+        }
+        if (mAdapter != null) mAdapter.setReactionsAllowed(allowed);
+        // The toolbar's Add reaction too (#378)
+        if (getActivity() != null) getActivity().invalidateOptionsMenu();
     }
 
     @Override
@@ -1058,26 +1202,22 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         HashMap<String, Object> body = new HashMap<>();
         // Map reaction content to GitLab emoji name
         body.put("name", mapContentToEmojiName(content));
-        return service.addIssueAwardEmoji(mIssue.projectId, mIssue.iid, body)
-                .map(response -> {
-                    if (!response.isSuccessful() || response.body() == null) {
-                        throw new RuntimeException("Failed to add reaction: HTTP " + response.code());
-                    }
-                    GitLabAwardEmoji emoji = response.body();
-                    GitLabReaction r = new GitLabReaction();
-                    r.id = emoji.id;
-                    r.name = emoji.name;
-                    r.user = emoji.user;
-                    return r;
-                })
+        // GitLab's reason when it refuses; one there already gets its real ID (#378)
+        return com.gl4a.utils.RestReactions.added(
+                        service.addIssueAwardEmoji(mIssue.projectId, mIssue.iid, body),
+                        (String) body.get("name"),
+                        Single.defer(() -> loadReactionDetails(item, true)))
                 .compose(RxUtils::doInBackground);
     }
 
     @Override
     public Single<Boolean> deleteReaction(ReactionBar.Item item, long reactionId) {
         GitLabAwardEmojiService service = ServiceFactory.get(GitLabAwardEmojiService.class, false);
-        return service.deleteIssueAwardEmoji(mIssue.projectId, mIssue.iid, reactionId)
-                .map(r -> r.isSuccessful() || r.code() == 404)
+        // Gone already counts as done; GitLab's reason when it refuses; never by an ID that
+        // isn't GitLab's (#378)
+        return com.gl4a.utils.RestReactions.removed(reactionId,
+                        id -> service.deleteIssueAwardEmoji(mIssue.projectId, mIssue.iid, id),
+                        Single.defer(() -> loadReactionDetails(item, true)))
                 .compose(RxUtils::doInBackground);
     }
 
@@ -1107,40 +1247,30 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         GitLabAwardEmojiService service = ServiceFactory.get(GitLabAwardEmojiService.class, false);
         HashMap<String, Object> body = new HashMap<>();
         body.put("name", mapContentToEmojiName(content));
-        return service.addIssueNoteAwardEmoji(mIssue.projectId, mIssue.iid, comment.id(), body)
-                .map(response -> {
-                    if (!response.isSuccessful() || response.body() == null) {
-                        throw new RuntimeException("Failed to add reaction: HTTP " + response.code());
-                    }
-                    GitLabAwardEmoji emoji = response.body();
-                    GitLabReaction r = new GitLabReaction();
-                    r.id = emoji.id; r.name = emoji.name; r.user = emoji.user;
-                    return r;
-                })
+        // GitLab's reason when it refuses; one there already gets its real ID (#378)
+        return com.gl4a.utils.RestReactions.added(
+                        service.addIssueNoteAwardEmoji(mIssue.projectId, mIssue.iid,
+                                comment.id(), body),
+                        (String) body.get("name"),
+                        Single.defer(() -> loadReactionDetails(comment, true)))
                 .compose(RxUtils::doInBackground);
     }
 
     @Override
     public Single<Boolean> deleteReaction(GitLabComment comment, long reactionId) {
         GitLabAwardEmojiService service = ServiceFactory.get(GitLabAwardEmojiService.class, false);
-        return service.deleteIssueNoteAwardEmoji(mIssue.projectId, mIssue.iid, comment.id(), reactionId)
-                .map(r -> r.isSuccessful() || r.code() == 404)
+        // Gone already counts as done; GitLab's reason when it refuses; never by an ID that
+        // isn't GitLab's (#378)
+        return com.gl4a.utils.RestReactions.removed(reactionId,
+                        id -> service.deleteIssueNoteAwardEmoji(mIssue.projectId, mIssue.iid,
+                                comment.id(), id),
+                        Single.defer(() -> loadReactionDetails(comment, true)))
                 .compose(RxUtils::doInBackground);
     }
 
     protected static String mapContentToEmojiName(String content) {
-        if (content == null) return "thumbsup";
-        switch (content) {
-            case "+1":      return "thumbsup";
-            case "-1":      return "thumbsdown";
-            case "laugh":   return "laughing";
-            case "hooray":  return "tada";
-            case "heart":   return "heart";
-            case "confused":return "confused";
-            case "rocket":  return "rocket";
-            case "eyes":    return "eyes";
-            default:        return content;
-        }
+        // The shared table (GitLabReaction)
+        return GitLabReaction.emojiNameOf(content);
     }
 
     @Override
@@ -1148,6 +1278,8 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         // Only handle updates for the issue/MR body itself.
         // Comment reaction changes share the same cache but must not touch the issue bar.
         if (item != IssueFragmentBase.this) return;
+        // Changed: asked again next time (#378)
+        forgetBodyAwardEmojis();
         loadIssue(true);
         if (mListHeaderView != null) {
             ReactionBar bar = mListHeaderView.findViewById(R.id.reactions);

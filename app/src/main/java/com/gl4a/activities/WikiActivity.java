@@ -63,11 +63,21 @@ public class WikiActivity extends WebViewerActivity {
                         .map(com.gl4a.utils.ApiHelpers::throwOnFailure))
                 .compose(makeLoaderSingle(0, false))
                 .subscribe(page -> {
-                    // Rendered HTML; make any root-relative links/images absolute so they open
-                    // and load from the instance.
-                    String base = com.gl4a.Gl4Application.get().getInstanceUrl();
-                    String html = page.content() != null ? page.content() : "";
-                    html = html.replaceAll("(href|src)=\"/(?!/)", "$1=\"" + base + "/");
+                    // Its pictures at their own addresses, not GitLab's blank placeholder, as
+                    // in comments, and relative pictures and links made absolute against the
+                    // page's own address on the screen's account's server: root-relative
+                    // ("/group/project/-/wikis/uploads/…") and page-relative ones; with the
+                    // app's file:// base they led nowhere (#378)
+                    String server = com.gl4a.utils.ScreenAccount.serverOf(WikiActivity.this);
+                    String html = com.gl4a.utils.HtmlAddresses.absolute(
+                            com.gl4a.utils.HtmlAddresses.withImageSources(
+                                    page.content() != null ? page.content() : "", true),
+                            server != null ? server + "/" + mUserLogin + "/" + mRepoName
+                                    + "/-/wikis/" + mWikiPageFeed.getId() : null);
+                    // Its videos as the app's tile, opening in its player: the web view's own
+                    // player downloaded each one whole, twice, on every opening (#378)
+                    // Both lazy: the page scrolls itself
+                    html = com.gl4a.utils.HtmlAddresses.withVideoTiles(html, true);
                     mWikiPageFeed.setContent(html);
                     onDataReady();
                 }, this::handleLoadFailure);
@@ -97,7 +107,18 @@ public class WikiActivity extends WebViewerActivity {
     @Override
     protected String generateHtml(String cssTheme, boolean addTitleHeader) {
         String title = addTitleHeader ? getDocumentTitle() : null;
-        return wrapWithMarkdownStyling(mWikiPageFeed.getContent(), cssTheme, title);
+        // Its pictures at their own size, as in a posted comment, only scaled down (#378)
+        // Its pictures and video tiles loaded only as they come near the view: the page scrolls
+        // itself (HtmlAddresses.withNearViewLoading, #378)
+        return wrapWithMarkdownStyling(
+                com.gl4a.utils.HtmlAddresses.withNearViewLoading(mWikiPageFeed.getContent(),
+                        com.gl4a.utils.ScreenAccount.serverOf(this)),
+                cssTheme, title)
+                // Its "#x" links (the table of contents) go to their heading within the page,
+                // GitLab's user-content-x, by the shared rule (HeadingAnchors, #378)
+                .replace("</body>", "<script>" + com.gl4a.utils.MarkdownStyle.IMAGE_SIZE_SCRIPT
+                        + com.gl4a.utils.HeadingAnchors.LINK_SCRIPT
+                        + "</script></body>");
     }
 
     @Override

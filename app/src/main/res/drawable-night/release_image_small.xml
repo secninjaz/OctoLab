@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "container-image" icon from gitlab-org/gitlab-svgs (MIT), as on GitLab web's release assets (Images) (#386) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- A margin around GitLab's 16-unit icon, as milestone and comments -->
+    <group
+        android:translateX="2"
+        android:translateY="2">
+        <path
+            android:fillColor="#ccffffff"
+            android:fillType="evenOdd"
+            android:pathData="M 8.38 1.103 a 0.75 0.75 0 0 0 -0.76 0 L 0.37 5.353 a 0.75 0.75 0 0 0 0 1.294 l 7.25 4.25 a 0.75 0.75 0 0 0 0.76 0 l 7.25 -4.25 a 0.75 0.75 0 0 0 0 -1.294 l -7.25 -4.25 Z M 8 9.381 2.233 6 8 2.62 13.767 6 8 9.38 Z m -6.87 -0.028 a 0.75 0.75 0 0 0 -0.76 1.294 l 7.25 4.25 a 0.75 0.75 0 0 0 0.76 0 l 7.25 -4.25 a 0.75 0.75 0 0 0 -0.76 -1.294 L 8 13.381 1.13 9.353 Z" />
+    </group>
+</vector>

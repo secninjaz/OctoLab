@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab Sans (gitlab_sans) in medium (500), for what Android shows in medium, which
+     sans-serif-medium was before (buttons, tabs, titles); bold stays GitLab's bold (#379). -->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedAttribute">
+    <font
+        android:font="@font/gitlab_sans_w500"
+        android:fontStyle="normal"
+        android:fontWeight="500"
+        app:font="@font/gitlab_sans_w500"
+        app:fontStyle="normal"
+        app:fontWeight="500" />
+    <font
+        android:font="@font/gitlab_sans_w600"
+        android:fontStyle="normal"
+        android:fontWeight="600"
+        app:font="@font/gitlab_sans_w600"
+        app:fontStyle="normal"
+        app:fontWeight="600" />
+</font-family>

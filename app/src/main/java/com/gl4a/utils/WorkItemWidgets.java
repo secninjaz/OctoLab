@@ -16,11 +16,11 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import io.reactivex.Single;
+import io.reactivex.functions.Function;
 
 /**
  * THE work item fields GitLab shows beside an issue (#344, #348): status, parent, weight,
@@ -30,6 +30,9 @@ import io.reactivex.Single;
  * <p>
  * A widget type GitLab doesn't know (GitLab Free, older versions) fails the whole query, so
  * it's asked once more without the paid tiers' widgets: parent and dates still come.
+ * <p>
+ * Also THE way to send any query that asks for a work item's widgets ({@link #withWidgets}):
+ * with GitLab's {@code features} or its older {@code widgets}, as the server takes them (#377).
  */
 public final class WorkItemWidgets {
     // Widget types, as GitLab names them in a work item's widgets and an item type's definition
@@ -49,32 +52,27 @@ public final class WorkItemWidgets {
     private WorkItemWidgets() {
     }
 
-    // %s: the work item's container, "project", or "group" for epics (#312), read as project
+    // %1$s: the work item's container, "project", or "group" for epics (#312), read as
+    // project; %2$s: its widgets' part, as the server takes it (WorkItemFeatures, #377)
     private static final String QUERY =
-            "query($path: ID!, $iid: String!) { project: %s(fullPath: $path) {"
-            + " workItems(iid: $iid) { nodes { id widgets { type"
-            + " ... on WorkItemWidgetStatus { status { id name } }"
-            + " ... on WorkItemWidgetHierarchy { parent { id title webUrl } }"
-            + " ... on WorkItemWidgetWeight { weight }"
-            + " ... on WorkItemWidgetIteration { iteration { id title startDate dueDate } }"
-            + " ... on WorkItemWidgetStartAndDueDate { startDate dueDate }"
-            + " ... on WorkItemWidgetHealthStatus { healthStatus }"
-            + " } } } } }";
+            "query($path: ID!, $iid: String!) { project: %1$s(fullPath: $path) {"
+            + " workItems(iid: $iid) { nodes { id %2$s } } } }";
 
-    // The same, without the paid tiers' widgets: when GitLab doesn't know one of those
-    // (GitLab Free, older versions), parent and dates still show
-    private static final String FREE_QUERY =
-            "query($path: ID!, $iid: String!) { project: %s(fullPath: $path) {"
-            + " workItems(iid: $iid) { nodes { id widgets { type"
-            + " ... on WorkItemWidgetHierarchy { parent { id title webUrl } }"
-            + " ... on WorkItemWidgetStartAndDueDate { startDate dueDate }"
-            + " } } } } }";
+    /**
+     * {@link #QUERY} for {@code container}, its widgets asked with features or widgets. Without
+     * {@code paid}, without the paid tiers' widgets: when GitLab doesn't know one of those
+     * (GitLab Free, older versions), parent and dates still show.
+     */
+    static String fieldsQuery(String container, boolean features, boolean paid) {
+        String widgets = WorkItemFeatures.select(features, true, rowParts(paid));
+        return String.format(QUERY, container, widgets);
+    }
 
     /** A work item's fields as GitLab answered; null fields weren't set or weren't answered. */
     public static class Fields {
         /** The work item's global ID, for changing it. */
         public String workItemId;
-        /** The widget types it has, e.g. {@link #STATUS}. */
+        /** The widget types it has of those asked for, e.g. {@link #STATUS}. */
         public final Set<String> types = new HashSet<>();
         public String statusId;
         public String status;
@@ -95,7 +93,17 @@ public final class WorkItemWidgets {
      * {@code path}, with GitLab's paid widgets where it has them.
      */
     public static Single<Fields> load(String container, String path, int iid) {
-        return query(String.format(QUERY, container), path, iid)
+        String server = com.gl4a.ServiceFactory.currentServer();
+        Single<Map<String, Object>> free = withWidgets(features -> query(
+                fieldsQuery(container, features, false), path, iid),
+                answer -> answer.get("errors"));
+        // A server that doesn't know the paid tiers' widgets (GitLab Free, older versions):
+        // asked without them from then on, not twice for every work item (#378)
+        if (ServerCapabilities.is(server, PAID_WIDGETS, NONE)) {
+            return free.map(WorkItemWidgets::fieldsOf);
+        }
+        return withWidgets(features -> query(fieldsQuery(container, features, true), path, iid),
+                        response -> response.get("errors"))
                 // GitLab answered with errors and no data: a widget it doesn't have; once more
                 // without the paid tiers' ones
                 .flatMap(response -> {
@@ -103,11 +111,73 @@ public final class WorkItemWidgets {
                         DebugLogger.get().log("API", "Work item query: GitLab answered with"
                                 + " errors: " + response.get("errors"));
                     }
-                    return response.get("data") == null
-                            ? query(String.format(FREE_QUERY, container), path, iid)
-                            : Single.just(response);
+                    if (response.get("data") != null) return Single.just(response);
+                    if (anySchemaError(response.get("errors"))) {
+                        ServerCapabilities.put(server, PAID_WIDGETS, NONE);
+                    }
+                    return free;
                 })
                 .map(WorkItemWidgets::fieldsOf);
+    }
+
+    /** What's remembered of a server that doesn't know the paid tiers' widgets (#378). */
+    static final String PAID_WIDGETS = "work_item_paid_widgets";
+    static final String NONE = "none";
+
+    /** Whether GitLab's errors say a field or type doesn't exist (ServerCapabilities). */
+    static boolean anySchemaError(@Nullable Object errors) {
+        if (!(errors instanceof List)) return ServerCapabilities.isSchemaError(errors);
+        for (Object error : (List<?>) errors) {
+            if (ServerCapabilities.isSchemaError(error)) return true;
+        }
+        return false;
+    }
+
+    /** The server's address, for what's remembered of it: the work's account's (#378). */
+    private static String server() {
+        return ServiceFactory.currentServer();
+    }
+
+    /**
+     * Whether queries ask this server for a work item's widgets with {@code features} rather
+     * than {@code widgets} (#377): see {@link WorkItemFeatures}.
+     */
+    public static boolean usesFeatures() {
+        return WorkItemFeatures.usesFeatures(server());
+    }
+
+    /**
+     * After an answer to a query built {@code features} or not: when GitLab said that way
+     * doesn't exist (its {@code errors}, or a refusal's message), it's remembered for the
+     * server and true is returned: ask once more the other way (#377).
+     */
+    public static boolean switchIfMissing(@Nullable Object errors, boolean features) {
+        if (!WorkItemFeatures.saysMissing(errors, features)) return false;
+        WorkItemFeatures.remember(server(), !features);
+        DebugLogger.get().log("API", "Work items: GitLab has no "
+                + (features ? "features" : "widgets") + "; asked again with "
+                + (features ? "widgets" : "features"));
+        return true;
+    }
+
+    /**
+     * THE way to send a query that asks for a work item's widgets (#377): {@code request}
+     * builds and sends it, with {@code features} or {@code widgets} as the server takes them
+     * ({@link WorkItemFeatures}); when GitLab says that way doesn't exist, it's sent once more
+     * the other way, remembered for the server. {@code errorsOf}: GitLab's errors in an answer.
+     */
+    public static <T> Single<T> withWidgets(Function<Boolean, Single<T>> request,
+            Function<T, Object> errorsOf) {
+        return Single.defer(() -> {
+            boolean features = usesFeatures();
+            Single<T> otherWay = Single.defer(() -> request.apply(!features));
+            return request.apply(features)
+                    .flatMap(answer -> switchIfMissing(errorsOf.apply(answer), features)
+                            ? otherWay : Single.just(answer))
+                    .onErrorResumeNext(error -> error instanceof ApiRequestException
+                            && switchIfMissing(error.getMessage(), features)
+                            ? otherWay : Single.error(error));
+        });
     }
 
     private static Single<Map<String, Object>> query(String query, String path, int iid) {
@@ -152,14 +222,40 @@ public final class WorkItemWidgets {
         if (!(nodes instanceof List)) {
             return fields;
         }
-        for (Object node : (List<?>) nodes) {
+        return fieldsOf((List<?>) nodes, fields);
+    }
+
+    /**
+     * The fields of a work item GitLab answered for in another query, its widgets asked as in
+     * {@link #fieldsQuery} (a group's own work item, #377): read the same way.
+     */
+    public static Fields fieldsOfWorkItem(@Nullable Map<String, Object> workItem) {
+        return fieldsOf(workItem != null ? java.util.Collections.singletonList(workItem)
+                : java.util.Collections.emptyList(), new Fields());
+    }
+
+    /** The widget parts of {@link #fieldsQuery}, for a query that asks them with more. */
+    public static WorkItemFeatures.Part[] rowParts(boolean paid) {
+        WorkItemFeatures.Part parent = WorkItemFeatures.hierarchy("parent { id title webUrl }");
+        WorkItemFeatures.Part dates = WorkItemFeatures.startAndDueDate("startDate dueDate");
+        return paid
+                ? new WorkItemFeatures.Part[] {
+                        WorkItemFeatures.status("status { id name }"),
+                        parent,
+                        WorkItemFeatures.weight("weight"),
+                        WorkItemFeatures.iteration("iteration { id title startDate dueDate }"),
+                        dates,
+                        WorkItemFeatures.healthStatus("healthStatus") }
+                : new WorkItemFeatures.Part[] { parent, dates };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Fields fieldsOf(List<?> nodes, Fields fields) {
+        for (Object node : nodes) {
             if (!(node instanceof Map)) continue;
             fields.workItemId = stringOf(((Map<String, Object>) node).get("id"));
-            Object widgets = ((Map<String, Object>) node).get("widgets");
-            if (!(widgets instanceof List)) continue;
-            for (Object w : (List<?>) widgets) {
-                if (!(w instanceof Map)) continue;
-                Map<String, Object> widget = (Map<String, Object>) w;
+            // Its widgets, either way GitLab was asked (#377)
+            for (Map<String, Object> widget : WorkItemFeatures.widgetsOf(node)) {
                 String type = stringOf(widget.get("type"));
                 if (type != null) {
                     fields.types.add(type);
@@ -213,16 +309,19 @@ public final class WorkItemWidgets {
         public final ArrayList<String> parentTypes = new ArrayList<>();
     }
 
+    // The project's work item types, the issue's picked by its icon (WorkItemFeatures
+    // .issueTypeNode): GitLab deprecates asking for it by name: ISSUE (19.0, #377)
     private static final String DEFINITIONS_QUERY =
             "query($path: ID!) { project(fullPath: $path) { userPermissions { adminIssue }"
-            + " workItemTypes(name: ISSUE) { nodes { widgetDefinitions { type"
-            + " ... on WorkItemWidgetDefinitionHierarchy { allowedParentTypes { nodes { name } } }"
+            + " workItemTypes { nodes { name iconName widgetDefinitions { type"
+            + " ... on WorkItemWidgetDefinitionHierarchy {"
+            + " allowedParentTypes { nodes { name iconName } } }"
             + " } } } } }";
 
     // Older versions without the hierarchy's definition: the widgets without parents
     private static final String DEFINITIONS_PLAIN_QUERY =
             "query($path: ID!) { project(fullPath: $path) { userPermissions { adminIssue }"
-            + " workItemTypes(name: ISSUE) { nodes { widgetDefinitions { type } } } } }";
+            + " workItemTypes { nodes { name iconName widgetDefinitions { type } } } } }";
 
     // Older still, without work item types: only what REST can set
     private static final String PERMISSIONS_QUERY =
@@ -249,14 +348,14 @@ public final class WorkItemWidgets {
         Definitions definitions = new Definitions();
         definitions.canSetMetadata = Boolean.TRUE.equals(
                 at(response, "data", "project", "userPermissions", "adminIssue"));
-        Object types = at(response, "data", "project", "workItemTypes", "nodes");
-        if (!(types instanceof List)) {
-            return definitions;
-        }
-        for (Object type : (List<?>) types) {
-            Object widgets = type instanceof Map
-                    ? ((Map<String, Object>) type).get("widgetDefinitions") : null;
-            if (!(widgets instanceof List)) continue;
+        // The issue type's, of all the project's types (#377)
+        Map<String, Object> issueType = WorkItemFeatures.issueTypeNode(
+                at(response, "data", "project", "workItemTypes", "nodes"));
+        if (issueType != null) {
+            Object widgets = issueType.get("widgetDefinitions");
+            if (!(widgets instanceof List)) {
+                return definitions;
+            }
             definitions.typesKnown = true;
             for (Object w : (List<?>) widgets) {
                 if (!(w instanceof Map)) continue;
@@ -267,12 +366,15 @@ public final class WorkItemWidgets {
                 Object parents = at((Map<String, Object>) w, "allowedParentTypes", "nodes");
                 if (!(parents instanceof List)) continue;
                 for (Object parent : (List<?>) parents) {
-                    String parentName = parent instanceof Map
-                            ? stringOf(((Map<String, Object>) parent).get("name")) : null;
-                    if (parentName != null) {
-                        // "Epic" → EPIC, "Key Result" → KEY_RESULT, as work item searches take it
-                        definitions.parentTypes.add(
-                                parentName.trim().toUpperCase(Locale.US).replace(' ', '_'));
+                    if (!(parent instanceof Map)) continue;
+                    // As work item searches take it, by the type's icon, which stays when an
+                    // instance renames its types (#377): "work-item-epic" → EPIC; by its
+                    // name without one: "Key Result" → KEY_RESULT
+                    String parentType = WorkItemFeatures.issueTypeOf(
+                            stringOf(((Map<String, Object>) parent).get("iconName")),
+                            stringOf(((Map<String, Object>) parent).get("name")));
+                    if (parentType != null) {
+                        definitions.parentTypes.add(parentType);
                     }
                 }
             }

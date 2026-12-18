@@ -184,9 +184,6 @@ public class RepositoryActivity extends BaseFragmentPagerActivity implements
         mSelectedRef = extras.getString("ref");
         mInitialPage = extras.getInt("initial_page", -1);
         mInitialPath = extras.getString("initial_path");
-        if (mRepoOwner != null && mRepoName != null) {
-            Gl4Application.get().setCurrentProjectPath(mRepoOwner + "/" + mRepoName);
-        }
     }
 
     @Override
@@ -231,7 +228,9 @@ public class RepositoryActivity extends BaseFragmentPagerActivity implements
 
     private String getBookmarkUrl() {
         if (mRepository == null) {
-            return Gl4Application.get().getInstanceUrl() + "/" + mRepoOwner + "/" + mRepoName;
+            // None while it closes for a gone account (#378)
+            String server = com.gl4a.utils.ScreenAccount.serverOf(this);
+            return server != null ? server + "/" + mRepoOwner + "/" + mRepoName : null;
         }
         String url = mRepository.htmlUrl();
         String ref = getCurrentRef();
@@ -352,8 +351,10 @@ public class RepositoryActivity extends BaseFragmentPagerActivity implements
                 menu.removeItem(R.id.search);
                 menu.removeItem(R.id.zip_download);
             }
-            com.gl4a.utils.BookmarkActions.prepareMenu(this, menu, new com.gl4a.utils.BookmarkActions.Target(
-                    BookmarksProvider.Columns.TYPE_REPO, getBookmarkUrl(),
+            String bookmarkUrl = getBookmarkUrl();
+            com.gl4a.utils.BookmarkActions.prepareMenu(this, menu, bookmarkUrl == null ? null
+                    : new com.gl4a.utils.BookmarkActions.Target(
+                    BookmarksProvider.Columns.TYPE_REPO, bookmarkUrl,
                     bookmarkName(), getCurrentRef(), mRepository.id, mRepository.avatarUrl));
         }
 
@@ -392,17 +393,22 @@ public class RepositoryActivity extends BaseFragmentPagerActivity implements
                             mRepository.displayName(), getCurrentRef()));
                 }
                 return true;
-            case R.id.bookmark:
-                return com.gl4a.utils.BookmarkActions.onMenuItemSelected(this, item,
-                        new com.gl4a.utils.BookmarkActions.Target(
-                                BookmarksProvider.Columns.TYPE_REPO, getBookmarkUrl(),
+            case R.id.bookmark: {
+                String bookmarkUrl = getBookmarkUrl();
+                return bookmarkUrl != null && com.gl4a.utils.BookmarkActions.onMenuItemSelected(
+                        this, item, new com.gl4a.utils.BookmarkActions.Target(
+                                BookmarksProvider.Columns.TYPE_REPO, bookmarkUrl,
                                 bookmarkName(), getCurrentRef(),
                                 mRepository != null ? mRepository.id : 0,
                                 mRepository != null ? mRepository.avatarUrl : null));
+            }
             case R.id.zip_download: {
                 // The API archive with the account token; the web link needs a browser login
                 // and failed for private projects (#245)
-                final String zipUrl = com.gl4a.Gl4Application.get().getApiBaseUrl() + "projects/"
+                // On this screen's server, also in split screen (#378)
+                String server = com.gl4a.utils.ScreenAccount.serverOf(this);
+                if (server == null) return true;
+                final String zipUrl = server + "/api/v4/projects/"
                         + mRepository.id() + "/repository/archive.zip?sha="
                         + Uri.encode(getCurrentRef());
                 DownloadUtils.enqueueAuthenticatedDownload(this, zipUrl,

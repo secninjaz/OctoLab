@@ -66,6 +66,105 @@ public abstract class EventListFragment extends PagedDataBaseFragment<GitLabEven
         // The feed's timeline line (#287)
         view.addItemDecoration(com.gl4a.widget.TimelineLineDecoration.forFeed(
                 view.getContext(), null));
+        // Your scroll goes on after the pages the list loaded by itself (#377): one swipe that
+        // reaches the end loads the next, also when the end was already partly in view
+        view.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    mAutoLoads.scrolled();
+                } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    continueAtEnd(recyclerView);
+                }
+            }
+
+            @Override
+            public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+                if (dy > 0) continueAtEnd(recyclerView);
+            }
+        });
+    }
+
+    // What the list loaded by itself (Issues kept on the device, #377)
+    private final com.gl4a.utils.EmptyPageAutoLoads mAutoLoads =
+            new com.gl4a.utils.EmptyPageAutoLoads();
+    // The end came into view after the most pages loaded by itself: it waits for your scroll
+    private boolean mWaitingForScroll;
+    private static final String STATE_AUTO_LOADS = "event_list_auto_loads";
+    private static final String STATE_WAITING = "event_list_waiting";
+
+    /**
+     * Whether this list is one of the Activity screen's, whose type filter may be kept on the
+     * device (Issues, #377), and so limits what it loads by itself. Other event lists as before.
+     */
+    protected boolean usesActivityFilter() {
+        return false;
+    }
+
+    /** Whether what the list loads by itself is limited now: Activity with Issues (#377). */
+    private boolean limitsLoads() {
+        return usesActivityFilter() && com.gl4a.utils.ActivityFeedOptions.filtersOnDevice();
+    }
+
+    @Override
+    public void onCreate(android.os.Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // Kept when the phone turns, so it doesn't load more by itself than before (#377)
+        if (savedInstanceState != null) {
+            mAutoLoads.restore(savedInstanceState.getIntArray(STATE_AUTO_LOADS));
+            mWaitingForScroll = savedInstanceState.getBoolean(STATE_WAITING);
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(android.os.Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putIntArray(STATE_AUTO_LOADS, mAutoLoads.state());
+        outState.putBoolean(STATE_WAITING, mWaitingForScroll);
+    }
+
+    @Override
+    public void onRefresh() {
+        mAutoLoads.reset();
+        setWaiting(false);
+        super.onRefresh();
+    }
+
+    /**
+     * The list's end came into view. With Issues kept on the device (#377), at most
+     * EmptyPageAutoLoads.MAX pages by itself since your last scroll, whatever they showed;
+     * then "Scroll for more" until you scroll. Other filters and lists as before.
+     */
+    @Override
+    public void onScrolledToFooter() {
+        if (limitsLoads() && hasNextPage() && !mAutoLoads.mayLoad()) {
+            setWaiting(true);
+            return;
+        }
+        setWaiting(false);
+        super.onScrolledToFooter();
+    }
+
+    /** Your swipe reached the end while the list waits: the next page, without a second one. */
+    private void continueAtEnd(RecyclerView recyclerView) {
+        if (mWaitingForScroll && mAutoLoads.hasScrolled()
+                && !recyclerView.canScrollVertically(1)) {
+            onScrolledToFooter();
+        }
+    }
+
+    private void setWaiting(boolean waiting) {
+        mWaitingForScroll = waiting;
+        setFooterWaiting(waiting);
+    }
+
+    /**
+     * A page with nothing to show (Issues kept on the device, #377) but more after it isn't
+     * "No events": the list and its footer stay, the spinner or "Scroll for more".
+     */
+    @Override
+    protected boolean hasMoreToLoad() {
+        return limitsLoads() && hasNextPage();
     }
 
     @Override

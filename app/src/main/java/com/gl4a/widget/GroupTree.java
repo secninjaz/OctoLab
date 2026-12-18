@@ -106,7 +106,13 @@ public class GroupTree implements View.OnClickListener {
     }
 
     private static final String PREF_SORT_BY_ACTIVITY = "group_tree_sort_by_activity";
-    private static final int ACTIVITY_BATCH = 50;
+    /**
+     * What one group's activity costs of GitLab's query complexity, and the rest of the query,
+     * measured on gitlab.com: 50 groups a query (752) were refused whole beyond 16 groups
+     * signed in (13 signed out), and every group was then asked with REST (#378).
+     */
+    private static final int ACTIVITY_COST = 15;
+    private static final int ACTIVITY_BASE = 2;
 
     /** Remembered sort for group trees and the Groups list: name (default) or activity (#175). */
     public static boolean isSortByActivity(android.content.Context context) {
@@ -138,7 +144,8 @@ public class GroupTree implements View.OnClickListener {
     /**
      * Sorts groups by latest activity, newest first, like projects (#175). GitLab can't order
      * groups by activity, so a group's activity is its most recently active project at any
-     * depth, fetched for up to 50 groups per GraphQL request (aliased group(fullPath:) fields);
+     * depth, fetched for as many groups per GraphQL request as GitLab takes (aliased
+     * group(fullPath:) fields, GraphQLLimits: 16 signed in, 13 signed out);
      * falls back to one REST request per group. Groups without projects go last.
      */
     public static Single<List<GitLabGroup>> sortByActivity(List<GitLabGroup> groups,
@@ -156,9 +163,12 @@ public class GroupTree implements View.OnClickListener {
     private static void fillActivityViaGraphQL(List<GitLabGroup> groups) {
         com.gl4a.gitlab.service.GitLabGraphQLService service =
                 ServiceFactory.getGraphQL(com.gl4a.gitlab.service.GitLabGraphQLService.class);
-        for (int start = 0; start < groups.size(); start += ACTIVITY_BATCH) {
+        // As many as GitLab takes in one query (#378)
+        int perQuery = com.gl4a.utils.GraphQLLimits.aliasesPerQuery(ACTIVITY_COST,
+                ACTIVITY_BASE);
+        for (int start = 0; start < groups.size(); start += perQuery) {
             List<GitLabGroup> batch = groups.subList(start,
-                    Math.min(start + ACTIVITY_BATCH, groups.size()));
+                    Math.min(start + perQuery, groups.size()));
             StringBuilder query = new StringBuilder("query {");
             for (int i = 0; i < batch.size(); i++) {
                 String path = pathOf(batch.get(i)).replace("\\", "").replace("\"", "");

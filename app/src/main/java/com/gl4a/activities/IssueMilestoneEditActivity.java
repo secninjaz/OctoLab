@@ -167,6 +167,8 @@ public class IssueMilestoneEditActivity extends BasePagerActivity implements
 
         MarkdownPreviewWebView preview = findViewById(R.id.preview);
         preview.setEditText(mDescriptionView);
+        // Formatted against the milestone's project; a group's has none (#378)
+        preview.setProjectPath(mRef != null && !mRef.group ? mRef.path : null);
 
         CoordinatorLayout rootLayout = getRootLayout();
         // accept_fab is an IssueStateTrackingFloatingActionButton; cast to the unrelated

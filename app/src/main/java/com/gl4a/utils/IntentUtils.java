@@ -274,11 +274,20 @@ public class IntentUtils {
     }
 
     public static void startNewTask(@NonNull Context context, @NonNull Intent intent) {
+        inOwnTask(intent);
+        intent.putExtra(EXTRA_NEW_TASK, true);
+        context.startActivity(intent);
+    }
+
+    /**
+     * Makes {@code intent} open in a task of its own (#378). Only the task: unlike a detached
+     * screen ({@link #startNewTask}), the screen keeps its Up arrow and Detach.
+     */
+    public static Intent inOwnTask(@NonNull Intent intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-        intent.putExtra(EXTRA_NEW_TASK, true);
-        context.startActivity(intent);
+        return intent;
     }
 
     public static boolean isNewTaskIntent(@Nullable Intent intent) {

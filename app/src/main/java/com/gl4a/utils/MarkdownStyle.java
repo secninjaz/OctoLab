@@ -81,7 +81,7 @@ public final class MarkdownStyle {
     private static final String CODE_FONT_FILE_URL = "file:///android_asset/" + CODE_FONT_ASSET;
     /**
      * Where any other page finds it: a page with a web base URL, or none, may not load the
-     * app's files, so its web view answers this address (codeFontResponse). The host is the
+     * app's files, so its web view answers this address (fontResponse). The host is the
      * one Android reserves for an app's own files (androidx.webkit's WebViewAssetLoader).
      */
     private static final String CODE_FONT_WEB_URL =
@@ -199,13 +199,61 @@ public final class MarkdownStyle {
      * @param extraCss rules for this place only, e.g. the preview's padding; may be empty
      */
     public static String webViewPage(Context context, String html, String extraCss) {
+        return webViewPage(context, html, extraCss, null);
+    }
+
+    /**
+     * {@link #webViewPage(Context, String, String)}, its lazy pictures
+     * (HtmlAddresses.withImageSources(String, boolean)) and video tiles loaded only as they
+     * come near the view when {@code nearViewServer}, the server of the screen's account, is
+     * given (HtmlAddresses.withNearViewLoading, #378): only for a web view that scrolls itself.
+     */
+    public static String webViewPage(Context context, String html, String extraCss,
+            @androidx.annotation.Nullable String nearViewServer) {
+        boolean lazy = nearViewServer != null;
         String body = html.replaceAll("(?i)<table\\b", "<div class=\"table-scroll\"><table")
                 .replaceAll("(?i)</table>", "</table></div>");
-        // Where its wide blocks are, so a fast swipe on one isn't taken by tabs (#353)
-        return "<html><head><style>" + of(context).webViewCss() + extraCss
+        // Videos as the app's tile, opening in its player: the web view's own player
+        // downloaded each one whole, on every showing (#378)
+        body = HtmlAddresses.withVideoTiles(body, lazy);
+        // Its lazy pictures and tiles loaded only as they come near the view (#378)
+        if (lazy) body = HtmlAddresses.withNearViewLoading(body, nearViewServer);
+        // Pictures from other servers are asked without the page's address, as the app asks
+        // them for posted comments (#378)
+        // The script says where its wide blocks are, so a fast swipe on one isn't taken by tabs
+        // (#353), sizes its pictures as a posted comment's (IMAGE_SIZE_SCRIPT, #378), and takes
+        // its "#x" links to their heading within the page (HeadingAnchors, #378)
+        return "<html><head><meta name=\"referrer\" content=\"no-referrer\"><style>"
+                + of(context).webViewCss() + extraCss
                 + "</style></head><body>" + body
-                + "<script>" + SidewaysDrags.BLOCKS_SCRIPT + "</script></body></html>";
+                // Pictures sized first, so the wide blocks are measured after them
+                + "<script>" + IMAGE_SIZE_SCRIPT + HeadingAnchors.LINK_SCRIPT
+                + SidewaysDrags.BLOCKS_SCRIPT
+                + "</script></body></html>";
     }
+
+    /**
+     * THE size of a picture in a web view of GitLab's HTML (#378): its own, one of its pixels to
+     * one of the screen's, as Android text shows it in a posted comment
+     * (HttpImageGetter.fitToWidth), and only scaled down to the width ({@code max-width:100%;
+     * height:auto} in {@link #webViewCss}). A web view lays out in CSS pixels, one per dp, so a
+     * picture took devicePixelRatio times its size, e.g. a small project logo across the whole
+     * width, blurry. Its width is set once it has loaded, from its own size; GitLab's width and
+     * height attributes hold its place until then, as in a posted comment they're not used. A
+     * picture given only a height (e.g. a badge, #297) keeps it, as before.
+     */
+    public static final String IMAGE_SIZE_SCRIPT = "(function(){"
+            + "var r=window.devicePixelRatio||1;"
+            // Not a placeholder waiting to come near the view (HtmlAddresses.loadedNearTheView)
+            + "function fit(i){if(i.naturalWidth>0&&!i.hasAttribute('"
+            + HtmlAddresses.NEAR_VIEW_SRC + "')"
+            + "&&!(i.hasAttribute('height')&&!i.hasAttribute('width')))"
+            + "i.style.width=(i.naturalWidth/r)+'px';}"
+            + "var all=document.getElementsByTagName('img');"
+            + "for(var k=0;k<all.length;k++){var i=all[k];"
+            + "i.addEventListener('load',function(e){fit(e.target);});"
+            + "if(i.complete)fit(i);}"
+            + "})();";
 
     /**
      * The web view's stylesheet: the same look as the Android text, as CSS, for GitLab's HTML
@@ -214,9 +262,11 @@ public final class MarkdownStyle {
      */
     public String webViewCss() {
         String textRgb = Color.red(text) + "," + Color.green(text) + "," + Color.blue(text);
-        StringBuilder css = new StringBuilder()
+        StringBuilder css = new StringBuilder(AppFonts.webFontFaceCss())
                 .append("body{font-size:").append(dp(bodyTextPx)).append("px")
-                .append(";font-family:sans-serif;background:transparent;color:").append(css(text))
+                // GitLab's text font, GitLab Sans, as on GitLab web (#379)
+                .append(";font-family:").append(AppFonts.CSS_FAMILY)
+                .append(";background:transparent;color:").append(css(text))
                 .append(";margin:0;padding:0;overflow:hidden;overflow-wrap:break-word}")
                 // Blocks one blank line apart, as Android text lays them out
                 .append("p,ul,ol,blockquote,pre,.markdown-alert,details{margin:0 0 ")
@@ -465,11 +515,17 @@ public final class MarkdownStyle {
     }
 
     /**
-     * The code font for a web view whose page isn't loaded from the app's assets, when
-     * {@code url} asks for it (codeCss); otherwise null, for the web view to load it as before.
+     * GitLab's fonts for a web view, when {@code url} asks for one: the code font for a page
+     * that isn't loaded from the app's assets (codeCss), and the text font, GitLab Sans, for
+     * any page (AppFonts.webFontFaceCss, #379); otherwise null, for the web view to load it as
+     * before.
      */
     @Nullable
-    public static WebResourceResponse codeFontResponse(Context context, Uri url) {
+    public static WebResourceResponse fontResponse(Context context, Uri url) {
+        WebResourceResponse textFont = AppFonts.webFontResponse(context, url);
+        if (textFont != null) {
+            return textFont;
+        }
         if (!CODE_FONT_WEB_URL.equals(url.toString())) {
             return null;
         }

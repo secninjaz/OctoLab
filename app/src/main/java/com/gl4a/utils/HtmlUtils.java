@@ -89,6 +89,8 @@ public class HtmlUtils {
         builder.append("-");
         builder.append(cssTheme);
         builder.append(".css' rel='stylesheet' type='text/css'/>");
+        // GitLab's text font, GitLab Sans, which the stylesheets name (#379)
+        builder.append("<style>").append(AppFonts.webFontFaceCss()).append("</style>");
     }
 
     /**
@@ -615,6 +617,11 @@ public class HtmlUtils {
             c.drawRect(left, centerY - mHeight / 2, right, centerY + mHeight / 2, p);
             p.setColor(paintColor);
         }
+    }
+
+    /** GitLab's HTML with each picture at its own address (HtmlAddresses, #378). */
+    public static String withImageSources(String html) {
+        return HtmlAddresses.withImageSources(html);
     }
 
     /**

@@ -21,13 +21,9 @@ import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Point;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.media.MediaMetadataRetriever;
 import android.os.AsyncTask;
 import android.os.Handler;
 import android.text.Html.ImageGetter;
@@ -84,15 +80,6 @@ public class HttpImageGetter {
     private static final int MAX_EMBEDDED_IMAGE_BYTES = 2 * 1024 * 1024;
     /** Image source for a video's thumbnail: this prefix, then the video's URL. */
     public static final String VIDEO_THUMBNAIL_PREFIX = "octolab-video-thumbnail:";
-    private static final Object VIDEO_FRAME_LOCK = new Object();
-    /** First frames by video URL, so rebinding a comment doesn't fetch them again. */
-    private static final LruCache<String, Bitmap> sVideoFrames = new LruCache<String, Bitmap>(
-            8 * 1024 * 1024) {
-        @Override
-        protected int sizeOf(String key, Bitmap value) {
-            return value.getByteCount();
-        }
-    };
 
     /** GitLab's rendering of a note or description as it was shown, see {@link #sRendered}. */
     private static final class Rendered {
@@ -183,6 +170,13 @@ public class HttpImageGetter {
         }
     }
 
+    /** A video's play tile without its first frame, which couldn't be read. */
+    private static class FramelessTileDrawable extends LoadedBitmapDrawable {
+        FramelessTileDrawable(Resources res, Bitmap bitmap) {
+            super(res, bitmap);
+        }
+    }
+
     private static class PlaceholderDrawable extends DrawableWrapperCompat implements Runnable {
         private final String mUrl;
         private final ObjectInfo mInfo;
@@ -209,9 +203,36 @@ public class HttpImageGetter {
         @Override
         public void run() {
             setDrawable(mLoadedImage);
-            setBounds(0, 0, mLoadedImage.getIntrinsicWidth(), mLoadedImage.getIntrinsicHeight());
+            // Pictures, GIFs and video thumbnails alike: no wider than the text (#378)
+            mInfo.fitToWidth(this, mLoadedImage);
             mInfo.invalidateViewsForNewDrawable();
         }
+    }
+
+    /**
+     * {@code image} shown in {@code target} (itself, or the placeholder it was loaded into)
+     * at its own size, scaled down to {@code maxWidth}, keeping its shape (#378). The
+     * placeholder passes its size on to the image only when its own size changes, so a
+     * picture loaded again into a placeholder already at that size (its note shown again,
+     * e.g. scrolled back to) kept its own, full size: a wide GIF ran past the card, cut on
+     * the right, and over the text below. The image always gets the placeholder's size.
+     * Whether the size changed.
+     */
+    static boolean fitToWidth(Drawable target, Drawable image, int maxWidth) {
+        int width = image.getIntrinsicWidth();
+        int height = image.getIntrinsicHeight();
+        if (width > maxWidth && width > 0) {
+            height = Math.max(1, Math.round(height * (maxWidth / (float) width)));
+            width = maxWidth;
+        }
+        android.graphics.Rect old = target.getBounds();
+        boolean changed = !(old.left == 0 && old.top == 0 && old.right == width
+                && old.bottom == height);
+        if (changed) target.setBounds(0, 0, width, height);
+        if (target != image && !image.getBounds().equals(target.getBounds())) {
+            image.setBounds(target.getBounds());
+        }
+        return changed;
     }
 
     private class ObjectInfo implements ImageGetter {
@@ -237,6 +258,11 @@ public class HttpImageGetter {
         private ImageGetterAsyncTask mTask;
         private boolean mHasStartedImageLoad;
         private boolean mResumed = true;
+        // Pictures to load again once their server's wait is over (reloadWhenWaitIsOver)
+        final Set<PlaceholderDrawable> mWaitingImages = new java.util.LinkedHashSet<>();
+        boolean mWaitingReloadPosted;
+        // Their loads under way, cancelled with the text or the screen (main thread only)
+        final List<ImageGetterAsyncTask> mReloadTasks = new ArrayList<>();
 
         void bind(TextView view, String html) {
             addView(view);
@@ -323,6 +349,19 @@ public class HttpImageGetter {
             mHasStartedImageLoad = true;
         }
 
+        /** No more loading again after a wait: the pending one dropped, those under way cancelled. */
+        void cancelReloads() {
+            mHandler.removeCallbacksAndMessages(this);
+            synchronized (mWaitingImages) {
+                mWaitingImages.clear();
+                mWaitingReloadPosted = false;
+            }
+            for (ImageGetterAsyncTask task : mReloadTasks) {
+                task.cancel(true);
+            }
+            mReloadTasks.clear();
+        }
+
         void unbind(TextView view) {
             removeView(view);
         }
@@ -354,6 +393,78 @@ public class HttpImageGetter {
                     mBitmaps.add(new WeakReference<>(bd.getBitmap()));
                 }
             }
+        }
+
+        /** The placeholders of the text it shows now. */
+        List<PlaceholderDrawable> shownPlaceholders() {
+            List<PlaceholderDrawable> shown = new ArrayList<>();
+            for (ImageSpan span : getImageSpans()) {
+                Drawable d = span.getDrawable();
+                if (d instanceof PlaceholderDrawable) shown.add((PlaceholderDrawable) d);
+            }
+            return shown;
+        }
+
+        /**
+         * Like {@link #onImageLoadDone} for pictures loaded again after a wait, without
+         * touching the others: those already shown keep running.
+         */
+        void onReloaded(List<PlaceholderDrawable> placeholders) {
+            List<PlaceholderDrawable> shown = shownPlaceholders();
+            for (PlaceholderDrawable phd : placeholders) {
+                if (!shown.contains(phd)) continue;
+                Drawable d = phd.getDrawable();
+                if (d instanceof GifDrawable) {
+                    GifDrawable gd = (GifDrawable) d;
+                    if (mResumed) {
+                        gd.start();
+                    }
+                    mGifs.add(new GifInfo(gd, mViewRefs));
+                } else if (d instanceof LoadedBitmapDrawable) {
+                    mBitmaps.add(new WeakReference<>(((BitmapDrawable) d).getBitmap()));
+                }
+            }
+        }
+
+        /**
+         * THE width a loaded image is shown at in a note: its own, scaled down to the width of
+         * the text showing it (the comment card's), keeping its shape (#378). Still images were
+         * decoded at under the screen's width, and video thumbnails at half of it, but a GIF
+         * was shown at its full size, so a wide one ran past the card and its right side was
+         * cut. Before the text is laid out (a note rendered ahead of scrolling, #152), the
+         * screen's width, then fitted again once it has one ({@link #refit}). Whether the
+         * size changed.
+         */
+        boolean fitToWidth(Drawable target, Drawable image) {
+            int max = 0;
+            for (TextView view : views()) {
+                int available = view.getWidth() - view.getTotalPaddingLeft()
+                        - view.getTotalPaddingRight();
+                if (available > 0 && (max == 0 || available < max)) max = available;
+            }
+            if (max <= 0) max = mMaxWidth;
+            return HttpImageGetter.fitToWidth(target, image, max);
+        }
+
+        /**
+         * Fits the note's loaded images, data-URI ones too, to the width of the text showing
+         * it now, e.g. once it's laid out or its width changed (#378). Whether any changed.
+         */
+        boolean refit() {
+            boolean changed = false;
+            for (ImageSpan span : getImageSpans()) {
+                Drawable d = span.getDrawable();
+                if (d instanceof PlaceholderDrawable) {
+                    PlaceholderDrawable placeholder = (PlaceholderDrawable) d;
+                    Drawable loaded = placeholder.getDrawable();
+                    if (loaded != null && loaded == placeholder.mLoadedImage) {
+                        changed |= fitToWidth(placeholder, loaded);
+                    }
+                } else if (d instanceof LoadedBitmapDrawable) {
+                    changed |= fitToWidth(d, d);
+                }
+            }
+            return changed;
         }
 
         void invalidateViewsForNewDrawable() {
@@ -406,6 +517,7 @@ public class HttpImageGetter {
                 mTask.cancel(true);
                 mTask = null;
             }
+            cancelReloads();
             mHtml = null;
             mServerRendered = false;
             mServerAttempts = 0;
@@ -414,6 +526,8 @@ public class HttpImageGetter {
         }
 
         private void apply(CharSequence text) {
+            // Its images at the width of the views it's shown in now (#378)
+            refit();
             int visibility = TextUtils.isEmpty(text) ? View.GONE : View.VISIBLE;
             for (int i = 0; i < mViewRefs.size(); i++) {
                 TextView view = mViewRefs.get(i).get();
@@ -448,6 +562,7 @@ public class HttpImageGetter {
             if (!alreadyPresent) {
                 mViewRefs.add(new WeakReference<>(view));
             }
+            fitOnWidthChange(view);
         }
 
         private void removeView(TextView view) {
@@ -511,17 +626,22 @@ public class HttpImageGetter {
     private final Drawable mLoadingDrawable;
     private final Drawable mErrorDrawable;
     private final OkHttpClient mClient;
+    // The account of the screen it shows notes on, taken once when it's made: its pictures,
+    // video thumbnails and web view images go as that account, whichever is active later
+    // (#378)
+    @androidx.annotation.Nullable private final String mAccount;
 
     private final Context mContext;
 
     private final int mMaxWidth;
     private final int mMaxHeight;
 
-    private boolean mDestroyed;
+    private volatile boolean mDestroyed;
 
     public HttpImageGetter(Context context) {
         mContext = context;
-        mClient = ServiceFactory.getImageHttpClient();
+        mAccount = ScreenAccount.loginOf(context);
+        mClient = ServiceFactory.getImageHttpClient(mAccount);
 
         WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
         final Point size = new Point();
@@ -544,8 +664,10 @@ public class HttpImageGetter {
 
     /**
      * Sets the project whose notes this renders, so GitLab links #N, !N and commit references
-     * against it (#197). Without it the app-wide current project is used, which is unset, or
-     * another project's, when an issue was opened from a cross-project list.
+     * against it (#197), from the screen that shows them (ApiHelpers.markdownProjectPath).
+     * Without it none is sent: an app-wide "current project" was, which could be another
+     * screen's, on another server, and GitLab answered 404 before the note was formatted
+     * again without it (#378).
      */
     public void setProjectPath(String projectPath) {
         mProjectPath = projectPath;
@@ -578,12 +700,19 @@ public class HttpImageGetter {
         if (mPrerender != null) {
             mPrerender.dispose();
         }
+        mDestroyed = true;
+        // Nothing left waiting to run: the screen isn't kept for a wait's length (#378)
+        mHandler.removeCallbacksAndMessages(null);
         for (ObjectInfo info : mObjectInfos.values()) {
+            if (info.mTask != null) {
+                info.mTask.cancel(true);
+                info.mTask = null;
+            }
+            info.cancelReloads();
             info.discardLoadedImages();
         }
         mObjectInfos.clear();
         mMarkdownApiInProgress.clear();
-        mDestroyed = true;
     }
 
     public void encode(final Context context, final Object id, final String html) {
@@ -715,11 +844,20 @@ public class HttpImageGetter {
         }
     }
 
+    /**
+     * The server of the screen's account, which its notes are formatted on and their
+     * addresses completed with, taken from the account it was made with, never the active
+     * one at the time (#378). Without an account (no screen's), the active one's.
+     */
+    @androidx.annotation.Nullable
+    private String server() {
+        // Null for a screen whose account is gone: nothing is rendered or asked (#378)
+        return ScreenAccount.serverFor(mAccount);
+    }
+
     /** The key of a note's or description's kept rendering, see {@link #sRendered}. */
     private String renderedKey(Object id, String markdown) {
-        String projectPath = mProjectPath != null ? mProjectPath
-                : com.gl4a.Gl4Application.get().getCurrentProjectPath();
-        return com.gl4a.Gl4Application.get().getInstanceUrl() + '\n' + projectPath + '\n' + id
+        return server() + '\n' + mProjectPath + '\n' + id
                 + '\n' + markdown.length() + ':' + markdown.hashCode();
     }
 
@@ -785,10 +923,10 @@ public class HttpImageGetter {
      */
     private io.reactivex.Single<Boolean> applyKeptRendering(ObjectInfo info, String markdown,
             Object id, Rendered kept, boolean embedImages) {
+        if (server() == null) return io.reactivex.Single.just(false);
         mMarkdownApiInProgress.add(id);
         return applyServerHtml(info, io.reactivex.Single.just(kept.html), id, false,
-                com.gl4a.Gl4Application.get().getInstanceUrl(),
-                com.gl4a.Gl4Application.get().getAuthToken(), kept.storedHtml != null)
+                server(), kept.storedHtml != null)
                 // On the main thread, as applyServerHtml ends there
                 .flatMap(applied -> applied || mDestroyed
                         ? io.reactivex.Single.just(applied)
@@ -927,15 +1065,14 @@ public class HttpImageGetter {
      */
     private io.reactivex.Single<Boolean> requestServerHtml(ObjectInfo info, String markdown,
             Object id, boolean embedImages) {
+        if (server() == null) return io.reactivex.Single.just(false);
         if (info.mStoredHtml == null) {
             return renderOnServer(info, markdown, id, embedImages);
         }
         mMarkdownApiInProgress.add(id);
         info.mServerAttempts++;
         io.reactivex.Single<Boolean> stored = applyServerHtml(info,
-                io.reactivex.Single.just(info.mStoredHtml), id, embedImages,
-                com.gl4a.Gl4Application.get().getInstanceUrl(),
-                com.gl4a.Gl4Application.get().getAuthToken(), true);
+                io.reactivex.Single.just(info.mStoredHtml), id, embedImages, server(), true);
         if (markdown == null) {
             return stored;
         }
@@ -954,19 +1091,22 @@ public class HttpImageGetter {
      */
     private io.reactivex.Single<Boolean> renderOnServer(ObjectInfo info, String markdown,
             Object id, boolean embedImages) {
+        if (server() == null) return io.reactivex.Single.just(false);
         mMarkdownApiInProgress.add(id);
         info.mServerAttempts++;
-        final String instanceUrl = com.gl4a.Gl4Application.get().getInstanceUrl();
-        final String tok = com.gl4a.Gl4Application.get().getAuthToken();
+        // The screen's account's server and service, whichever account is active by the
+        // time it's sent or answered (#378)
+        final String instanceUrl = server();
         final Map<String, Object> reqBody = new java.util.HashMap<>();
         reqBody.put("text", markdown);
         reqBody.put("gfm", true);
-        final String projectPath = mProjectPath != null ? mProjectPath
-                : com.gl4a.Gl4Application.get().getCurrentProjectPath();
+        // The project of what it shows, set by its screen; none when it has none (a group's
+        // item), never another screen's (#378)
+        final String projectPath = mProjectPath;
         if (projectPath != null) reqBody.put("project", projectPath);
 
         GitLabMarkdownService markdownService =
-                ServiceFactory.get(GitLabMarkdownService.class, false);
+                ServiceFactory.getAs(GitLabMarkdownService.class, false, mAccount);
         io.reactivex.Single<String> rendered = markdownService
                 .render(reqBody)
                 // An unknown project (e.g. an old path) fails the whole request: render without
@@ -991,7 +1131,7 @@ public class HttpImageGetter {
                     }
                     return response.body().html;
                 });
-        return applyServerHtml(info, rendered, id, embedImages, instanceUrl, tok, false)
+        return applyServerHtml(info, rendered, id, embedImages, instanceUrl, false)
                 // On the main thread, as applyServerHtml ends there
                 .doOnSuccess(applied -> {
                     if (!applied) {
@@ -1008,33 +1148,25 @@ public class HttpImageGetter {
      */
     private io.reactivex.Single<Boolean> applyServerHtml(ObjectInfo info,
             io.reactivex.Single<String> rawHtmlSingle, Object id, boolean embedImages,
-            String instanceUrl, String tok, boolean stored) {
+            String instanceUrl, boolean stored) {
         return rawHtmlSingle
                 .map(rawHtml -> {
                     // Runs on IO thread — safe to do blocking image fetches here.
                     if (rawHtml.isEmpty()) {
                         return new android.util.Pair<String, CharSequence>("", null);
                     }
-                    // Fix lazy-loading: swap data-src → src, make relative absolute.
-                    String html = rawHtml
-                            .replaceAll("src=\"data:[^\"]*\"([^>]*?)data-src=\"([^\"]+)\"",
-                                    "src=\"$2\"$1")
-                            .replaceAll("data-src=\"([^\"]+)\"([^>]*?)src=\"data:[^\"]*\"",
-                                    "src=\"$1\"$2")
-                            .replaceAll("\\s*data-src=\"[^\"]*\"", "")
-                            .replaceAll("\\s*data-canonical-src=\"[^\"]*\"", "")
+                    // Fix lazy-loading: swap data-src → src (shared), make relative absolute.
+                    String html = HtmlUtils.withImageSources(rawHtml)
                             .replaceAll("\\s*data-sourcepos=\"[^\"]*\"", "")
                             .replaceAll("\\s*dir=\"[^\"]*\"", "")
                             .replaceAll("\\s*decoding=\"[^\"]*\"", "")
                             // GitLab's stored rendering writes newlines as &#x000A;, which the
                             // HTML parser dropped, joining the words at a line break (#254)
                             .replaceAll("(?i)&#x0*a;|&#0*10;", "\n");
-                    // Make relative src absolute.
-                    html = html.replaceAll("src=\"(/[^\"]+)\"",
-                            "src=\"" + instanceUrl + "$1\"");
-                    // GitLab's stored rendering links root-relative (/group/project/-/issues/1)
-                    html = html.replaceAll("href=\"(/[^/\"][^\"]*)\"",
-                            "href=\"" + instanceUrl + "$1\"");
+                    // Relative pictures and links (GitLab's stored rendering links
+                    // root-relative, /group/project/-/issues/1) made absolute on the screen's
+                    // account's server, in the shared place (#378)
+                    html = HtmlAddresses.absolute(html, instanceUrl + "/");
 
                     // Embed all instance images as data URIs so they display immediately
                     // without any further async loading or auth complexity.
@@ -1049,14 +1181,11 @@ public class HttpImageGetter {
                     while (imgM.find()) {
                         String prefix = imgM.group(1);
                         String imgUrl = imgM.group(2);
-                        // Rewrite /uploads/ and /-/raw/ to API endpoints first.
-                        imgUrl = imgUrl.replaceAll(
-                                "/-/project/(\\d+)/uploads/",
-                                "/api/v4/projects/$1/uploads/");
-                        imgUrl = rewriteRawUrl(imgUrl, instanceUrl);
+                        // Attachments and repository files are asked for at their API
+                        // address by the image client (PictureAddresses, #378)
                         // Fetch and embed, unless rendering ahead of scrolling (#202): then the
                         // image loads from its URL, with the token, once the note is shown.
-                        String dataUri = embedImages ? fetchAsDataUri(imgUrl, tok) : null;
+                        String dataUri = embedImages ? fetchAsDataUri(imgUrl) : null;
                         if (dataUri != null) {
                             imgM.appendReplacement(imgSb,
                                     java.util.regex.Matcher.quoteReplacement(
@@ -1212,8 +1341,12 @@ public class HttpImageGetter {
             @Override
             public android.webkit.WebResourceResponse shouldInterceptRequest(
                     android.webkit.WebView v, android.webkit.WebResourceRequest req) {
-                // GitLab's code font for code, as on GitLab web (#365)
-                return MarkdownStyle.codeFontResponse(mContext, req.getUrl());
+                // GitLab's code font for code, as on GitLab web (#365), and its text font,
+                // GitLab Sans (#379)
+                android.webkit.WebResourceResponse font =
+                        MarkdownStyle.fontResponse(mContext, req.getUrl());
+                // Pictures on the GitLab server go as the account, like all others (#378)
+                return font != null ? font : WebViewImages.intercept(v, req, mAccount);
             }
         });
         // Transparent, so the content sits on whatever is behind it (a timeline card, the
@@ -1229,6 +1362,8 @@ public class HttpImageGetter {
         // the whole view into sight, which jumped back to its top (#251)
         wvTable.setFocusableInTouchMode(false);
         keepSidewaysDragsInWebView(wvTable);
+        // Its "#x" links bring their heading on screen in the list (HeadingAnchors, #378)
+        WebViewAnchors.attach(wvTable);
         wvTable.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         // Shown again when scrolled back to, or re-bound: keep what's there, with any section
         // expanded and table scrolled, instead of loading it again (#251)
@@ -1241,7 +1376,8 @@ public class HttpImageGetter {
         reserveHeight(wvTable, knownHeight != null ? knownHeight : 0);
         rememberWebViewHeight(wvTable);
         wvTable.setTag(com.gl4a.R.id.wv_table, wrapped);
-        wvTable.loadDataWithBaseURL(null, wrapped, "text/html", "utf-8", null);
+        // New content (a recycled row, a reload): its pictures get their own asking again
+        WebViewImages.loadPage(wvTable, null, wrapped, "text/html");
     }
 
     /**
@@ -1316,20 +1452,7 @@ public class HttpImageGetter {
         SidewaysDrags.keep(webView, () -> markRowTapped(webView));
     }
 
-    private String rewriteRawUrl(String url, String instanceUrl) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                java.util.regex.Pattern.quote(instanceUrl)
-                        + "/([^/\"]+)/([^/\"]+)/-/raw/([^/\"?]+)/([^\"?]+)")
-                .matcher(url);
-        if (m.find()) {
-            String fp = m.group(4).replace("/", "%2F");
-            return instanceUrl + "/api/v4/projects/" + m.group(1) + "%2F" + m.group(2)
-                    + "/repository/files/" + fp + "/raw?ref=" + m.group(3);
-        }
-        return url;
-    }
-
-    private String fetchAsDataUri(String urlStr, String tok) {
+    private String fetchAsDataUri(String urlStr) {
         try {
             HttpUrl url = HttpUrl.parse(urlStr);
             if (url == null) return null;
@@ -1384,6 +1507,45 @@ public class HttpImageGetter {
         }
     }
 
+    /** A note's text view's one listener fitting its images to its width (#378). */
+    private static final class FitOnWidthChange implements View.OnLayoutChangeListener {
+        HttpImageGetter mGetter;
+
+        @Override
+        public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                int oldLeft, int oldTop, int oldRight, int oldBottom) {
+            if (right - left == oldRight - oldLeft || mGetter == null || mGetter.mDestroyed) {
+                return;
+            }
+            HttpImageGetter getter = mGetter;
+            // After this layout: fitting sets the text again, which lays it out again
+            v.post(() -> getter.refitShownIn((TextView) v));
+        }
+    }
+
+    /** Fits the images of the note {@code view} shows when its width changes (#378). */
+    private void fitOnWidthChange(TextView view) {
+        Object tag = view.getTag(R.id.image_fit_listener);
+        FitOnWidthChange listener;
+        if (tag instanceof FitOnWidthChange) {
+            listener = (FitOnWidthChange) tag;
+        } else {
+            listener = new FitOnWidthChange();
+            view.setTag(R.id.image_fit_listener, listener);
+            view.addOnLayoutChangeListener(listener);
+        }
+        listener.mGetter = this;
+    }
+
+    private void refitShownIn(TextView view) {
+        if (mDestroyed) return;
+        for (ObjectInfo info : mObjectInfos.values()) {
+            if (info.views().contains(view) && info.refit()) {
+                info.invalidateViewsForNewDrawable();
+            }
+        }
+    }
+
     private ObjectInfo findOrCreateInfo(Object id) {
         ObjectInfo info = mObjectInfos.get(id);
         if (info == null) {
@@ -1396,10 +1558,18 @@ public class HttpImageGetter {
     private static class ImageGetterAsyncTask extends AsyncTask<PlaceholderDrawable, Void, Void> {
         private final HttpImageGetter mImageGetter;
         private final ObjectInfo mInfo;
+        // Loading again pictures whose server asked to wait: only these are registered after
+        @androidx.annotation.Nullable private final List<PlaceholderDrawable> mReloading;
 
         public ImageGetterAsyncTask(HttpImageGetter getter, ObjectInfo info) {
+            this(getter, info, null);
+        }
+
+        ImageGetterAsyncTask(HttpImageGetter getter, ObjectInfo info,
+                @androidx.annotation.Nullable List<PlaceholderDrawable> reloading) {
             mImageGetter = getter;
             mInfo = info;
+            mReloading = reloading;
         }
 
         @Override
@@ -1409,16 +1579,62 @@ public class HttpImageGetter {
                 if (drawable != null) {
                     placeholder.addLoadedImage(drawable, mImageGetter.mHandler);
                 }
+                mImageGetter.reloadWhenWaitIsOver(mInfo, placeholder, drawable);
             }
             return null;
         }
 
         @Override
         protected void onPostExecute(Void result) {
-            if (!isCancelled()) {
+            if (mReloading != null) mInfo.mReloadTasks.remove(this);
+            // Nothing started or kept for a screen gone, its images already let go
+            if (isCancelled() || mImageGetter.mDestroyed) return;
+            if (mReloading != null) {
+                mInfo.onReloaded(mReloading);
+            } else {
                 mInfo.onImageLoadDone();
             }
         }
+    }
+
+    /**
+     * THE way a picture or video frame that couldn't load while its server asked the app to
+     * wait (PictureRequestGate, #356) loads again once the wait is over, while its text is
+     * still shown (#378), as AvatarHandler does for profile pictures and logos. The ones of
+     * a note waiting together are loaded again together, in one go.
+     */
+    private void reloadWhenWaitIsOver(ObjectInfo info, PlaceholderDrawable placeholder,
+            @androidx.annotation.Nullable Drawable loaded) {
+        if (mDestroyed || !(loaded == mErrorDrawable || loaded instanceof FramelessTileDrawable)) {
+            return;
+        }
+        String url = placeholder.getUrl();
+        if (url != null && url.startsWith(VIDEO_THUMBNAIL_PREFIX)) {
+            url = url.substring(VIDEO_THUMBNAIL_PREFIX.length());
+        }
+        long waitMs = PictureRequestGate.waitLeftForUrlMs(url);
+        if (waitMs <= 0) return;
+        synchronized (info.mWaitingImages) {
+            info.mWaitingImages.add(placeholder);
+            if (info.mWaitingReloadPosted) return;
+            info.mWaitingReloadPosted = true;
+        }
+        // A little after the wait, so the gate lets it through; by note, so it can be dropped
+        mHandler.postAtTime(() -> {
+            List<PlaceholderDrawable> again = new ArrayList<>();
+            synchronized (info.mWaitingImages) {
+                again.addAll(info.mWaitingImages);
+                info.mWaitingImages.clear();
+                info.mWaitingReloadPosted = false;
+            }
+            if (mDestroyed) return;
+            again.retainAll(info.shownPlaceholders());
+            if (again.isEmpty()) return;
+            ImageGetterAsyncTask task = new ImageGetterAsyncTask(this, info, again);
+            info.mReloadTasks.add(task);
+            task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR,
+                    again.toArray(new PlaceholderDrawable[0]));
+        }, info, android.os.SystemClock.uptimeMillis() + waitMs + 500);
     }
 
     private Drawable loadImageForUrl(String source) {
@@ -1488,115 +1704,30 @@ public class HttpImageGetter {
     }
 
     /**
-     * The video's first frame with a play button over it, or a plain tile with the play
-     * button if the frame can't be read. A fresh bitmap each time, as loaded bitmaps are
-     * recycled when the text is rebound; the cached frame never is.
+     * The video's tile, the shared one (VideoFrames): its first frame, read once and kept,
+     * with a play button over it, or a plain tile with the play button if the frame can't be
+     * read. A fresh bitmap each time, as loaded bitmaps are recycled when the text is rebound;
+     * the kept frame never is.
      */
     private Drawable loadVideoThumbnail(String videoUrl) {
         Bitmap frame;
-        synchronized (sVideoFrames) {
-            frame = sVideoFrames.get(videoUrl);
-        }
-        if (frame == null && !mDestroyed) {
-            // One at a time, app-wide: frames are read by the system media service, and many at
-            // once slowed the whole phone down (#202)
-            synchronized (VIDEO_FRAME_LOCK) {
-                synchronized (sVideoFrames) {
-                    frame = sVideoFrames.get(videoUrl);
-                }
-                if (frame == null && !mDestroyed) {
-                    frame = readFirstFrame(videoUrl);
-                }
-            }
-            if (frame != null) {
-                synchronized (sVideoFrames) {
-                    sVideoFrames.put(videoUrl, frame);
-                }
-            }
+        try {
+            frame = mDestroyed ? null : VideoFrames.firstFrame(mClient, videoUrl,
+                    VideoFrames.frameWidth());
+        } catch (java.io.IOException e) {
+            // No answer: the plain tile, as before
+            frame = null;
         }
         float density = mContext.getResources().getDisplayMetrics().density;
-        int tileWidth = Math.min(Math.round(320 * density), mMaxWidth / 2);
-        int width = frame != null ? frame.getWidth() : tileWidth;
-        int height = frame != null ? frame.getHeight() : tileWidth * 9 / 16;
-        Bitmap thumbnail = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(thumbnail);
-        if (frame != null) {
-            canvas.drawBitmap(frame, 0, 0, null);
-        } else {
-            canvas.drawColor(0xff303030);
-        }
-        drawPlayButton(canvas, width, height, density);
-
-        BitmapDrawable drawable = new LoadedBitmapDrawable(mContext.getResources(), thumbnail);
-        drawable.setBounds(0, 0, width, height);
+        // As wide as its frame will be (VideoFrames.frameWidth), so it doesn't shrink when the
+        // frame arrives with the phone turned (#378)
+        int tileWidth = Math.min(Math.round(320 * density), VideoFrames.frameWidth());
+        Bitmap thumbnail = VideoFrames.tile(frame, tileWidth, density);
+        BitmapDrawable drawable = frame != null
+                ? new LoadedBitmapDrawable(mContext.getResources(), thumbnail)
+                : new FramelessTileDrawable(mContext.getResources(), thumbnail);
+        drawable.setBounds(0, 0, thumbnail.getWidth(), thumbnail.getHeight());
         return drawable;
-    }
-
-    @androidx.annotation.Nullable
-    private Bitmap readFirstFrame(String videoUrl) {
-        String instanceUrl = Gl4Application.get().getInstanceUrl();
-        Map<String, String> headers = new HashMap<>();
-        HttpUrl url = HttpUrl.parse(videoUrl);
-        String instanceHost = instanceUrl != null ? android.net.Uri.parse(instanceUrl).getHost() : null;
-        if (url != null && instanceHost != null && instanceHost.equalsIgnoreCase(url.host())) {
-            // The account's token in the header its kind needs (#70)
-            headers.putAll(com.gl4a.utils.AccountAuth.storedHeaders());
-        }
-        // The uploads API first, like images; the web URL still works for public uploads.
-        String apiUrl = videoUrl.replaceAll("/-/project/(\\d+)/uploads/",
-                "/api/v4/projects/$1/uploads/");
-        String[] urls = apiUrl.equals(videoUrl)
-                ? new String[] { videoUrl } : new String[] { apiUrl, videoUrl };
-        for (String candidate : urls) {
-            // The retriever reads only the parts of the file it needs, using range requests.
-            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-            try {
-                retriever.setDataSource(candidate, headers);
-                Bitmap frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                if (frame != null) {
-                    return scaleToMaxWidth(frame);
-                }
-            } catch (RuntimeException e) {
-                Log.d(Gl4Application.LOG_TAG, "Couldn't read a frame of " + candidate, e);
-            } finally {
-                try {
-                    retriever.release();
-                } catch (Exception e) {
-                    // nothing to clean up
-                }
-            }
-        }
-        return null;
-    }
-
-    private Bitmap scaleToMaxWidth(Bitmap frame) {
-        int maxWidth = mMaxWidth / 2;
-        if (frame.getWidth() <= maxWidth) {
-            return frame;
-        }
-        int height = Math.round(frame.getHeight() * (maxWidth / (float) frame.getWidth()));
-        Bitmap scaled = Bitmap.createScaledBitmap(frame, maxWidth, Math.max(height, 1), true);
-        if (scaled != frame) {
-            frame.recycle();
-        }
-        return scaled;
-    }
-
-    private static void drawPlayButton(Canvas canvas, int width, int height, float density) {
-        float radius = Math.min(28 * density, Math.min(width, height) / 3f);
-        float cx = width / 2f;
-        float cy = height / 2f;
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(0x99000000);
-        canvas.drawCircle(cx, cy, radius, paint);
-        paint.setColor(Color.WHITE);
-        Path triangle = new Path();
-        float side = radius * 0.9f;
-        triangle.moveTo(cx - side * 0.4f, cy - side * 0.5f);
-        triangle.lineTo(cx - side * 0.4f, cy + side * 0.5f);
-        triangle.lineTo(cx + side * 0.5f, cy);
-        triangle.close();
-        canvas.drawPath(triangle, paint);
     }
 
     private boolean canLoadGif() {

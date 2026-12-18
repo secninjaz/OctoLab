@@ -16,7 +16,6 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 
 import com.gl4a.BaseActivity;
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
 
 import java.io.IOException;
@@ -68,8 +67,8 @@ public class MediaViewerActivity extends BaseActivity implements
 
         String url = getIntent().getStringExtra("url");
         // The uploads API first, like images; the web URL still works for public uploads
-        // when the API refuses the request.
-        String apiUrl = url.replaceAll("/-/project/(\\d+)/uploads/", "/api/v4/projects/$1/uploads/");
+        // when the API refuses the request. PictureAddresses (#378).
+        String apiUrl = com.gl4a.utils.PictureAddresses.toApi(url, screenServer());
         mUrls = apiUrl.equals(url) ? new String[] { url } : new String[] { apiUrl, url };
         if (savedInstanceState != null) {
             mResumePosition = savedInstanceState.getInt(STATE_POSITION);
@@ -137,14 +136,29 @@ public class MediaViewerActivity extends BaseActivity implements
     }
 
     private void play() {
-        Uri uri = Uri.parse(mUrls[mUrlIndex]);
-        Map<String, String> headers = new HashMap<>();
-        String instanceHost = Uri.parse(Gl4Application.get().getInstanceUrl()).getHost();
-        if (instanceHost != null && instanceHost.equalsIgnoreCase(uri.getHost())) {
-            // The account's token in the header its kind needs (#70)
-            headers.putAll(com.gl4a.utils.AccountAuth.storedHeaders());
+        String url = mUrls[mUrlIndex];
+        // As this screen's account, on its server only (#378)
+        String login = screenLogin();
+        // A screen whose account is gone is closing: nothing is played or asked for
+        if (com.gl4a.utils.AccountScope.isNone(login)) return;
+        if (!com.gl4a.utils.TokenScope.isOnServer(url, screenServer())) {
+            mVideoView.setVideoURI(Uri.parse(url), new HashMap<>());
+            return;
         }
-        mVideoView.setVideoURI(uri, headers);
+        // The player sends its headers on every redirect: GitLab's redirects are followed
+        // first, and the account's token (#70) only goes with an address on its server (#378)
+        io.reactivex.Single.fromCallable(() -> com.gl4a.utils.DownloadAddress.resolve(url, login))
+                .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+                .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                .subscribe(resolved -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Map<String, String> headers = new HashMap<>(resolved.headers());
+                    mVideoView.setVideoURI(Uri.parse(resolved.url), headers);
+                }, error -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    // Never without the token from the server: as when it can't be played
+                    onError(null, 0, 0);
+                });
     }
 
     @Override

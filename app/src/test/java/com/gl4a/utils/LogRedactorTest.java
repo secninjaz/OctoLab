@@ -51,6 +51,12 @@ public class LogRedactorTest {
             // Picture and logo downloads and the picture gate's lines (#356)
             "11-27 21:06:11.802 [API] GET https://" + SERVER + "/api/v4/groups/5/avatar?s=158"
                     + " → 404 (33B)",
+            // Where an answer came from: asked and not modified, or kept on the phone (#378)
+            "12-17 20:35:53.292 [API] GET https://" + SERVER + "/api/v4/projects/"
+                    + "canary-group%2Fsecret-project/uploads/0123/image.png → 200 (2915807B)"
+                    + " (not modified)",
+            "12-17 20:35:54.000 [API] GET https://" + SERVER + "/canary-group/secret-project"
+                    + "/uploads/0123/image.png → 200 (375760B) (kept)",
             "11-27 21:06:12.000 [Image] Waiting 60 s before asking " + SERVER
                     + " for pictures and files again (too many requests)",
             "11-27 21:06:13.000 [Image] Not asking again (refused 404 recently):"
@@ -60,6 +66,59 @@ public class LogRedactorTest {
             // Milestones: GitLab's GraphQL errors, quoted names left out (#157)
             "11-29 12:00:00.000 [OctoLab] Milestone counts: GitLab answered Query has"
                     + " complexity of 303, which exceeds max complexity of 300",
+            // Issues' Mentioned tab, GraphQL's errors as the tab logs them (#377)
+            "12-11 09:00:00.000 [API] Mentioned: GraphQL failed ([Unable to resolve host \""
+                    + SERVER + "\": No address associated with hostname]); REST for this load",
+            "12-11 09:00:01.000 [API] Mentioned: GraphQL failed ([Failed to connect to "
+                    + SERVER + "/192.168.119.227:443]); REST for this load",
+            "12-11 09:00:02.000 [API] Mentioned: GraphQL failed ([{message=Request timed out."
+                    + " Please try a less complex query or a smaller date range.}]);"
+                    + " REST for this load",
+            "12-11 09:00:03.000 [API] Mentioned: GitLab can't answer its GraphQL query"
+                    + " ([{message=Argument 'type' on Field 'todos' has an invalid value"
+                    + " ([ISSUE, WORKITEM]). Expected type '[TodoTargetEnum!]'.,"
+                    + " extensions={code=argumentLiteralsIncompatible, argumentName=type}}]);"
+                    + " REST from now on",
+            "12-11 09:00:04.000 [API] Mentioned: GraphQL failed ([HTTP 502 from https://"
+                    + SERVER + "/api/graphql for " + USER + "]); REST for this load",
+            // Work items asked the other way, CI statuses asked again (#377)
+            "12-11 09:00:05.000 [API] Work items: GitLab has no features; asked again with"
+                    + " widgets",
+            "12-11 09:00:06.000 [Gl4a] CI status: asked again with detailedStatus { icon text"
+                    + " label group }",
+            // Touches and scroll requests on GitLab content, debug builds (#378): no text
+            "12-15 16:00:00.000 [Touch] app text: touch down",
+            "12-15 16:00:00.500 [Touch] app text: long press on unfocused text",
+            "12-15 16:00:00.501 [Touch] app text: focus gained by touch",
+            "12-15 16:00:00.502 [Touch] app text: focus gained, its scroll requests held for"
+                    + " this touch",
+            "12-15 16:00:00.503 [Touch] scroll blocked: requestChildFocus in list (touch)",
+            "12-15 16:00:00.520 [Touch] scroll blocked: requestRectangleOnScreen from app text",
+            "12-15 16:00:00.530 [Touch] app text: long press selected text",
+            "12-15 16:00:01.000 [Touch] web page: touch up",
+            "12-15 16:00:01.020 [Touch] web page: drawn after the touch, scroll requests"
+                    + " allowed again",
+            "12-15 16:00:02.000 [Touch] scroll allowed: requestChildRectangleOnScreen in list,"
+                    + " scrolled",
+            "12-15 16:00:03.000 [Touch] list scrolled -240 px while held: source unknown",
+            "12-15 16:00:03.100 [Touch] list scrolled 12 px while held: source row height"
+                    + " change kept in place",
+            "12-15 16:00:04.000 [Touch] web page: detached, touch and its hold let go",
+            "12-16 09:01:46.307 [Touch] scroll blocked: requestChildRectangleOnScreen in list"
+                    + " (5210 px high, held for a touch) via"
+                    + " RecyclerView$LayoutManager.requestChildRectangleOnScreen"
+                    + " < RecyclerView.requestChildRectangleOnScreen"
+                    + " < View.requestRectangleOnScreen < Editor$HandleView.updatePosition",
+            "12-16 09:01:46.400 [Touch] list scrolled -399 px after a touch, not held:"
+                    + " source unknown",
+            "12-16 09:01:46.500 [Touch] web page: height changed 120 px around a touch",
+            "12-15 16:00:04.100 [Touch] web page: selection started",
+            "12-16 10:29:01.000 [API] GraphQL errors, mutation awardEmojiAdd: The resource"
+                    + " that you are attempting to access does not exist or you don't have"
+                    + " permission to perform this action",
+            // Paths in GitLab's messages are masked as they're logged (GraphQLErrors)
+            "12-16 10:29:02.000 [API] GraphQL errors, query group: Group <path> not found for "
+                    + USER,
             "10-14 20:38:00.000 [Future] something new mentions " + SERVER.toUpperCase()
                     + " and fe80:0:0:0:200:f8ff:fe21:67cf and someone@" + SERVER,
     };
@@ -92,6 +151,9 @@ public class LogRedactorTest {
         assertTrue(out, out.contains("Checking to-dos failed for user1"));
         // Log times aren't taken for addresses
         assertTrue(out, out.contains("20:34:55.324"));
+        // Where an answer came from stays readable
+        assertTrue(out, out.contains(" → 200 (2915807B) (not modified)"));
+        assertTrue(out, out.contains(" → 200 (375760B) (kept)"));
     }
 
     @Test
@@ -140,5 +202,22 @@ public class LogRedactorTest {
     public void unknownHostsInTextAreReplaced() {
         String out = new LogRedactor().redact("connecting to other.company.com now").text;
         assertFalse(out, out.contains("other.company.com"));
+    }
+
+    @Test
+    public void newLogLinesStayReadable() {
+        String out = redactor().redact(log()).text;
+        // GitLab's own words and the app's stay; the server and the account don't
+        assertTrue(out, out.contains("Mentioned: GraphQL failed ([Unable to resolve host"
+                + " \"server1.example.com\""));
+        assertTrue(out, out.contains("Request timed out. Please try a less complex query"));
+        assertTrue(out, out.contains("Argument 'type' on Field 'todos' has an invalid value"
+                + " ([ISSUE, WORKITEM])"));
+        assertTrue(out, out.contains("[API] Work items: GitLab has no features; asked again"
+                + " with widgets"));
+        assertTrue(out, out.contains("[Gl4a] CI status: asked again with detailedStatus"
+                + " { icon text label group }"));
+        assertTrue(out, out.contains("HTTP 502 from https://server1.example.com/api/graphql"
+                + " for user1"));
     }
 }

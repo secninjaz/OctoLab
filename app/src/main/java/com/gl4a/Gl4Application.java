@@ -52,6 +52,11 @@ public class Gl4Application extends Application implements
     private static final String KEY_PREFIX_NAME         = "name_";
     // The GitLab username of an account whose key isn't its username (#318)
     private static final String KEY_PREFIX_USERNAME     = "username_";
+    // Whether GitLab says the account is an instance admin, from its "who am I" answer (#378)
+    private static final String KEY_PREFIX_IS_ADMIN     = "is_admin_";
+    // What GitLab refused this account for its access, not asked again until it signs in
+    // again (#378)
+    private static final String KEY_PREFIX_REFUSED      = "refused_";
 
     @Override
     public void onCreate() {
@@ -80,7 +85,9 @@ public class Gl4Application extends Application implements
         ServiceFactory.initClient(this);
         // Pre-warm account avatars from disk so the account-switcher drawer shows
         // real avatars immediately on the next app start instead of initials fallback.
-        new Thread(() -> com.gl4a.utils.AvatarHandler.prewarmFromDisk(this)).start();
+        // Directly: it only queues the work on the thread that reads saved pictures, so it runs
+        // before any of them is read (#378)
+        com.gl4a.utils.AvatarHandler.prewarmFromDisk(this);
         // Write XML defaultValue="true" for the notifications toggle to SharedPreferences on
         // first run so updateNotificationWorker() sees the correct default without the user
         // having to open Settings first.
@@ -98,6 +105,13 @@ public class Gl4Application extends Application implements
         com.gl4a.worker.NetworkTriggers.watchWhileRunning(this);
         updateNotificationWorker(prefs);
 
+        // Work RxJava schedules takes along the account it was started as, so its later steps
+        // and pages are made as that account, whichever is active by then (#378)
+        // Read without the preferences for every task scheduled (N4): kept as it's set
+        mActiveLogin = getAuthLogin();
+        com.gl4a.utils.AccountScope.setActive(() -> mActiveLogin);
+        io.reactivex.plugins.RxJavaPlugins.setScheduleHandler(com.gl4a.utils.AccountScope::wrap);
+
         // RxJava 2: swallow UndeliverableException (error arrives after subscriber is disposed,
         // e.g. user navigated away while a network call was in flight). Re-throw real crashes.
         io.reactivex.plugins.RxJavaPlugins.setErrorHandler(error -> {
@@ -107,6 +121,19 @@ public class Gl4Application extends Application implements
             Thread.UncaughtExceptionHandler handler = currentThread.getUncaughtExceptionHandler();
             if (handler != null) handler.uncaughtException(currentThread, error);
         });
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // The phone runs low on memory: kept video thumbnails are let go (#378)
+        com.gl4a.utils.VideoFrames.trimMemory(level);
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        com.gl4a.utils.VideoFrames.trimMemory(TRIM_MEMORY_COMPLETE);
     }
 
     private void updateNotificationWorker(SharedPreferences prefs) {
@@ -149,29 +176,24 @@ public class Gl4Application extends Application implements
 
     // --- Instance URL management ---
 
+    /**
+     * The active account's server: its own setting (#378); with no account, where the app
+     * starts ({@link #getSignInInstanceUrl}). Nothing else changes it: a server typed at
+     * sign-in is kept with its token check, not in a setting shared with the active account.
+     */
     public String getInstanceUrl() {
-        // Global key always holds the current active account's URL.
-        // setActiveLogin() restores it from the per-account slot on every switch.
-        String url = getPrefs().getString(KEY_INSTANCE_URL, DEFAULT_INSTANCE);
-        if (url == null || url.isEmpty()) url = DEFAULT_INSTANCE;
-        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
-        return url;
+        String login = getAuthLogin();
+        if (login == null) return getSignInInstanceUrl();
+        return getInstanceUrlForLogin(login);
     }
 
-    public void setInstanceUrl(String url) {
-        if (url == null || url.trim().isEmpty()) url = DEFAULT_INSTANCE;
-        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
-        // Only write to the global key — this is called during the login flow for a
-        // new account. Writing to the current account's per-account slot here would
-        // overwrite its correct URL with the new account's URL, causing 401 on the
-        // next switch back. addAccount() snapshots the global key to the per-account
-        // slot once the new login is confirmed.
-        getPrefs().edit().putString(KEY_INSTANCE_URL, url).apply();
-        ServiceFactory.invalidateCache();
-    }
-
-    public String getInstanceBaseUrl() {
-        return getInstanceUrl() + "/";
+    /**
+     * The server last signed in to (or that of an install from before each account had its
+     * own): where the app starts when it has no account (#378).
+     */
+    public String getSignInInstanceUrl() {
+        return com.gl4a.utils.InstanceUrls.orDefault(
+                getPrefs().getString(KEY_INSTANCE_URL, DEFAULT_INSTANCE));
     }
 
     public String getApiBaseUrl() {
@@ -183,17 +205,23 @@ public class Gl4Application extends Application implements
     public void setActiveLogin(String login) {
         Set<String> all = getPrefs().getStringSet(KEY_ALL_LOGINS, new HashSet<>());
         if (all.contains(login)) {
-            // Restore this account's instance URL to the global key so that
-            // getInstanceUrl() and the service factory immediately use the right base URL.
-            String accountUrl = getPrefs().getString(KEY_PREFIX_INSTANCE_URL + login,
-                    getPrefs().getString(KEY_INSTANCE_URL, DEFAULT_INSTANCE));
+            // Only the account: its server is its own setting (getInstanceUrl). Writing it to the
+            // shared setting too changed the server a sign-in in the other window of a split
+            // screen was being checked against (#378)
             getPrefs().edit()
                     .putString(KEY_ACTIVE_LOGIN, login)
-                    .putString(KEY_INSTANCE_URL, accountUrl)
                     .apply();
+            mActiveLogin = login;
             ServiceFactory.invalidateCache();
         }
     }
+
+    /**
+     * The active account, as last set, for the account every scheduled task takes along when
+     * it was started as none in particular (AccountScope): read for each task, so not from the
+     * preferences (#378).
+     */
+    private volatile String mActiveLogin;
 
     public String getAuthLogin() {
         return getPrefs().getString(KEY_ACTIVE_LOGIN, null);
@@ -215,11 +243,6 @@ public class Gl4Application extends Application implements
     public String getAuthToken() {
         String login = getAuthLogin();
         return login != null ? mTokenStore.getToken(login) : null;
-    }
-
-    public String addAccount(GitLabUser user, String token, String tokenType) {
-        return addAccount(user, token, tokenType,
-                getPrefs().getString(KEY_INSTANCE_URL, DEFAULT_INSTANCE));
     }
 
     /**
@@ -247,7 +270,13 @@ public class Gl4Application extends Application implements
                 .putString(KEY_PREFIX_AVATAR_URL + login, user.avatarUrl())
                 .putString(KEY_PREFIX_NAME + login, user.name())
                 .putString(KEY_PREFIX_USERNAME + login, user.login())
+                .putBoolean(KEY_PREFIX_IS_ADMIN + login, user.isAdmin)
+                // Signed in again, maybe with other access: what was refused is asked again
+                .remove(KEY_PREFIX_REFUSED + login)
                 .apply();
+        mActiveLogin = login;
+        // Its logos kept again, if it was removed earlier this run (#378)
+        com.gl4a.utils.AvatarHandler.allowAccountPictures(this, login);
         // Ensure notifications are enabled by default for every new login.
         // setDefaultValues() writes the XML default only if the key is absent.
         if (!prefs.contains(SettingsFragment.KEY_NOTIFICATIONS)) {
@@ -259,8 +288,13 @@ public class Gl4Application extends Application implements
     }
 
     /** Backwards-compat overload — defaults to PAT (most common). */
-    public String addAccount(GitLabUser user, String token) {
-        return addAccount(user, token, TOKEN_TYPE_PAT);
+    /**
+     * A token signed in with on the sign-in screen, as an account of {@code checkedServer}, the
+     * server the token was checked against (#378): not the shared setting, which another
+     * window may have changed meanwhile.
+     */
+    public String addAccount(GitLabUser user, String token, String checkedServer) {
+        return addAccount(user, token, TOKEN_TYPE_PAT, checkedServer);
     }
 
     // An account that was already added and signed in again, until the home screen says so
@@ -323,9 +357,37 @@ public class Gl4Application extends Application implements
         if (login == null || user == null || !getAllLogins().contains(login)) return;
         getPrefs().edit()
                 .putLong(KEY_PREFIX_USER_ID + login, user.id())
+                // As GitLab says it in the same answer: no request of its own (#378)
+                .putBoolean(KEY_PREFIX_IS_ADMIN + login, user.isAdmin)
                 .apply();
         updateStoredAvatarUrl(login, user.avatarUrl());
         updateStoredName(login, user.name());
+    }
+
+    /**
+     * Whether GitLab said {@code login} is an instance admin, in its last "who am I" answer;
+     * null when the app hasn't had one since this was kept (#378).
+     */
+    @androidx.annotation.Nullable
+    public Boolean isAdmin(String login) {
+        if (login == null || !getPrefs().contains(KEY_PREFIX_IS_ADMIN + login)) return null;
+        return getPrefs().getBoolean(KEY_PREFIX_IS_ADMIN + login, false);
+    }
+
+    /** Whether GitLab refused {@code what} to {@code login} since it last signed in (#378). */
+    public boolean isRefused(String login, String what) {
+        return login != null && getPrefs().getStringSet(KEY_PREFIX_REFUSED + login,
+                java.util.Collections.emptySet()).contains(what);
+    }
+
+    /** {@code what} was refused to {@code login}: not asked again until it signs in (#378). */
+    public void rememberRefused(String login, String what) {
+        if (login == null || !getAllLogins().contains(login)) return;
+        Set<String> refused = new HashSet<>(getPrefs().getStringSet(KEY_PREFIX_REFUSED + login,
+                java.util.Collections.emptySet()));
+        if (refused.add(what)) {
+            getPrefs().edit().putStringSet(KEY_PREFIX_REFUSED + login, refused).apply();
+        }
     }
 
     public void logout() {
@@ -344,13 +406,21 @@ public class Gl4Application extends Application implements
         com.gl4a.utils.ParticipatingInbox.get(this).deleteAccount(login);
         // ...and the git authors' accounts it learnt (#322)
         com.gl4a.utils.GitAuthorLinks.deleteAccount(login);
+        // ...and the logos kept for it, which can be private to it (#378)
+        com.gl4a.utils.AvatarHandler.deleteAccountPictures(this, login);
+        // ...and the pictures and files kept for comments and pages, which can be its private
+        // ones (#378)
+        ServiceFactory.clearImageCache();
         String next = logins.size() > 0 ? logins.iterator().next() : null;
         getPrefs().edit()
                 .putString(KEY_ACTIVE_LOGIN, null)
                 .putStringSet(KEY_ALL_LOGINS, logins)
                 .remove(KEY_PREFIX_USER_ID + login)
                 .remove(KEY_PREFIX_USERNAME + login)
+                .remove(KEY_PREFIX_IS_ADMIN + login)
+                .remove(KEY_PREFIX_REFUSED + login)
                 .apply();
+        mActiveLogin = null;
         // The next account the way the account switcher makes it active, with its own server:
         // it kept the removed account's, and its token went there and was rejected (#314)
         if (next != null) {
@@ -440,11 +510,12 @@ public class Gl4Application extends Application implements
         return type;
     }
 
+    /** {@code login}'s server, from its own setting (#378). */
     public String getInstanceUrlForLogin(String login) {
         if (login == null) return DEFAULT_INSTANCE;
-        String url = getPrefs().getString(KEY_PREFIX_INSTANCE_URL + login,
+        return com.gl4a.utils.InstanceUrls.forAccount(
+                getPrefs().getString(KEY_PREFIX_INSTANCE_URL + login, null),
                 getPrefs().getString(KEY_INSTANCE_URL, DEFAULT_INSTANCE));
-        return (url == null || url.isEmpty()) ? DEFAULT_INSTANCE : url;
     }
 
     public String getAvatarUrlForLogin(String login) {
@@ -498,16 +569,6 @@ public class Gl4Application extends Application implements
     }
 
     public static Gl4Application get() { return sInstance; }
-
-    private String mCurrentProjectPath;
-
-    public void setCurrentProjectPath(String pathWithNamespace) {
-        mCurrentProjectPath = pathWithNamespace;
-    }
-
-    public String getCurrentProjectPath() {
-        return mCurrentProjectPath;
-    }
 
     public boolean isAuthorized() {
         return getAuthLogin() != null && getAuthToken() != null;

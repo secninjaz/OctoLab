@@ -26,7 +26,10 @@ public final class EventLinks {
         return com.gl4a.Gl4Application.get().getInstanceUrl() + "/" + projectPath;
     }
 
-    /** What tapping the item opens: its comment, issue, merge request, commit(s) or branch. */
+    /**
+     * What tapping the item opens: its comment, issue, merge request, commit(s), branch, wiki
+     * page or project.
+     */
     @Nullable
     public static String mainUrl(GitLabEvent event, @Nullable String projectPath) {
         String project = projectUrl(projectPath);
@@ -39,7 +42,8 @@ public final class EventLinks {
             if (push.commitTo != null) {
                 return project + "/-/commit/" + push.commitTo;
             }
-            return refUrl(project, push.ref);
+            // A deleted branch or tag is gone: its project (#377)
+            return EventActions.isRefRemoved(push.action) ? project : refUrl(project, push.ref);
         }
         if (event.note != null && event.note.noteableType != null
                 && event.note.noteableIid > 0) {
@@ -48,6 +52,8 @@ public final class EventLinks {
         }
         String milestone = milestoneUrl(event, projectPath);
         if (milestone != null) return milestone;
+        String wiki = wikiUrl(event, project);
+        if (wiki != null) return wiki;
         if (event.targetType != null && event.targetIid != null) {
             String target = targetUrl(project, event.targetType, event.targetIid);
             if (target != null) return target;
@@ -61,8 +67,8 @@ public final class EventLinks {
      */
     @Nullable
     private static String milestoneUrl(GitLabEvent event, @Nullable String projectPath) {
-        if (!"Milestone".equals(event.targetType) || event.targetIid == null
-                || "destroyed".equals(event.actionName) || "deleted".equals(event.actionName)
+        if (!TargetTypes.isMilestone(event.targetType) || event.targetIid == null
+                || EventActions.isDestroyed(event.actionName)
                 || event.projectId <= 0) {
             return null;
         }
@@ -72,6 +78,20 @@ public final class EventLinks {
         milestone.projectId = event.projectId;
         milestone.title = event.targetTitle;
         return Milestones.webUrlOf(milestone, new Milestones.Ref(false, projectPath));
+    }
+
+    /**
+     * A wiki page event's page, as GitLab web links it (#377): by the slug GitLab sends with it,
+     * else the wiki's home page (as GitLab web does without one, and for a deleted page);
+     * null for other items.
+     */
+    @Nullable
+    private static String wikiUrl(GitLabEvent event, String project) {
+        if (!TargetTypes.isWikiPage(event.targetType)) return null;
+        boolean deleted = EventActions.isDestroyed(event.actionName);
+        String slug = !deleted && event.wikiPage != null && event.wikiPage.slug != null
+                && !event.wikiPage.slug.isEmpty() ? event.wikiPage.slug : "home";
+        return project + "/-/wikis/" + slug;
     }
 
     /** The issue, merge request or snippet an item refers to, without a comment's anchor. */
@@ -89,12 +109,9 @@ public final class EventLinks {
 
     @Nullable
     private static String targetUrl(String project, String type, long iid) {
-        switch (type) {
-            case "Issue": return project + "/-/issues/" + iid;
-            case "MergeRequest": return project + "/-/merge_requests/" + iid;
-            case "Snippet": return project + "/-/snippets/" + iid;
-            default: return null;
-        }
+        // An issue sent as a work item opens as one too (#376)
+        String path = TargetTypes.projectPath(type, iid);
+        return path != null ? project + path : null;
     }
 
     @Nullable
@@ -104,7 +121,8 @@ public final class EventLinks {
 
     /**
      * Turns the bold parts of an item's title into links: the project, a branch or tag, and
-     * "#N", "!N" or "issue #N"-style references, each to what GitLab web links it to.
+     * "#N", "!N", an epic's "&N" or "issue #N"-style references, each to what GitLab web links
+     * it to.
      */
     public static void linkify(SpannableStringBuilder title, GitLabEvent event,
             @Nullable String projectPath) {
@@ -118,12 +136,18 @@ public final class EventLinks {
             if (text.equals(projectPath)) {
                 url = project;
             } else if (event.pushData != null && text.equals(event.pushData.ref)) {
-                url = "deleted".equals(event.pushData.action) ? project
+                url = EventActions.isRefRemoved(event.pushData.action) ? project
                         : refUrl(project, event.pushData.ref);
-            } else if ("Milestone".equals(event.targetType) && text.equals(event.targetTitle)) {
+            } else if (TargetTypes.isMilestone(event.targetType)
+                    && text.equals(event.targetTitle)) {
                 // The milestone's title opens its page (#370)
                 url = milestoneUrl(event, projectPath);
-            } else if (text.startsWith("#") || text.startsWith("!") || text.contains(" #")) {
+            } else if (TargetTypes.isWikiPage(event.targetType)
+                    && (text.equals(event.targetTitle)
+                    || event.wikiPage != null && text.equals(event.wikiPage.title))) {
+                // The wiki page's title opens it (#377)
+                url = wikiUrl(event, project);
+            } else if (isReference(text)) {
                 // The issue or merge request itself; only tapping the item opens a comment
                 url = referenceUrl(event, project);
             }
@@ -131,5 +155,11 @@ public final class EventLinks {
                 title.setSpan(new LinkSpan(url), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
+    }
+
+    /** "#12", "!39", an epic's "&5", or "issue #33" / "merge request !39" / "epic &5". */
+    private static boolean isReference(String text) {
+        return text.startsWith("#") || text.startsWith("!") || text.startsWith("&")
+                || text.contains(" #") || text.contains(" !") || text.contains(" &");
     }
 }

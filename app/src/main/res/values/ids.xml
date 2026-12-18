@@ -7,6 +7,14 @@
     <item name="row_tapped_until" type="id" />
     <!-- The spinner shown in place of a long note's text until it's formatted (#366) -->
     <item name="markdown_loading" type="id" />
+    <!-- The picture a row's avatar or logo waits to load until it's on screen (#378) -->
+    <item name="avatar_request" type="id" />
+    <!-- Its one listener for coming on screen (#378) -->
+    <item name="avatar_attach" type="id" />
+    <!-- A note's text view's listener fitting its images to its width (#378) -->
+    <item name="image_fit_listener" type="id" />
+    <!-- A web view's OctoLabAnchors interface, added once (#378) -->
+    <item name="webview_anchors" type="id" />
 
     <!-- context menu items -->
     <item name="select_as_branch_ref" type="id" />

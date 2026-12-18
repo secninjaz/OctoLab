@@ -47,6 +47,8 @@
             <Button
                 android:id="@+id/login_button"
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:fontFamily="@font/gitlab_sans_medium"
+                app:fontFamily="@font/gitlab_sans_medium"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="4dp"
@@ -73,6 +75,8 @@
                 android:layout_weight="1"
                 android:gravity="center"
                 android:text="@string/authenticating"
+                android:fontFamily="@font/gitlab_sans_medium"
+                app:fontFamily="@font/gitlab_sans_medium"
                 android:textAppearance="@style/TextAppearance.AppCompat.Title"
                 android:textColor="?attr/colorOnSurface" />
 

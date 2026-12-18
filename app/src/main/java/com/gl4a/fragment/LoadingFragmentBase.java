@@ -79,8 +79,15 @@ public abstract class LoadingFragmentBase extends Fragment implements
     }
 
     protected <T> SingleTransformer<T, T> makeLoaderSingle(int id, boolean force) {
-        return upstream -> upstream
-                .compose(RxUtils::doInBackground)
+        // Nothing loads for a screen whose account is gone (#378)
+        if (com.gl4a.utils.AccountScope.isNone(
+                com.gl4a.utils.ScreenAccount.loginOf(getActivity()))) {
+            return upstream -> io.reactivex.Single.never();
+        }
+        // Started as its screen's account: its later steps and pages too (#378)
+        return upstream -> com.gl4a.utils.AccountScope.as(
+                        com.gl4a.utils.ScreenAccount.loginOf(getActivity()),
+                        upstream.compose(RxUtils::doInBackground))
                 .compose(mRxLoader.makeSingleTransformer(id, force));
     }
 

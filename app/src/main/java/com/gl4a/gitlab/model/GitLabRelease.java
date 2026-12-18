@@ -14,11 +14,18 @@ public class GitLabRelease {
     @Json(name = "commit") public GitLabCommit commit;
     @Json(name = "assets") public Assets assets;
     @Json(name = "upcoming_release") public boolean upcomingRelease;
+    // The release page's details, as GitLab web's (#386); the tag opens in the app by name
+    @Json(name = "commit_path") public String commitPath;
+    @Json(name = "milestones") public List<GitLabMilestone> milestones;
+    @Json(name = "evidences") public List<Evidence> evidences;
 
     public String tagName() { return tagName; }
     public String name() { return name != null ? name : tagName; }
     public String body() { return description; }
-    /** Returns release description as HTML. Falls back to markdown render since GitLab rarely populates description_html. */
+    /**
+     * The notes as HTML: GitLab's stored rendering, sent when asked with
+     * include_html_description (#386), else rendered here.
+     */
     public String bodyHtml() {
         if (descriptionHtml != null && !descriptionHtml.isEmpty()) return descriptionHtml;
         return com.gl4a.utils.HtmlUtils.markdownToHtml(description);
@@ -26,7 +33,6 @@ public class GitLabRelease {
     public String publishedAt() { return releasedAt != null ? releasedAt : createdAt; }
     public GitLabUser author() { return author; }
     public boolean isDraft() { return false; }
-    public boolean isPrerelease() { return upcomingRelease; }
     /** Returns custom download links. For archive sources (zip/tar.gz), use sourceAssets(). */
     public List<Asset> assets() { return assets != null ? assets.links : null; }
     /** Returns source archive links (zip, tar.gz, etc.) confirmed from API response. */
@@ -44,6 +50,8 @@ public class GitLabRelease {
         @Json(name = "url") public String url;
         @Json(name = "direct_asset_url") public String directAssetUrl;
         @Json(name = "link_type") public String linkType;
+        /** One of the release's source code archives, shown as a link (#386). */
+        public transient boolean source;
 
         public Asset() {}
         public String name() { return name; }
@@ -58,6 +66,13 @@ public class GitLabRelease {
             return url;
         }
         public long size() { return 0; }
+    }
+
+    /** Evidence GitLab collected for the release (#386). */
+    public static class Evidence {
+        @Json(name = "sha") public String sha;
+        @Json(name = "filepath") public String filepath;
+        @Json(name = "collected_at") public String collectedAt;
     }
 
     public static class Source {

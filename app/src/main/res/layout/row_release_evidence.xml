@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One evidence of a release, as GitLab web's Evidence collection (#386): its JSON file,
+     its SHA, and when it was collected. Only the file's name is a link, as on GitLab web -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="8dp"
+    android:paddingLeft="@dimen/content_padding"
+    android:paddingRight="@dimen/content_padding"
+    android:paddingTop="8dp">
+
+    <TextView
+        android:id="@+id/tv_evidence"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
+        android:drawableLeft="@drawable/release_evidence_small"
+        android:drawablePadding="8dp"
+        android:gravity="center_vertical"
+        android:textAppearance="?android:attr/textAppearanceSmall"
+        android:textColor="?android:attr/textColorLink"
+        tools:text="v1.138.0-evidences-27526843.json" />
+
+    <TextView
+        android:id="@+id/tv_evidence_sha"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="24dp"
+        android:textAppearance="@style/TextAppearance.VerySmall"
+        android:textColor="?android:attr/textColorSecondary"
+        tools:text="4a766953" />
+
+    <TextView
+        android:id="@+id/tv_evidence_collected"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:drawableLeft="@drawable/ci_clock_small"
+        android:drawablePadding="8dp"
+        android:gravity="center_vertical"
+        android:textAppearance="@style/TextAppearance.VerySmall"
+        android:textColor="?android:attr/textColorSecondary"
+        tools:text="Collected 3 days ago" />
+
+</LinearLayout>

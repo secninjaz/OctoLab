@@ -135,7 +135,13 @@ gemnasium-maven-dependency_scanning:
 # ─────────────────────────────────────────────
 .android_sdk_setup:
   before_script:
-    - apt-get update -q && apt-get install -y -q wget unzip
+    - |
+      # Ubuntu's mirror can be mid-sync for a few minutes (apt update fails): try again
+      for i in 1 2 3 4 5; do
+        apt-get update -q && apt-get install -y -q wget unzip && break
+        echo "apt failed (try $i), retrying in 30 s"; sleep 30
+      done
+      command -v unzip >/dev/null
     - |
       mkdir -p $ANDROID_HOME/cmdline-tools
       if [ ! -f "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then

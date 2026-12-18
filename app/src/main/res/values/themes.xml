@@ -33,6 +33,24 @@
 
         <item name="android:textColorLink">@color/link_text</item>
 
+        <!-- All text in GitLab's text font, GitLab Sans, as on GitLab web (#379): every text
+             view, field, button and dialog; the type scale for what Android styles itself
+             (the toolbar's title, menus, the drawer, field hints), in medium
+             where it was; the dialog theme for dialog titles, in medium as before. Code stays
+             in GitLab Mono. -->
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+        <item name="textAppearanceHeadline6">@style/TextAppearance.OctoLab.Headline6</item>
+        <item name="textAppearanceSubtitle1">@style/TextAppearance.OctoLab.Subtitle1</item>
+        <item name="textAppearanceSubtitle2">@style/TextAppearance.OctoLab.Subtitle2</item>
+        <item name="textAppearanceBody1">@style/TextAppearance.OctoLab.Body1</item>
+        <item name="textAppearanceBody2">@style/TextAppearance.OctoLab.Body2</item>
+        <item name="textAppearanceButton">@style/TextAppearance.OctoLab.Button</item>
+        <item name="textAppearanceCaption">@style/TextAppearance.OctoLab.Caption</item>
+        <item name="textAppearanceOverline">@style/TextAppearance.OctoLab.Overline</item>
+        <item name="alertDialogTheme">@style/OctoLab.AlertDialog</item>
+        <item name="snackbarButtonStyle">@style/OctoLab.SnackbarButton</item>
+
         <item name="colorAccent">@color/accent</item>
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryDark">@color/primary_dark</item>
@@ -117,6 +135,20 @@
         <!-- textInputStyle needed: Material TextInputLayout ignores android:textColorHint
              and computes its own hint colour from colorOnSurface instead. -->
         <item name="textInputStyle">@style/OctoLab.TextInputLayout</item>
+        <!-- GitLab Sans, as in AppTheme (#379): a full theme, this one would otherwise put
+             Android's font back in headers -->
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+        <item name="textAppearanceHeadline6">@style/TextAppearance.OctoLab.Headline6</item>
+        <item name="textAppearanceSubtitle1">@style/TextAppearance.OctoLab.Subtitle1</item>
+        <item name="textAppearanceSubtitle2">@style/TextAppearance.OctoLab.Subtitle2</item>
+        <item name="textAppearanceBody1">@style/TextAppearance.OctoLab.Body1</item>
+        <item name="textAppearanceBody2">@style/TextAppearance.OctoLab.Body2</item>
+        <item name="textAppearanceButton">@style/TextAppearance.OctoLab.Button</item>
+        <item name="textAppearanceCaption">@style/TextAppearance.OctoLab.Caption</item>
+        <item name="textAppearanceOverline">@style/TextAppearance.OctoLab.Overline</item>
+        <item name="alertDialogTheme">@style/OctoLab.AlertDialog</item>
+        <item name="snackbarButtonStyle">@style/OctoLab.SnackbarButton</item>
     </style>
 
     <style name="PreferenceTheme" parent="PreferenceThemeOverlay.v14.Material" />

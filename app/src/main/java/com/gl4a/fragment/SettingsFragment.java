@@ -314,7 +314,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements
         TextView view = new TextView(requireContext());
         view.setText(text);
         view.setTextIsSelectable(true);
-        view.setTypeface(android.graphics.Typeface.MONOSPACE);
+        com.gl4a.utils.AppFonts.setMonospace(view);
         view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         view.setPadding(pad, pad / 2, pad, 0);

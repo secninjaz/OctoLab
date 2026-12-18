@@ -82,6 +82,10 @@ public class MemberOfTreeFragment extends Fragment {
                         mTree.setRoots(roots, memberships.roles, EXPAND_DEPTH);
                     }
                 }, error -> {
+                    // Refused: not asked again for this account (#378)
+                    com.gl4a.utils.AccessRefusals.rememberIfRefused(
+                            com.gl4a.utils.ScreenAccount.loginOf(getActivity()),
+                            com.gl4a.utils.AccessRefusals.USER_MEMBERSHIPS, error);
                     if (mTree == null) return;
                     view.findViewById(R.id.progress).setVisibility(View.GONE);
                     showMessage(view, R.string.load_failure_explanation);

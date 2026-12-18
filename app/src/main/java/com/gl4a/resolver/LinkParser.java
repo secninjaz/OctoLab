@@ -35,6 +35,7 @@ import java.util.List;
  *
  * GitLab URL scheme differs from GitHub:
  *   Issues:          /{owner}/{repo}/-/issues/{iid}
+ *   Incidents:       /{owner}/{repo}/-/issues/incident/{iid}, /-/incidents (the issues)
  *   Merge Requests:  /{owner}/{repo}/-/merge_requests/{iid}
  *   Commits:         /{owner}/{repo}/-/commit/{sha}
  *   Tree:            /{owner}/{repo}/-/tree/{ref}/{path}
@@ -169,7 +170,11 @@ public class LinkParser {
             switch (action) {
                 case "issues":
                 case "work_items":
-                    return parseIssuesLink(activity, uri, user, repo, id, initialCommentFallback);
+                case "incidents":
+                    // Incidents are issues: /-/issues/incident/7 opens issue 7, /-/incidents
+                    // the issue list (#377)
+                    return parseIssuesLink(activity, uri, user, repo,
+                            IssueLinks.issueId(parts, dashIndex), initialCommentFallback);
                 case "merge_requests":
                     return parseMergeRequestLink(activity, uri, parts, user, repo, id,
                             dashIndex, initialCommentFallback);
@@ -181,7 +186,7 @@ public class LinkParser {
                 case "blob":
                     return parseBlobLink(activity, uri, parts, user, repo, dashIndex);
                 case "releases":
-                    return parseReleaseLink(activity, parts, user, repo, id);
+                    return parseReleaseLink(activity, uri, parts, user, repo, id);
                 case "compare":
                     return parseCompareLink(activity, user, repo, id);
                 case "wiki":
@@ -305,8 +310,13 @@ public class LinkParser {
                 if (!id.matches("\\d+")) return null;
                 IntentUtils.InitialCommentMarker initialComment = generateInitialCommentMarker(
                         uri.getFragment(), "note_", initialCommentFallback);
-                return new ParseResult(com.gl4a.activities.EpicActivity.makeIntent(activity,
-                        groupPath, Integer.parseInt(id), initialComment));
+                android.content.Intent epic = com.gl4a.activities.EpicActivity.makeIntent(
+                        activity, groupPath, Integer.parseInt(id), initialComment);
+                // A /-/work_items/ number may be another type: its title waits for it (#377)
+                if (epic != null && "work_items".equals(action)) {
+                    epic.putExtra(com.gl4a.activities.EpicActivity.EXTRA_ANY_TYPE, true);
+                }
+                return new ParseResult(epic);
             }
         }
         return new ParseResult(com.gl4a.activities.GroupActivity.makeIntent(activity, groupPath));
@@ -538,10 +548,19 @@ public class LinkParser {
     }
 
     @Nullable
-    private static ParseResult parseReleaseLink(FragmentActivity activity, List<String> parts,
-            String user, String repo, String tagName) {
+    private static ParseResult parseReleaseLink(FragmentActivity activity, Uri uri,
+            List<String> parts, String user, String repo, String tagName) {
         // /-/releases           → list
         // /-/releases/{tagName} → detail
+        // /-/releases/{tagName}/evidences/{id}.json → the evidence's JSON in the file viewer,
+        // not the release's page (#386)
+        int evidences = parts.indexOf("evidences");
+        if (!TextUtils.isEmpty(tagName) && evidences > 0 && evidences == parts.size() - 2
+                && tagName.equals(parts.get(evidences - 1))) {
+            String name = com.gl4a.utils.ReleaseDetails.evidenceTitle(uri.getPath());
+            return new ParseResult(AttachmentViewerActivity.makeIntent(activity, uri,
+                    name != null ? name : uri.getLastPathSegment()));
+        }
         if (!TextUtils.isEmpty(tagName)) {
             return new ParseResult(ReleaseInfoActivity.makeIntent(activity, user, repo, tagName));
         }

@@ -23,6 +23,13 @@ public class GitLabMilestone implements Parcelable {
     @Json(name = "updated_at") public String updatedAt;
     @Json(name = "expired") public boolean expired;
     @Json(name = "web_url") public String webUrl;
+    /** Its work items' counts, in a release's milestones (#386); null elsewhere. */
+    @Json(name = "issue_stats") public IssueStats issueStats;
+
+    public static class IssueStats {
+        @Json(name = "total") public int total;
+        @Json(name = "closed") public int closed;
+    }
 
     // From GitLab's GraphQL (Milestones.loadCounts); null until known (#157)
     public transient Integer totalIssuesCount;

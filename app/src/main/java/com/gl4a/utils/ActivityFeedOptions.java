@@ -7,6 +7,8 @@ import android.text.TextUtils;
 import com.gl4a.Gl4Application;
 import com.gl4a.R;
 import com.gl4a.fragment.SettingsFragment;
+import com.gl4a.gitlab.model.GitLabEvent;
+import com.gl4a.gitlab.model.GitLabPage;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,11 +70,16 @@ public final class ActivityFeedOptions {
         return SORT_OLDEST.equals(sort());
     }
 
-    /** What GitLab is asked for: the kind of item, and the order. */
+    /**
+     * What GitLab is asked for: the kind of item, and the order. Not for Issues: GitLab's
+     * target_type=issue leaves out the issues it sends as work items, and it refuses
+     * target_type=work_item, so they are kept on the device instead (filtersOnDevice, keeps)
+     * (#377).
+     */
     public static Map<String, String> queryParams() {
         Map<String, String> params = new HashMap<>();
         switch (filter()) {
-            case FILTER_ISSUES: params.put("target_type", "issue"); break;
+            case FILTER_ISSUES: break;
             case FILTER_MERGE_REQUESTS: params.put("target_type", "merge_request"); break;
             case FILTER_COMMENTS: params.put("action", "commented"); break;
             case FILTER_PUSHES: params.put("action", "pushed"); break;
@@ -80,6 +87,61 @@ public final class ActivityFeedOptions {
         }
         params.put("sort", isOldestFirst() ? "asc" : "desc");
         return params;
+    }
+
+    /** Whether the chosen filter is applied on the device, not by GitLab (#377). */
+    public static boolean filtersOnDevice() {
+        return filtersOnDevice(filter());
+    }
+
+    static boolean filtersOnDevice(String filter) {
+        return FILTER_ISSUES.equals(filter);
+    }
+
+    /** Whether an event stays in the list with the chosen filter (#377). */
+    public static boolean keeps(GitLabEvent event) {
+        return keeps(filter(), event.targetType);
+    }
+
+    /**
+     * Whether an event of this target_type stays with this filter: for Issues, an issue as
+     * GitLab sends it either way ("Issue" or "WorkItem", TargetTypes), as target_type=issue
+     * meant (#377). Every other filter is GitLab's own, so all it sends stays.
+     */
+    static boolean keeps(String filter, @androidx.annotation.Nullable String targetType) {
+        if (filtersOnDevice(filter)) return TargetTypes.isIssue(targetType);
+        return true;
+    }
+
+    /** The events GitLab sent that stay with the chosen filter, in GitLab's order (#377). */
+    public static List<GitLabEvent> kept(List<GitLabEvent> events) {
+        return kept(filter(), events);
+    }
+
+    static List<GitLabEvent> kept(String filter, List<GitLabEvent> events) {
+        List<GitLabEvent> kept = new ArrayList<>();
+        if (events == null) return kept;
+        for (GitLabEvent event : events) {
+            if (keeps(filter, event.targetType)) kept.add(event);
+        }
+        return kept;
+    }
+
+    /**
+     * A page GitLab sent, with only the events the chosen filter keeps and GitLab's own paging
+     * (#377): one request a page, at 1.6.6's size, so a page may show fewer, even none, and
+     * scrolling loads the next (EventListFragment: at most EmptyPageAutoLoads.MAX by itself
+     * since your last scroll; no pauses, besides Your projects' rounds' own from 1.6.6).
+     */
+    public static GitLabPage<GitLabEvent> keptPage(GitLabPage<GitLabEvent> page) {
+        return keptPage(filter(), page);
+    }
+
+    static GitLabPage<GitLabEvent> keptPage(String filter, GitLabPage<GitLabEvent> page) {
+        if (!filtersOnDevice(filter)) return page;
+        List<GitLabEvent> kept = kept(filter, page.items());
+        return new GitLabPage<>(kept, page.currentPage(), page.nextPage(), page.totalPages(),
+                kept.size());
     }
 
     /** Under the title: what isn't the default, e.g. "Issues · Oldest first"; null if none. */

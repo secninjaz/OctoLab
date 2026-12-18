@@ -32,10 +32,10 @@
 
             <TextView
                 android:id="@+id/tv_title"
+                style="@style/TextAppearance.ItemTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textAppearance="@style/TextAppearance.ItemTitle"
                 tools:text="User/Repository" />
 
             <!-- The role badge, as in the Groups tree (#233) -->

@@ -89,8 +89,8 @@ public final class ProjectTitles {
     }
 
     private static String key(String kind, String path) {
-        Gl4Application app = Gl4Application.get();
-        return app.getInstanceUrl() + "|" + app.getAuthLogin() + "|" + kind + "|"
+        // The account and server its lookups are made as (#378)
+        return com.gl4a.ServiceFactory.scopeKey() + "|" + kind + "|"
                 + path.toLowerCase(Locale.ROOT);
     }
 

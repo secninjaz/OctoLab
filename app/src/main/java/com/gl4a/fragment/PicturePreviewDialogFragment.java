@@ -148,7 +148,9 @@ public class PicturePreviewDialogFragment extends DialogFragment {
         // The screen's longer side, so turning it doesn't need a larger one
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         int sizePx = Math.max(metrics.widthPixels, metrics.heightPixels);
-        mLoad = Single.fromCallable(() -> AvatarHandler.fetchLargePicture(url, sizePx))
+        // As the account of the screen it's opened on, taken now (#378)
+        String login = com.gl4a.utils.ScreenAccount.loginOf(requireContext());
+        mLoad = Single.fromCallable(() -> AvatarHandler.fetchLargePicture(url, sizePx, login))
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(bitmap -> {

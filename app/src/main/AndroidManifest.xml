@@ -112,6 +112,11 @@
             android:theme="@style/BottomSheetTheme"
             android:windowSoftInputMode="stateHidden" />
         <activity
+            android:name=".activities.EditGroupWorkItemCommentActivity"
+            android:exported="false"
+            android:theme="@style/BottomSheetTheme"
+            android:windowSoftInputMode="stateHidden" />
+        <activity
             android:name=".activities.EditPullRequestCommentActivity"
             android:exported="false"
             android:theme="@style/BottomSheetTheme"

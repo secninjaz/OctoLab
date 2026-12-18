@@ -1,5 +1,6 @@
 body {
-    font-family: Roboto,sans-serif;
+    /* GitLab's text font, GitLab Sans (HtmlUtils.writeCssInclude), as on GitLab web (#379) */
+    font-family: 'GitLab Sans',Roboto,sans-serif;
     font-size: 14px;
     line-height: 1.4;
     color: #48484C;

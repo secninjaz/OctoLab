@@ -40,7 +40,8 @@ public class LoginModeChooserFragment extends DialogFragment implements
     public interface ParentCallback {
         /** Signing in with OAuth on {@code instanceUrl}, one OctoLab is registered on (#70). */
         void onLoginStartOauth(String instanceUrl);
-        void onLoginFinished(String token, GitLabUser user);
+        /** @param server the server the token was checked against, the account's (#378) */
+        void onLoginFinished(String token, GitLabUser user, String server);
         void onLoginFailed(Throwable error);
         void onLoginCanceled();
     }
@@ -61,8 +62,6 @@ public class LoginModeChooserFragment extends DialogFragment implements
     private android.widget.TextView mCreateTokenLink;
     private Button mOkButton;
     private ParentCallback mCallback;
-    // Instance URL before this dialog changed it, restored if the login fails (#168).
-    private String mPreviousInstanceUrl;
 
     @Override
     public void onAttach(Context context) {
@@ -126,6 +125,7 @@ public class LoginModeChooserFragment extends DialogFragment implements
                         .build()));
         // Pre-fill with current instance URL
         android.widget.EditText urlEdit = view.findViewById(R.id.instance_url);
+        // The active account's server, or where the app starts without one (#378)
         if (urlEdit != null) urlEdit.setText(Gl4Application.get().getInstanceUrl());
         updateCreateTokenLink();
 
@@ -158,7 +158,6 @@ public class LoginModeChooserFragment extends DialogFragment implements
     @Override
     public void onCancel(@NonNull DialogInterface dialog) {
         super.onCancel(dialog);
-        restoreInstanceUrl();
         mCallback.onLoginCanceled();
     }
 
@@ -189,50 +188,31 @@ public class LoginModeChooserFragment extends DialogFragment implements
             dismissAllowingStateLoss();
             return;
         }
-        // Save instance URL — if the field is cleared, reset to the default (gitlab.com).
-        // Remember the current one: the global instance URL is also what the active account's
-        // requests use, so it must go back if this login fails (#168).
-        if (mPreviousInstanceUrl == null) {
-            mPreviousInstanceUrl = Gl4Application.get().getInstanceUrl();
-        }
-        if (mInstanceUrl != null) {
-            String url = mInstanceUrl.getText();
-            if (!TextUtils.isEmpty(url)) {
-                Gl4Application.get().setInstanceUrl(url.trim());
-            } else {
-                // Fix: allow the user to clear a previously-stored custom URL by emptying the
-                // field. Without this guard there is no UI way to return to gitlab.com once a
-                // self-hosted URL has been saved.
-                Gl4Application.get().setInstanceUrl(Gl4Application.DEFAULT_INSTANCE);
-            }
-        }
+        // Checked against the server typed, kept with the check: no setting shared with the
+        // active account or another window, which could change before it ends (#378)
+        String server = enteredInstanceUrl();
         updateContainerVisibility(true);
         // Deferred so a malformed instance URL (Retrofit rejects the base URL) is reported
         // like any other login error instead of crashing (#168).
-        handleTokenCheck(Single.defer(() -> makeTokenCheckSingle(mToken.getText())));
+        handleTokenCheck(server,
+                Single.defer(() -> makeTokenCheckSingle(server, mToken.getText())));
     }
 
-    private void handleTokenCheck(Single<Pair<String, GitLabUser>> checkSingle) {
+    private void handleTokenCheck(String server, Single<Pair<String, GitLabUser>> checkSingle) {
         checkSingle.subscribe(pair -> {
-            mPreviousInstanceUrl = null;
-            mCallback.onLoginFinished(pair.first, pair.second);
+            mCallback.onLoginFinished(pair.first, pair.second, server);
             dismissAllowingStateLoss();
         }, error -> {
             // Keep the dialog open and say what went wrong, instead of closing it silently.
-            String instance = Gl4Application.get().getInstanceUrl();
-            restoreInstanceUrl();
             updateContainerVisibility(false);
-            mToken.showError(describeLoginError(error, instance));
+            mToken.showError(describeLoginError(error, server));
         });
     }
 
     /** Instance URL as currently typed (gitlab.com if empty), without trailing slashes. */
     private String enteredInstanceUrl() {
-        String url = mInstanceUrl != null ? mInstanceUrl.getText() : null;
-        if (TextUtils.isEmpty(url)) url = Gl4Application.DEFAULT_INSTANCE;
-        if (!url.contains("://")) url = "https://" + url;
-        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
-        return url;
+        return com.gl4a.utils.InstanceUrls.typed(
+                mInstanceUrl != null ? mInstanceUrl.getText() : null);
     }
 
     /** Keeps the "Create a token on <host>" link in step with the instance URL field (#169). */
@@ -241,13 +221,6 @@ public class LoginModeChooserFragment extends DialogFragment implements
         String host = Uri.parse(enteredInstanceUrl()).getHost();
         mCreateTokenLink.setText(getString(R.string.login_create_token,
                 host != null ? host : enteredInstanceUrl()));
-    }
-
-    private void restoreInstanceUrl() {
-        if (mPreviousInstanceUrl != null) {
-            Gl4Application.get().setInstanceUrl(mPreviousInstanceUrl);
-            mPreviousInstanceUrl = null;
-        }
     }
 
     private String describeLoginError(Throwable error, String instance) {
@@ -290,9 +263,9 @@ public class LoginModeChooserFragment extends DialogFragment implements
         if (mOkButton != null) mOkButton.setEnabled(enable);
     }
 
-    private Single<Pair<String, GitLabUser>> makeTokenCheckSingle(String token) {
-        GitLabUserService userService = ServiceFactory.get(
-                GitLabUserService.class, true, null, token, null);
+    private Single<Pair<String, GitLabUser>> makeTokenCheckSingle(String server, String token) {
+        GitLabUserService userService = ServiceFactory.getForTokenCheck(
+                GitLabUserService.class, server, token);
         Single<GitLabUser> userSingle = userService.getCurrentUser()
                 .map(ApiHelpers::throwOnFailure)
                 .compose(RxUtils::doInBackground);

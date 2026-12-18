@@ -37,8 +37,17 @@ public class BrowseFilter extends AppCompatActivity {
         return intent;
     }
 
+    // The active account when the link was tapped, the one of the screen it was tapped on
+    private String mLoginBefore;
+    private static final String STATE_LOGIN_BEFORE = "login_before";
+
     public void onCreate(Bundle savedInstanceState) {
         setTheme(R.style.TransparentTheme);
+        // Kept when re-created, e.g. turned while "Choose an account" is open (#378)
+        mLoginBefore = savedInstanceState != null
+                && savedInstanceState.containsKey(STATE_LOGIN_BEFORE)
+                ? savedInstanceState.getString(STATE_LOGIN_BEFORE)
+                : Gl4Application.get().getAuthLogin();
 
         super.onCreate(savedInstanceState);
 
@@ -57,6 +66,12 @@ public class BrowseFilter extends AppCompatActivity {
         // so links for a non-active instance still open in-app instead of bouncing to
         // the browser just because a different account happened to be active.
         resolveAccountForHost(normalized.getHost(), () -> proceedWithUri(normalized));
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_LOGIN_BEFORE, mLoginBefore);
     }
 
     private void resolveAccountForHost(String host, Runnable proceed) {
@@ -103,9 +118,9 @@ public class BrowseFilter extends AppCompatActivity {
                 long userId = app.getUserIdForLogin(login);
                 String url = app.getAvatarUrlForLogin(login);
                 if (userId > 0 && url != null) {
-                    // Kept under the account's own server: its user id is that server's (#356)
-                    com.gl4a.utils.AvatarHandler.assignAvatar(avatar, login, userId, url,
-                            app.getInstanceUrlForLogin(login));
+                    // Kept under the account's own server: its user id is that server's (#356);
+                    // shown for that account, signed in on its own server only (#378)
+                    com.gl4a.utils.AvatarHandler.assignAccountAvatar(avatar, login, userId, url);
                 } else {
                     avatar.setImageDrawable(
                             new com.gl4a.utils.AvatarHandler.DefaultAvatarDrawable(login, null));
@@ -130,6 +145,11 @@ public class BrowseFilter extends AppCompatActivity {
         }
         IntentUtils.InitialCommentMarker initialComment =
                 getIntent().getParcelableExtra(EXTRA_INITIAL_COMMENT);
+        // Opened in the app for another account than the screen it was tapped on: in a task of
+        // its own, so the earlier screens stay as they were, with their account (#378). Links
+        // from other apps already get one.
+        boolean newTask = (flags & Intent.FLAG_ACTIVITY_NEW_TASK) == 0 && mLoginBefore != null
+                && !mLoginBefore.equals(Gl4Application.get().getAuthLogin());
 
         LinkParser.ParseResult result = LinkParser.parseUri(this, uri, initialComment);
         if (result == null) {
@@ -139,12 +159,14 @@ public class BrowseFilter extends AppCompatActivity {
         }
 
         if (result.intent != null) {
-            startActivity(result.intent.setFlags(flags));
+            Intent intent = result.intent.setFlags(flags);
+            startActivity(newTask ? IntentUtils.inOwnTask(intent) : intent);
             finish();
             return;
         }
 
         result.loadTask.setIntentFlags(flags);
+        result.loadTask.setOpensInNewTask(newTask);
         result.loadTask.setCompletionCallback(this::finish);
         result.loadTask.execute();
     }

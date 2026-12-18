@@ -33,17 +33,48 @@ public class GitLabReaction {
     public GitLabUser user() { return user; }
     public Date createdAt() { return null; } // stub
 
-    private static String mapEmojiNameToContent(String name) {
-        switch (name) {
-            case "thumbsup": return "+1";
-            case "thumbsdown": return "-1";
-            case "laughing": return "laugh";
-            case "tada": return "hooray";
-            case "heart": return "heart";
-            case "confused": return "confused";
-            case "rocket": return "rocket";
-            case "eyes": return "eyes";
-            default: return name;
+    /**
+     * THE table of the reactions the app shows and adds (ReactionBar's eight, in its order):
+     * each one's content here and GitLab's emoji name. Every mapping between the two reads it.
+     */
+    private static final String[][] EMOJI = {
+            { CONTENT_PLUS_ONE, "thumbsup" },
+            { CONTENT_MINUS_ONE, "thumbsdown" },
+            { CONTENT_LAUGH, "laughing" },
+            { CONTENT_HOORAY, "tada" },
+            { CONTENT_HEART, "heart" },
+            { CONTENT_CONFUSED, "confused" },
+            { CONTENT_ROCKET, "rocket" },
+            { CONTENT_EYES, "eyes" },
+    };
+
+    /** How many reactions the app shows and adds. */
+    public static final int EMOJI_COUNT = EMOJI.length;
+
+    /** GitLab's emoji name of the {@code index}th reaction of the table. */
+    public static String emojiNameAt(int index) {
+        return EMOJI[index][1];
+    }
+
+    /** The place of GitLab's emoji {@code name} in the table, or -1. */
+    public static int indexOfEmojiName(String name) {
+        for (int i = 0; i < EMOJI.length; i++) {
+            if (EMOJI[i][1].equals(name)) return i;
         }
+        return -1;
+    }
+
+    /** GitLab's emoji name for a reaction's content: thumbsup for none, else as it is. */
+    public static String emojiNameOf(String content) {
+        if (content == null) return EMOJI[0][1];
+        for (String[] emoji : EMOJI) {
+            if (emoji[0].equals(content)) return emoji[1];
+        }
+        return content;
+    }
+
+    private static String mapEmojiNameToContent(String name) {
+        int index = indexOfEmojiName(name);
+        return index >= 0 ? EMOJI[index][0] : name;
     }
 }

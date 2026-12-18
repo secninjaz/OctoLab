@@ -73,8 +73,8 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
         PullRequestConversationFragment f = new PullRequestConversationFragment();
 
         // Use the caller-provided owner/repo (from PullRequestActivity.mRepoOwner/mRepoName)
-        // rather than base.repo() which is often null/empty. An empty owner corrupts the
-        // global currentProjectPath and breaks Phase 2 Markdown API rendering everywhere.
+        // rather than base.repo() which is often null/empty. An empty owner broke the project
+        // its notes are formatted against.
         if (android.text.TextUtils.isEmpty(repoOwner) || android.text.TextUtils.isEmpty(repoName)) {
             GitLabMergeRequest.GitLabMRBranch base = mr.base();
             repoOwner = base != null && base.repo() != null ? base.repo().owner().login() : "";
@@ -111,7 +111,7 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
         stub.labelNames = mr.labelNames;
         stub.milestone = mr.milestone;
         stub.assignees = mr.assignees;
-        stub.assignee = mr.assignee;
+        stub.assignee = mr.firstAssignee();
         stub.timeStats = mr.timeStats;
         return stub;
     }
@@ -133,7 +133,7 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
             mIssue.labelNames = mr.labelNames;
             mIssue.milestone  = mr.milestone;
             mIssue.assignees  = mr.assignees;
-            mIssue.assignee   = mr.assignee;
+            mIssue.assignee   = mr.firstAssignee();
             mIssue.timeStats  = mr.timeStats;
         }
         if (mListHeaderView != null) {
@@ -172,7 +172,7 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
             mIssue.labelNames = mMergeRequest.labelNames;
             mIssue.milestone = mMergeRequest.milestone;
             mIssue.assignees = mMergeRequest.assignees;
-            mIssue.assignee = mMergeRequest.assignee;
+            mIssue.assignee = mMergeRequest.firstAssignee();
             mIssue.timeStats = mMergeRequest.timeStats;
         }
         setHasOptionsMenu(true);
@@ -431,15 +431,12 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
                 com.gl4a.ServiceFactory.get(com.gl4a.gitlab.service.GitLabAwardEmojiService.class, false);
         java.util.Map<String, Object> body = new java.util.HashMap<>();
         body.put("name", mapContentToEmojiName(content));
-        return service.addMergeRequestAwardEmoji(mMergeRequest.projectId, mMergeRequest.iid, body)
-                .map(r -> {
-                    if (!r.isSuccessful() || r.body() == null)
-                        throw new RuntimeException("Failed to add reaction: " + r.code());
-                    com.gl4a.gitlab.model.GitLabAwardEmoji e = r.body();
-                    com.gl4a.gitlab.model.GitLabReaction reaction = new com.gl4a.gitlab.model.GitLabReaction();
-                    reaction.id = e.id; reaction.name = e.name; reaction.user = e.user;
-                    return reaction;
-                })
+        // GitLab's reason when it refuses; one there already gets its real ID (#378)
+        return com.gl4a.utils.RestReactions.added(
+                        service.addMergeRequestAwardEmoji(mMergeRequest.projectId,
+                                mMergeRequest.iid, body),
+                        (String) body.get("name"),
+                        io.reactivex.Single.defer(() -> loadReactionDetails(item, true)))
                 .compose(com.gl4a.utils.RxUtils::doInBackground);
     }
 
@@ -448,30 +445,17 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
             com.gl4a.widget.ReactionBar.Item item, long reactionId) {
         com.gl4a.gitlab.service.GitLabAwardEmojiService service =
                 com.gl4a.ServiceFactory.get(com.gl4a.gitlab.service.GitLabAwardEmojiService.class, false);
-        return service.deleteMergeRequestAwardEmoji(mMergeRequest.projectId, mMergeRequest.iid, reactionId)
-                .map(r -> r.isSuccessful() || r.code() == 404)
+        // Gone already counts as done; GitLab's reason when it refuses; never by an ID that
+        // isn't GitLab's (#378)
+        return com.gl4a.utils.RestReactions.removed(reactionId,
+                        id -> service.deleteMergeRequestAwardEmoji(mMergeRequest.projectId,
+                                mMergeRequest.iid, id),
+                        io.reactivex.Single.defer(() -> loadReactionDetails(item, true)))
                 .compose(com.gl4a.utils.RxUtils::doInBackground);
     }
 
-    @Override
-    public io.reactivex.Single<java.util.List<com.gl4a.gitlab.model.GitLabReaction>> loadReactionDetails(
-            com.gl4a.widget.ReactionBar.Item item, boolean bypassCache) {
-        com.gl4a.gitlab.service.GitLabAwardEmojiService service =
-                com.gl4a.ServiceFactory.get(com.gl4a.gitlab.service.GitLabAwardEmojiService.class, bypassCache);
-        return service.getMergeRequestAwardEmojis(mMergeRequest.projectId, mMergeRequest.iid, 1, 100)
-                .map(response -> {
-                    java.util.List<com.gl4a.gitlab.model.GitLabReaction> result = new java.util.ArrayList<>();
-                    if (response.isSuccessful() && response.body() != null) {
-                        for (com.gl4a.gitlab.model.GitLabAwardEmoji e : response.body()) {
-                            com.gl4a.gitlab.model.GitLabReaction r = new com.gl4a.gitlab.model.GitLabReaction();
-                            r.id = e.id; r.name = e.name; r.user = e.user; r.createdAt = e.createdAt;
-                            result.add(r);
-                        }
-                    }
-                    return result;
-                })
-                .compose(com.gl4a.utils.RxUtils::doInBackground);
-    }
+    // The MR's own reactions (popup, React menu): IssueFragmentBase's, shared with its reaction
+    // bar, so they're asked once as the page opens (#378)
 
     @Override
     public io.reactivex.Single<java.util.List<com.gl4a.gitlab.model.GitLabReaction>> loadReactionDetails(
@@ -501,16 +485,12 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
                 com.gl4a.ServiceFactory.get(com.gl4a.gitlab.service.GitLabAwardEmojiService.class, false);
         java.util.Map<String, Object> body = new java.util.HashMap<>();
         body.put("name", mapContentToEmojiName(content));
-        return service.addMergeRequestNoteAwardEmoji(
-                        mMergeRequest.projectId, mMergeRequest.iid, comment.id(), body)
-                .map(r -> {
-                    if (!r.isSuccessful() || r.body() == null)
-                        throw new RuntimeException("Failed to add reaction: " + r.code());
-                    com.gl4a.gitlab.model.GitLabAwardEmoji e = r.body();
-                    com.gl4a.gitlab.model.GitLabReaction reaction = new com.gl4a.gitlab.model.GitLabReaction();
-                    reaction.id = e.id; reaction.name = e.name; reaction.user = e.user;
-                    return reaction;
-                })
+        // GitLab's reason when it refuses; one there already gets its real ID (#378)
+        return com.gl4a.utils.RestReactions.added(
+                        service.addMergeRequestNoteAwardEmoji(
+                                mMergeRequest.projectId, mMergeRequest.iid, comment.id(), body),
+                        (String) body.get("name"),
+                        io.reactivex.Single.defer(() -> loadReactionDetails(comment, true)))
                 .compose(com.gl4a.utils.RxUtils::doInBackground);
     }
 
@@ -519,9 +499,12 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
             com.gl4a.gitlab.model.GitLabComment comment, long reactionId) {
         com.gl4a.gitlab.service.GitLabAwardEmojiService service =
                 com.gl4a.ServiceFactory.get(com.gl4a.gitlab.service.GitLabAwardEmojiService.class, false);
-        return service.deleteMergeRequestNoteAwardEmoji(
-                        mMergeRequest.projectId, mMergeRequest.iid, comment.id(), reactionId)
-                .map(r -> r.isSuccessful() || r.code() == 404)
+        // Gone already counts as done; GitLab's reason when it refuses; never by an ID that
+        // isn't GitLab's (#378)
+        return com.gl4a.utils.RestReactions.removed(reactionId,
+                        id -> service.deleteMergeRequestNoteAwardEmoji(
+                                mMergeRequest.projectId, mMergeRequest.iid, comment.id(), id),
+                        io.reactivex.Single.defer(() -> loadReactionDetails(comment, true)))
                 .compose(com.gl4a.utils.RxUtils::doInBackground);
     }
 
@@ -539,6 +522,9 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
                 getActivity(), mRepoOwner, mRepoName,
                 projectId, mrIid,
                 comment.id(), comment.body(), highlightColorAttr);
+        // Its preview formatted against the merge request's project, as its comments are (#378)
+        intent.putExtra(com.gl4a.activities.EditCommentActivity.EXTRA_MARKDOWN_PROJECT,
+                getMarkdownProjectPath());
         mEditLauncher.launch(intent);
     }
 

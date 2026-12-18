@@ -178,8 +178,8 @@ public final class ProjectOverview {
     }
 
     private static String keyPrefix(String fullPath) {
-        Gl4Application app = Gl4Application.get();
-        return app.getInstanceUrl() + "|" + app.getAuthLogin() + "|"
+        // The account and server its requests are made as (#378)
+        return com.gl4a.ServiceFactory.scopeKey() + "|"
                 + fullPath.toLowerCase(Locale.ROOT) + "|";
     }
 

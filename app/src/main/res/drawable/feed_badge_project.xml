@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "project" icon (group_type_project, from gitlab-svgs) on the feed's type badge
+     (#377): tinted by it, with the margin the others have, as feed_badge_issue. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/group_type_project"
+    android:inset="2dp" />

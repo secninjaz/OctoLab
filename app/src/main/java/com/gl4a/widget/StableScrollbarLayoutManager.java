@@ -5,7 +5,6 @@ import android.util.SparseIntArray;
 import android.view.View;
 
 import androidx.annotation.Nullable;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 /**
@@ -13,9 +12,10 @@ import androidx.recyclerview.widget.RecyclerView;
  * LinearLayoutManager estimates the list's length from the rows on screen only, so with rows
  * as different as a one-line system note and a long comment with images, the scrollbar grew
  * and shrank at every scroll. This remembers every row's height once it has been laid out and
- * estimates only rows never seen, from the average of those that were.
+ * estimates only rows never seen, from the average of those that were. A comment that takes
+ * focus from a touch doesn't scroll the list, as in every list (TouchFocusLayoutManager).
  */
-public class StableScrollbarLayoutManager extends LinearLayoutManager {
+public class StableScrollbarLayoutManager extends TouchFocusLayoutManager {
     /** Tells which rows take no space before they're laid out, e.g. collapsed thread replies. */
     public interface CollapsedRows {
         boolean isRowCollapsed(int position);
@@ -88,7 +88,12 @@ public class StableScrollbarLayoutManager extends LinearLayoutManager {
             // Shrinking moves it down: never past the top edge
             delta = Math.max(delta, beforeTop - getPaddingTop());
             if (delta != 0) {
-                scrollVerticallyBy(delta, recycler, state);
+                mScrollSource = "row height change kept in place";
+                try {
+                    scrollVerticallyBy(delta, recycler, state);
+                } finally {
+                    mScrollSource = null;
+                }
             }
         }
     }

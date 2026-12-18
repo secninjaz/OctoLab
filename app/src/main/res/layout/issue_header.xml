@@ -32,14 +32,12 @@
 
         <com.gl4a.widget.LinkHandlingTextView
             android:id="@+id/tv_title"
+            style="@style/TextAppearance.ItemHeaderTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
             android:maxLines="1"
-            android:textAppearance="@style/TextAppearance.AppCompat.Title"
-            android:textColor="?android:attr/textColorPrimary"
             android:textIsSelectable="true"
-            android:fontFamily="sans-serif-condensed"
             tools:text="Issue title that is long enough to make the content scrollable nice" />
 
     </HorizontalScrollView>

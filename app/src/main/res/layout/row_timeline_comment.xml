@@ -165,7 +165,7 @@
             tools:text="Comment text" />
 
         <!-- Used instead of tv_desc when content contains a table -->
-        <WebView
+        <com.gl4a.widget.GitLabWebView
             android:id="@+id/wv_table"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

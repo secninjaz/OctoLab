@@ -51,6 +51,8 @@ public class TimelineItemAdapter
 
     private boolean mDontClearCacheOnClear;
     private boolean mLocked;
+    private boolean mCommentsEditable = true;
+    private boolean mReactionsAllowed = true;
 
     public interface OnCommentAction {
         void editComment(GitLabComment comment);
@@ -90,7 +92,12 @@ public class TimelineItemAdapter
     private final CommentViewHolder.Callback mCommentCallback = new CommentViewHolder.Callback() {
         @Override
         public boolean canAddReaction() {
-            return !mLocked;
+            return !mLocked && mReactionsAllowed;
+        }
+
+        @Override
+        public boolean canEditComments() {
+            return mCommentsEditable;
         }
 
         @Override
@@ -151,10 +158,11 @@ public class TimelineItemAdapter
 
         @Override
         public boolean canResolveThread(TimelineItem.TimelineComment comment) {
-            // Any comment of a resolvable thread, like GitLab web; GitLab checks permission
+            // Any comment of a resolvable thread, like GitLab web; GitLab checks permission,
+            // and where it said it (a group's work item) only offered when it allows (#378)
             GitLabComment note = comment.comment();
             return !mLocked && note.resolvable && note.discussionId() != null
-                    && !note.isSystemNote();
+                    && !note.isSystemNote() && !Boolean.FALSE.equals(note.userCanResolve);
         }
 
         @Override
@@ -252,6 +260,18 @@ public class TimelineItemAdapter
 
     public void setLocked(boolean locked) {
         mLocked = locked;
+        notifyDataSetChanged();
+    }
+
+    /** Whether comments offer reactions; they do unless GitLab's data says not (#378). */
+    public void setReactionsAllowed(boolean allowed) {
+        mReactionsAllowed = allowed;
+        notifyDataSetChanged();
+    }
+
+    /** Whether the user's own comments offer Edit and Delete; they do unless said (#377). */
+    public void setCommentsEditable(boolean editable) {
+        mCommentsEditable = editable;
         notifyDataSetChanged();
     }
 
@@ -643,17 +663,19 @@ public class TimelineItemAdapter
      * "fmd-server!44" in the same namespace, else the full "group/project!44".
      */
     static String mergeRequestReference(String mrProject, String iid, String projectPath) {
+        String prefix = com.gl4a.utils.TargetTypes.referencePrefix(
+                com.gl4a.utils.TargetTypes.MERGE_REQUEST);
         if (mrProject == null || mrProject.equals(projectPath)) {
-            return "!" + iid;
+            return prefix + iid;
         }
         int slash = mrProject.lastIndexOf('/');
         String mrNamespace = slash > 0 ? mrProject.substring(0, slash) : "";
         String namespace = projectPath != null && projectPath.lastIndexOf('/') > 0
                 ? projectPath.substring(0, projectPath.lastIndexOf('/')) : null;
         if (mrNamespace.equals(namespace)) {
-            return mrProject.substring(slash + 1) + "!" + iid;
+            return mrProject.substring(slash + 1) + prefix + iid;
         }
-        return mrProject + "!" + iid;
+        return mrProject + prefix + iid;
     }
 
     private static void appendChips(android.content.Context context,

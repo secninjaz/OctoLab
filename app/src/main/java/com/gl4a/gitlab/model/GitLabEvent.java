@@ -16,34 +16,12 @@ public class GitLabEvent {
     @Json(name = "push_data") public PushData pushData;
     @Json(name = "note") public GitLabComment note;
     @Json(name = "author_username") public String authorUsername;
+    @Json(name = "wiki_page") public WikiPage wikiPage;
 
     public long id() { return id; }
     public GitLabUser actor() { return author; }
     public String type() { return actionName; }
     public String createdAt() { return createdAt; }
-
-    /**
-     * Maps GitLab action_name values to human-readable descriptions.
-     * Known action_name values: pushed to, pushed new, deleted, created, destroyed,
-     * commented on, merged, accepted, imported, closed, reopened.
-     */
-    public String getActionDescription() {
-        if (actionName == null) return "";
-        switch (actionName) {
-            case "pushed to":      return "pushed to";
-            case "pushed new":     return "pushed new branch";
-            case "deleted":        return "deleted";
-            case "created":        return "created";
-            case "destroyed":      return "destroyed";
-            case "commented on":   return "commented on";
-            case "merged":         return "merged";
-            case "accepted":       return "accepted";
-            case "imported":       return "imported";
-            case "closed":         return "closed";
-            case "reopened":       return "reopened";
-            default:               return actionName;
-        }
-    }
 
     public static class PushData {
         @Json(name = "commit_count") public int commitCount;
@@ -54,5 +32,11 @@ public class GitLabEvent {
         @Json(name = "ref") public String ref;
         @Json(name = "commit_title") public String commitTitle;
         @Json(name = "ref_count") public int refCount;
+    }
+
+    /** A wiki page event's page (WikiPageBasic) (#377); older GitLab may not send it. */
+    public static class WikiPage {
+        @Json(name = "slug") public String slug;
+        @Json(name = "title") public String title;
     }
 }

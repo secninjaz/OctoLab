@@ -962,7 +962,7 @@ public class NotificationsWorker extends Worker {
 
         // All from what GitLab returns for the to-do: who did what where, the target's title
         // once, then GitLab's body (the comment) when it isn't just that title again
-        StringBuilder expanded = new StringBuilder(formatTodoMessage(context, todo));
+        StringBuilder expanded = new StringBuilder(formatTodoMessage(context, todo, accountLogin));
         if (todo.target != null && title != null && !title.isEmpty()) {
             expanded.append("\n").append(title);
         }
@@ -1030,10 +1030,10 @@ public class NotificationsWorker extends Worker {
             android.graphics.Bitmap icon = icons.get(key);
             if (icon == null && !icons.containsKey(key)) {
                 icon = AvatarHandler.withProjectBadge(
-                        // Kept under the to-do's own account's server: user ids are per
-                        // server (#356)
+                        // Shown for the to-do's own account: kept under its server, as user
+                        // ids are per server (#356), and signed in there only (#378)
                         AvatarHandler.loadUserAvatarSynchronously(context, todo.author,
-                                com.gl4a.Gl4Application.get().getInstanceUrlForLogin(accountLogin)),
+                                accountLogin),
                         projectLogo(todo, accountLogin, logos), largeIconSize(context));
                 icons.put(key, icon);
             }
@@ -1096,7 +1096,7 @@ public class NotificationsWorker extends Worker {
         android.graphics.Bitmap logo = logos.get(todo.project.id);
         if (logo == null && !logos.containsKey(todo.project.id)) {
             logo = AvatarHandler.loadProjectLogoSynchronously(todo.project,
-                    largeIconSize(getApplicationContext()), apiBaseForLogin(accountLogin));
+                    largeIconSize(getApplicationContext()), accountLogin);
             logos.put(todo.project.id, logo);
         }
         return logo;
@@ -1114,24 +1114,10 @@ public class NotificationsWorker extends Worker {
 
     /** "Issue: <title>", with GitLab's own type of the target; just the title without one. */
     private static String collapsedLine(GitLabTodo todo) {
-        String type = todoTypeLabel(todo);
+        // As 1.6.6 named it (TodoActions, #377)
+        String type = todo.notificationTypeLabel();
         String title = todo.title();
         return type != null ? type + ": " + title : title;
-    }
-
-    /**
-     * GitLab's type of the to-do's target in words: the work item type it gives ("TASK" →
-     * "Task"), else its target_type ("MergeRequest" → "Merge request"); null without either.
-     */
-    private static String todoTypeLabel(GitLabTodo todo) {
-        String raw = todo.target != null && todo.target.type != null
-                ? todo.target.type : todo.targetType;
-        if (raw == null || raw.isEmpty()) return null;
-        String words = raw.indexOf('_') >= 0 || raw.equals(raw.toUpperCase(java.util.Locale.ROOT))
-                ? raw.replace('_', ' ')
-                : raw.replaceAll("([a-z])([A-Z])", "$1 $2");
-        words = words.toLowerCase(java.util.Locale.ROOT);
-        return Character.toUpperCase(words.charAt(0)) + words.substring(1);
     }
 
     private NotificationCompat.Builder makeBaseBuilder() {
@@ -1140,40 +1126,18 @@ public class NotificationsWorker extends Worker {
                 .setColor(ContextCompat.getColor(getApplicationContext(), R.color.octodroid));
     }
 
-    /** Maps raw GitLab Todos API action_name values to natural English. */
-    private static String formatActionVerb(String actionName) {
-        if (actionName == null) return "notified you";
-        switch (actionName) {
-            case "mentioned":
-            case "directly_addressed": return "mentioned you";
-            case "assigned":            return "assigned you";
-            case "review_requested":    return "requested your review";
-            case "approval_required":   return "requested your approval";
-            case "build_failed":        return "build failed";
-            case "unmergeable":         return "MR cannot be merged";
-            case "marked":              return "marked as todo";
-            case "merge_train_removed": return "removed from merge train";
-            case "commented":           return "commented";
-            default: return actionName.replace('_', ' ');
-        }
-    }
-
-    /** Builds a one-line notification message: "Jay mentioned you in #34". */
-    private static String formatTodoMessage(Context ctx, GitLabTodo todo) {
+    /**
+     * One line for the to-do (TodoActions, #377): 1.6.6's for the actions it handled ("Jay
+     * mentioned you in #34", "Jay mentioned you in commit 1a2b3c4d Title"); GitLab's wording
+     * for the others ("Jay reviewed your merge request !3"), "yourself" when the to-do's author
+     * is the notification's own account.
+     */
+    private static String formatTodoMessage(Context ctx, GitLabTodo todo, String accountLogin) {
         String authorName = todo.author != null
                 ? ApiHelpers.getUserDisplayName(ctx, todo.author) : "Someone";
-        String verb = formatActionVerb(todo.actionName);
-        String ref = "";
-        if (todo.isCommit() && todo.commitSha != null) {
-            ref = " in commit " + todo.commitSha.substring(0, Math.min(8, todo.commitSha.length()));
-            if (todo.commitTitle != null && !todo.commitTitle.isEmpty()) {
-                ref += " " + todo.commitTitle;
-            }
-        } else if (todo.target != null) {
-            // As GitLab writes it: "#12", "!3", "&5" (#312)
-            ref = " in " + todo.reference();
-        }
-        return authorName + " " + verb + ref;
+        boolean byYou = com.gl4a.utils.Accounts.isAccountOnItsServer(
+                com.gl4a.utils.Accounts.of(accountLogin), todo.author);
+        return todo.notificationLine(authorName, byYou);
     }
 
     /** API base of the account a notification belongs to, e.g. "https://host/api/v4/". */

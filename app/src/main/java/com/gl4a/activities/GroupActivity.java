@@ -115,9 +115,10 @@ public class GroupActivity extends BaseActivity implements
             return true;
         }
         if (item.getItemId() == R.id.browser) {
+            String server = com.gl4a.utils.ScreenAccount.serverOf(this);
             String url = mGroup != null && mGroup.webUrl != null ? mGroup.webUrl
-                    : com.gl4a.Gl4Application.get().getInstanceUrl() + "/" + mGroupPath;
-            IntentUtils.launchBrowser(this, Uri.parse(url));
+                    : server != null ? server + "/" + mGroupPath : null;
+            if (url != null) IntentUtils.launchBrowser(this, Uri.parse(url));
             return true;
         }
         return super.onOptionsItemSelected(item);
@@ -172,8 +173,10 @@ public class GroupActivity extends BaseActivity implements
     @androidx.annotation.Nullable
     private com.gl4a.utils.BookmarkActions.Target bookmarkTarget() {
         if (mGroup == null || mGroup.fullPath == null) return null;
+        String server = com.gl4a.utils.ScreenAccount.serverOf(this);
+        if (server == null) return null;
         return new com.gl4a.utils.BookmarkActions.Target(com.gl4a.db.BookmarksProvider.Columns.TYPE_GROUP,
-                com.gl4a.Gl4Application.get().getInstanceUrl() + "/groups/" + mGroup.fullPath,
+                server + "/groups/" + mGroup.fullPath,
                 mGroup.name != null ? mGroup.name : mGroup.fullPath, mGroup.fullPath, mGroup.id,
                 mGroup.avatarUrl);
     }
@@ -212,11 +215,24 @@ public class GroupActivity extends BaseActivity implements
      */
     private void loadEpicsAvailable(boolean force) {
         View row = findViewById(R.id.tv_epics);
+        // Refused once for its top-level group's tier: not asked again for this account until
+        // it signs in again, the row just left out (#378)
+        String login = screenLogin();
+        String what = com.gl4a.utils.AccessRefusals.groupEpics(groupPath());
+        if (!com.gl4a.utils.AccessRefusals.mayAsk(login, what, false)) {
+            row.setVisibility(View.GONE);
+            return;
+        }
         ServiceFactory.get(com.gl4a.gitlab.service.GitLabEpicService.class, force)
                 .listEpics(Uri.encode(groupPath()), "all", null, null, null, 1, 1)
                 .compose(com.gl4a.utils.RxUtils::doInBackground)
-                .subscribe(response -> row.setVisibility(response.isSuccessful()
-                        ? View.VISIBLE : View.GONE), error -> row.setVisibility(View.GONE));
+                .subscribe(response -> {
+                    if (com.gl4a.utils.AccessRefusals.isRefusal(response.code())
+                            || response.code() == 404) {
+                        com.gl4a.utils.AccessRefusals.remember(login, what);
+                    }
+                    row.setVisibility(response.isSuccessful() ? View.VISIBLE : View.GONE);
+                }, error -> row.setVisibility(View.GONE));
     }
 
     /** Tree data and the viewer's roles, cached together so badges survive rotation (#172). */

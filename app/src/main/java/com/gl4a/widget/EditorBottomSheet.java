@@ -52,6 +52,11 @@ public class EditorBottomSheet extends FrameLayout implements View.OnClickListen
         void onEditorTextSent();
         FragmentActivity getActivity();
         CoordinatorLayout getRootLayout();
+        /**
+         * The project of the item being commented on, which the preview is formatted against
+         * (ApiHelpers.markdownProjectPath); null for a group's item (#378).
+         */
+        @androidx.annotation.Nullable String getMarkdownProjectPath();
     }
 
     public interface Listener {
@@ -432,6 +437,9 @@ public class EditorBottomSheet extends FrameLayout implements View.OnClickListen
 
         MarkdownPreviewWebView previewWebView = findViewById(R.id.preview);
         previewWebView.setEditText(mAdvancedEditor);
+        // Formatted against its screen's project, never another screen's (#378)
+        previewWebView.setProjectPath(mCallback != null ? mCallback.getMarkdownProjectPath()
+                : null);
 
         mMarkdownButtons.setBottomSheetBehavior(getBehavior());
         mAdvancedEditorContainer.findViewById(R.id.editor_scroller).setOnTouchListener(this);

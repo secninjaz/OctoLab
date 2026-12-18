@@ -56,8 +56,8 @@ public final class ProjectLookup {
      */
     public static synchronized Single<Response<GitLabProject>> byPath(String encodedPath,
             boolean bypassCache, boolean withLicense) {
-        Gl4Application app = Gl4Application.get();
-        String key = app.getInstanceUrl() + "|" + app.getAuthLogin() + "|"
+        // The account and server its request is made as (#378)
+        String key = com.gl4a.ServiceFactory.scopeKey() + "|"
                 + Uri.decode(encodedPath).toLowerCase(Locale.ROOT);
         long now = SystemClock.elapsedRealtime();
         Entry entry = sEntries.get(key);

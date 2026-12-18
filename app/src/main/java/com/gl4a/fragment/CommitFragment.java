@@ -29,6 +29,7 @@ import com.gl4a.gitlab.model.GitLabDiff;
 import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.utils.ActivityResultHelpers;
 import com.gl4a.utils.ApiHelpers;
+import com.gl4a.utils.AppFonts;
 import com.gl4a.utils.AvatarHandler;
 import com.gl4a.utils.FileUtils;
 import com.gl4a.utils.IntentUtils;
@@ -90,6 +91,24 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
         mObjectSha = args.getString("sha");
         mCommit = IntentUtils.readCompressedValueFromBundle(args, "commit");
         mComments = IntentUtils.readCompressedValueFromBundle(args, "comments");
+        if (savedInstanceState != null) {
+            java.util.ArrayList<String> open =
+                    savedInstanceState.getStringArrayList(STATE_OPEN_REFS);
+            if (open != null) mOpenRefs.addAll(open);
+        }
+    }
+
+    // Which "… containing commit" lists are open: branches, tags; kept when the phone turns
+    // (#386)
+    private static final String STATE_OPEN_REFS = "commit_open_refs";
+    private static final String REFS_BRANCHES = "branches";
+    private static final String REFS_TAGS = "tags";
+    private final java.util.Set<String> mOpenRefs = new java.util.HashSet<>();
+
+    @Override
+    public void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putStringArrayList(STATE_OPEN_REFS, new java.util.ArrayList<>(mOpenRefs));
     }
 
     @Override
@@ -187,23 +206,24 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
         LinearLayout container = mContentView.findViewById(R.id.ll_commit_details);
         container.removeAllViews();
 
-        // Parent(s), each opening that commit
+        // Parent(s): a row each, the whole row opening that commit, with the ripple of the
+        // app's other rows (#384)
         List<String> parents = mCommit.parentIds;
-        if (parents != null && !parents.isEmpty()) {
-            SpannableStringBuilder text = new SpannableStringBuilder(getString(
-                    parents.size() > 1 ? R.string.commit_parents : R.string.commit_parent));
+        if (parents != null) {
             for (String parent : parents) {
+                SpannableStringBuilder text =
+                        new SpannableStringBuilder(getString(R.string.commit_parent));
                 text.append("  ");
                 int start = text.length();
                 text.append(parent.substring(0, Math.min(8, parent.length())));
-                text.setSpan(new com.gl4a.widget.IntentSpan(context,
-                                c -> com.gl4a.activities.CommitActivity.makeIntent(c,
-                                        owner, repo, parent)),
-                        start, text.length(), 0);
+                text.setSpan(new android.text.style.ForegroundColorSpan(UiUtils.resolveColor(
+                        context, android.R.attr.textColorLink)), start, text.length(), 0);
                 text.setSpan(new android.text.style.TypefaceSpan("monospace"),
                         start, text.length(), 0);
+                container.addView(detailRow(context, R.drawable.commit, text, null,
+                        v -> startActivity(com.gl4a.activities.CommitActivity.makeIntent(
+                                requireContext(), owner, repo, parent))));
             }
-            container.addView(detailRow(context, R.drawable.commit, text, null));
         }
 
         List<String> branches = new java.util.ArrayList<>();
@@ -214,56 +234,68 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
             if ("tag".equals(ref.get("type"))) tags.add((String) name);
             else branches.add((String) name);
         }
+        // GitLab's branch and tag icons, the app's own for them elsewhere (pipeline, release)
+        // (#386)
         if (!branches.isEmpty()) {
             String first = branches.contains(defaultBranch)
                     ? defaultBranch : branches.get(0);
-            container.addView(refsRow(context, R.drawable.branch, R.string.commit_branches,
-                    first, branches, R.string.commit_branches_containing));
+            container.addView(refsRow(context, R.drawable.ci_branch_small,
+                    R.string.commit_branches, REFS_BRANCHES, first, branches,
+                    R.string.commit_branches_containing, owner, repo));
         }
         if (!tags.isEmpty()) {
-            container.addView(refsRow(context, R.drawable.tag, R.string.commit_tags,
-                    tags.get(0), tags, R.string.commit_tags_containing));
+            container.addView(refsRow(context, R.drawable.ci_tag_small, R.string.commit_tags,
+                    REFS_TAGS, tags.get(0), tags, R.string.commit_tags_containing,
+                    owner, repo));
         }
 
         // Merge requests the commit is part of, each opening the MR
         if (mergeRequests.isEmpty()) {
             container.addView(detailRow(context, R.drawable.pull_request,
-                    getString(R.string.commit_no_related_mrs), null));
+                    getString(R.string.commit_no_related_mrs), null, null));
         } else {
             for (com.gl4a.gitlab.model.GitLabIssue mr : mergeRequests) {
                 String line = "!" + mr.iid + " " + (mr.title != null ? mr.title : "");
-                View row = detailRow(context, R.drawable.pull_request, line, null);
-                if (mr.webUrl != null) {
-                    row.setBackgroundResource(android.R.drawable.list_selector_background);
-                    row.setOnClickListener(v -> com.gl4a.utils.IntentUtils
-                            .openLinkInternallyOrExternally(requireActivity(),
-                                    android.net.Uri.parse(mr.webUrl)));
-                }
-                container.addView(row);
+                // The whole row opens the MR, with the ripple of the app's other rows; it
+                // flashed the platform's old yellow selector (#384)
+                container.addView(detailRow(context, R.drawable.pull_request, line, null,
+                        mr.webUrl == null ? null : v -> com.gl4a.utils.IntentUtils
+                                .openLinkInternallyOrExternally(requireActivity(),
+                                        android.net.Uri.parse(mr.webUrl))));
             }
         }
         mContentView.findViewById(R.id.card_details).setVisibility(
                 container.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
 
-    /** A details row: an icon, then text, then an optional view (e.g. pills) below. */
+    /**
+     * THE details card's row (#273, #384): an icon, then text, then an optional view (e.g.
+     * pills) below. {@code onTap}: the whole row is the tap target, with the ripple of the
+     * app's other rows (the changed files'), and no link in its text, so a tap never flashes
+     * a text highlight. The card has no side padding of its own, so the ripple is as wide as
+     * the files' rows.
+     */
     private View detailRow(android.content.Context context, int icon, CharSequence text,
-            @androidx.annotation.Nullable View below) {
+            @androidx.annotation.Nullable View below,
+            @androidx.annotation.Nullable View.OnClickListener onTap) {
         float density = context.getResources().getDisplayMetrics().density;
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.VERTICAL);
         int pad = Math.round(6 * density);
-        row.setPadding(0, pad, 0, pad);
+        int side = context.getResources().getDimensionPixelSize(R.dimen.content_padding);
+        row.setPadding(side, pad, side, pad);
+        if (onTap != null) {
+            android.util.TypedValue ripple = new android.util.TypedValue();
+            context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
+                    ripple, true);
+            row.setBackgroundResource(ripple.resourceId);
+            row.setOnClickListener(onTap);
+        }
         TextView label = new TextView(context);
-        label.setTextAppearance(android.R.style.TextAppearance_Small);
+        // In GitLab Sans, as the rest of the app (#379)
+        AppFonts.setTextAppearance(label, android.R.style.TextAppearance_Small);
         label.setTextColor(UiUtils.resolveColor(context, android.R.attr.textColorPrimary));
         label.setText(text);
-        // Links (parents, "… containing commit") only where there are any, so a merge
-        // request row's own tap still works
-        if (text instanceof android.text.Spanned && ((android.text.Spanned) text).getSpans(0,
-                text.length(), android.text.style.ClickableSpan.class).length > 0) {
-            label.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-        }
         android.graphics.drawable.Drawable drawable =
                 androidx.core.content.ContextCompat.getDrawable(context, icon).mutate();
         int size = Math.round(18 * density);
@@ -281,18 +313,58 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
      * Branches or tags: the label, the first one as a pill and "… containing commit", which
      * shows all of them as pills (#273).
      */
-    private View refsRow(android.content.Context context, int icon, int labelRes, String first,
-            List<String> all, int containingRes) {
+    private View refsRow(android.content.Context context, int icon, int labelRes, String key,
+            String first, List<String> all, int containingRes, String owner, String repo) {
         float density = context.getResources().getDisplayMetrics().density;
         com.google.android.material.chip.ChipGroup pills =
                 new com.google.android.material.chip.ChipGroup(context);
         pills.setChipSpacingHorizontal(Math.round(6 * density));
         pills.setChipSpacingVertical(Math.round(6 * density));
         pills.setPadding(Math.round(26 * density), Math.round(4 * density), 0, 0);
-        pills.setVisibility(View.GONE);
+        // Taps between the pills don't close the list (#386)
+        com.gl4a.utils.Pills.holdTaps(pills);
         for (String name : all) {
-            pills.addView(pill(context, name));
+            TextView pill = com.gl4a.utils.Pills.label(context, name);
+            // The whole pill opens the repository at that branch or tag, as a tag opens on the
+            // release page; with the grey ripple of the app's rows (#386)
+            pill.setForeground(com.gl4a.utils.Pills.ripple(context));
+            pill.setOnClickListener(v -> openRef(owner, repo, name));
+            pills.addView(pill);
         }
+        // Several: the list, the first one in it too, each opening its own (#386)
+        boolean more = all.size() > 1 || !all.contains(first);
+        TextView[] label = new TextView[1];
+        // The whole row shows or hides them, as the card's other rows (#384); with only one,
+        // the row opens it, as its pill would (#386)
+        View row = detailRow(context, icon, "", pills, !more
+                ? v -> openRef(owner, repo, first)
+                : v -> {
+                    boolean open = !mOpenRefs.contains(key);
+                    if (open) mOpenRefs.add(key);
+                    else mOpenRefs.remove(key);
+                    showRefs(context, label[0], pills, labelRes, first, containingRes, true,
+                            open);
+                });
+        label[0] = (TextView) ((ViewGroup) row).getChildAt(0);
+        showRefs(context, label[0], pills, labelRes, first, containingRes, more,
+                more && mOpenRefs.contains(key));
+        return row;
+    }
+
+    /** A branch or tag: the repository at it, as a tag opens on the release page (#386). */
+    private void openRef(String owner, String repo, String ref) {
+        if (getActivity() == null) return;
+        startActivity(com.gl4a.activities.RepositoryActivity.makeIntent(getActivity(), owner,
+                repo, ref));
+    }
+
+    /**
+     * THE one place a branches or tags row shows whether its list is open (#386): the list,
+     * and the arrow before "… containing commit", ▸ closed or ▾ open. Built and toggled through
+     * here, also after the phone turns.
+     */
+    private void showRefs(android.content.Context context, TextView label, View pills,
+            int labelRes, String first, int containingRes, boolean more, boolean open) {
         SpannableStringBuilder text = new SpannableStringBuilder(getString(labelRes));
         text.append("  ");
         int start = text.length();
@@ -300,37 +372,32 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
         text.setSpan(new android.text.style.BackgroundColorSpan(
                 UiUtils.resolveColor(context, android.R.attr.colorControlHighlight)),
                 start, text.length(), 0);
-        if (all.size() > 1 || !all.contains(first)) {
+        if (more) {
             text.append("   ");
             int linkStart = text.length();
-            text.append("\u25B8 ").append(getString(containingRes));
-            text.setSpan(new android.text.style.ClickableSpan() {
-                @Override
-                public void onClick(@androidx.annotation.NonNull View widget) {
-                    pills.setVisibility(pills.getVisibility() == View.VISIBLE
-                            ? View.GONE : View.VISIBLE);
-                }
-
-                @Override
-                public void updateDrawState(@androidx.annotation.NonNull android.text.TextPaint ds) {
-                    ds.setColor(UiUtils.resolveColor(context, android.R.attr.textColorLink));
-                    ds.setUnderlineText(false);
-                }
-            }, linkStart, text.length(), 0);
+            text.append(open ? "\u25BE " : "\u25B8 ").append(getString(containingRes));
+            text.setSpan(new android.text.style.ForegroundColorSpan(
+                    UiUtils.resolveColor(context, android.R.attr.textColorLink)),
+                    linkStart, text.length(), 0);
         }
-        return detailRow(context, icon, text, pills);
-    }
-
-    private TextView pill(android.content.Context context, String name) {
-        float density = context.getResources().getDisplayMetrics().density;
-        TextView pill = new TextView(context);
-        pill.setText(name);
-        pill.setTextAppearance(android.R.style.TextAppearance_Small);
-        pill.setTextColor(UiUtils.resolveColor(context, android.R.attr.textColorPrimary));
-        pill.setBackgroundResource(R.drawable.shortcut_pill);
-        int horizontal = Math.round(10 * density), vertical = Math.round(3 * density);
-        pill.setPadding(horizontal, vertical, horizontal, vertical);
-        return pill;
+        label.setText(text);
+        pills.setVisibility(open ? View.VISIBLE : View.GONE);
+        // Read out as the arrow shows it, with the action that changes it (#386)
+        View row = (View) label.getParent();
+        if (more && row != null) {
+            androidx.core.view.ViewCompat.setStateDescription(row,
+                    getString(open ? R.string.state_expanded : R.string.state_collapsed));
+            androidx.core.view.ViewCompat.removeAccessibilityAction(row,
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND);
+            androidx.core.view.ViewCompat.removeAccessibilityAction(row,
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE);
+            androidx.core.view.ViewCompat.replaceAccessibilityAction(row, open
+                    ? androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+                            .AccessibilityActionCompat.ACTION_COLLAPSE
+                    : androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+                            .AccessibilityActionCompat.ACTION_EXPAND,
+                    null, (view, arguments) -> view.performClick());
+        }
     }
 
     private void fillHeader() {
@@ -362,6 +429,8 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
 
         tvTitle.setText(title);
         tvMessage.setText(message);
+        // Fixed-width, as GitLab web shows commit messages (#273), also under GitLab Sans (#379)
+        AppFonts.setMonospace(tvMessage);
         tvTitle.setVisibility(StringUtils.isBlank(title) ? View.GONE : View.VISIBLE);
         tvMessage.setVisibility(StringUtils.isBlank(message) ? View.GONE : View.VISIBLE);
 

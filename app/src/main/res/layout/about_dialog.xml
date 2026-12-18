@@ -1,5 +1,6 @@
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/layout_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -36,6 +37,8 @@
         android:id="@+id/btn_by_email"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:fontFamily="@font/gitlab_sans"
+        app:fontFamily="@font/gitlab_sans"
         android:text="@string/feedback_by_email"
         android:textAppearance="?android:attr/textAppearanceMedium" />
 
@@ -43,6 +46,8 @@
         android:id="@+id/btn_by_gl4a"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:fontFamily="@font/gitlab_sans"
+        app:fontFamily="@font/gitlab_sans"
         android:text="@string/feedback_by_gl4a"
         android:textAppearance="?android:attr/textAppearanceMedium" />
 
@@ -50,6 +55,8 @@
         android:id="@+id/btn_gl4a"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:fontFamily="@font/gitlab_sans"
+        app:fontFamily="@font/gitlab_sans"
         android:text="@string/source_code"
         android:textAppearance="?android:attr/textAppearanceMedium" />
 </LinearLayout>

@@ -48,6 +48,8 @@ public abstract class PagedDataBaseFragment<T> extends LoadingListFragmentBase i
     private Subject<Integer> mPageSubject;
     private Integer mNextPage;
     private View mLoadingView;
+    private View mLoadingSpinner;
+    private View mScrollForMore;
     private Disposable mSubscription;
 
     @Override
@@ -83,8 +85,17 @@ public abstract class PagedDataBaseFragment<T> extends LoadingListFragmentBase i
         super.onRecyclerViewInflated(view, inflater);
         mAdapter = onCreateAdapter();
 
-        // The shared spinner, shown while the next page loads (#321)
-        mLoadingView = com.gl4a.utils.InlineLoading.create(view);
+        // The shared spinner, shown while the next page loads (#321); "Scroll for more" in its
+        // place once the list has stopped loading pages by itself (#377, setFooterWaiting)
+        android.widget.LinearLayout footer = new android.widget.LinearLayout(view.getContext());
+        footer.setOrientation(android.widget.LinearLayout.VERTICAL);
+        footer.setLayoutParams(new RecyclerView.LayoutParams(
+                RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT));
+        mLoadingSpinner = com.gl4a.utils.InlineLoading.create(footer);
+        footer.addView(mLoadingSpinner);
+        mScrollForMore = inflater.inflate(R.layout.row_scroll_for_more, footer, false);
+        footer.addView(mScrollForMore);
+        mLoadingView = footer;
         mLoadingView.setVisibility(View.GONE);
         mAdapter.setFooterView(mLoadingView, this);
         mAdapter.setOnItemClickListener(this);
@@ -179,6 +190,21 @@ public abstract class PagedDataBaseFragment<T> extends LoadingListFragmentBase i
             }
             mNextPage = null;
         }
+    }
+
+    /**
+     * The footer while there's a next page: the spinner, or, {@code waiting}, "Scroll for
+     * more", when the list has stopped loading pages by itself (#377).
+     */
+    protected void setFooterWaiting(boolean waiting) {
+        if (mLoadingSpinner == null) return;
+        mLoadingSpinner.setVisibility(waiting ? View.GONE : View.VISIBLE);
+        mScrollForMore.setVisibility(waiting ? View.VISIBLE : View.GONE);
+    }
+
+    /** Whether GitLab has a next page the list loads when its end comes into view. */
+    protected boolean hasNextPage() {
+        return mNextPage != null && mNextPage != 0;
     }
 
     protected abstract RootAdapter<T, ? extends RecyclerView.ViewHolder> onCreateAdapter();

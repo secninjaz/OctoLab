@@ -190,6 +190,34 @@ public class ApiHelpers {
     }
 
     /**
+     * THE project GitLab formats an item's Markdown against ({@code project} of the markdown
+     * API, for its #N, !N and commit references), from the screen showing it (#378): the
+     * project in the item's web address, its current path (an old owner/repo, e.g. of a moved
+     * project, answers 404 there, #199), else owner/repo; null for a group's item, which has
+     * no project. Never the project of another screen.
+     */
+    @androidx.annotation.Nullable
+    public static String markdownProjectPath(@androidx.annotation.Nullable String webUrl,
+            @androidx.annotation.Nullable String owner,
+            @androidx.annotation.Nullable String repo) {
+        if (webUrl != null) {
+            // A group's page (an epic, #312) has no project to render against
+            List<String> segments = android.net.Uri.parse(webUrl).getPathSegments();
+            if (!segments.isEmpty() && "groups".equals(segments.get(0))) {
+                return null;
+            }
+            String[] project = projectFromWebUrl(webUrl);
+            if (project != null) {
+                return project[0] + "/" + project[1];
+            }
+        }
+        if (!TextUtils.isEmpty(owner) && !TextUtils.isEmpty(repo)) {
+            return owner + "/" + repo;
+        }
+        return null;
+    }
+
+    /**
      * The project's current {owner, repo} from an issue's or MR's web URL
      * (https://host/group/sub/repo/-/issues/1 → {"group/sub", "repo"}), or null. GitLab keeps
      * web URLs current, so a project moved since a link was written shows its new path (#205).
@@ -346,6 +374,53 @@ public class ApiHelpers {
     public static int getTotalPagesCount(GitLabPage<?> page) {
         int total = page.totalPages();
         return total > 0 ? total : 1;
+    }
+
+    /**
+     * A reaction added over REST, as GitLab answered it; when GitLab refuses it, its refusal,
+     * with its reason for the reaction bar to show (#378). One that's there already ("Name has
+     * already been taken", 404 or 422) is what was asked for: the viewer's, as GraphQL's
+     * answer to the same counts (GraphQLReactions.refusals), with no message, as in 1.6.6.
+     */
+    public static com.gl4a.gitlab.model.GitLabReaction reactionAdded(
+            Response<com.gl4a.gitlab.model.GitLabAwardEmoji> response, String name)
+            throws ApiRequestException {
+        if (!response.isSuccessful() || response.body() == null) {
+            ApiRequestException refusal = new ApiRequestException(response);
+            if (isAlreadyTaken(response.code(), refusal.getGitLabReason())) {
+                com.gl4a.gitlab.model.GitLabReaction mine =
+                        new com.gl4a.gitlab.model.GitLabReaction();
+                mine.name = name;
+                mine.user = GitLabUser.create(Accounts.myUsername(), 0);
+                // No ID in GitLab's answer: kept by its emoji until RestReactions finds it
+                mine.id = GraphQLReactions.idFor(name, mine.user, Accounts.myUsername());
+                return mine;
+            }
+            throw refusal;
+        }
+        com.gl4a.gitlab.model.GitLabAwardEmoji emoji = response.body();
+        com.gl4a.gitlab.model.GitLabReaction reaction = new com.gl4a.gitlab.model.GitLabReaction();
+        reaction.id = emoji.id;
+        reaction.name = emoji.name;
+        reaction.user = emoji.user;
+        return reaction;
+    }
+
+    /** GitLab's answer that a reaction is there already: 404 or 422, "already been taken". */
+    static boolean isAlreadyTaken(int code, @androidx.annotation.Nullable String reason) {
+        return (code == HttpURLConnection.HTTP_NOT_FOUND || code == 422) && reason != null
+                && reason.contains("already been taken");
+    }
+
+    /**
+     * A reaction removed over REST: done, also when it's gone already (404, as before); when
+     * GitLab refuses it, its refusal with its reason, so the reaction bar keeps it (#378).
+     */
+    public static Boolean reactionRemoved(Response<?> response) throws ApiRequestException {
+        if (response.isSuccessful() || response.code() == HttpURLConnection.HTTP_NOT_FOUND) {
+            return true;
+        }
+        throw new ApiRequestException(response);
     }
 
     public static <T> T throwOnFailure(Response<T> response) throws ApiRequestException {

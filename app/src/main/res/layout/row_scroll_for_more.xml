@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Scroll for more" in place of a list's footer spinner, once the list has stopped loading
+     pages by itself (#377); secondary text, as the app's other list notes -->
+<TextView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center"
+    android:minHeight="48dp"
+    android:padding="@dimen/content_padding"
+    android:text="@string/scroll_for_more"
+    android:textAppearance="?android:attr/textAppearanceSmall"
+    android:textColor="?android:attr/textColorSecondary"
+    android:visibility="gone" />

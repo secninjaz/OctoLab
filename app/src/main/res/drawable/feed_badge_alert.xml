@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "status-alert" icon from gitlab-org/gitlab-svgs (MIT), which GitLab's To-do List
+     shows for an alert (#377): drawn on 12 units, scaled to the others' 16, with their margin;
+     on the feed's type badge, tinted by it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <group
+        android:translateX="2"
+        android:translateY="2"
+        android:scaleX="1.3333"
+        android:scaleY="1.3333">
+    <path
+        android:fillColor="#99343434"
+        android:fillType="evenOdd"
+        android:pathData="M12 6 A6 6 0 1 1 0 6 a6 6 0 0 1 12 0 zM5 3 a1 1 0 0 1 2 0 v3 a1 1 0 0 1 -2 0 V3 zm1 5 a1 1 0 1 0 0 2 1 1 0 0 0 0 -2 z" />
+    </group>
+</vector>

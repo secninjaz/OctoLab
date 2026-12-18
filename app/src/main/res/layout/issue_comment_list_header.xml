@@ -62,7 +62,7 @@
 
     <!-- Used instead of tv_desc when content contains a table. Margins, not padding: a
          WebView draws its page under its padding, so the text touched the screen edges -->
-    <WebView
+    <com.gl4a.widget.GitLabWebView
         android:id="@+id/wv_table"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -602,6 +602,7 @@
         android:paddingRight="@dimen/content_padding"
         android:text="@string/view_pull_request"
         android:textAppearance="?android:attr/textAppearanceSmall"
+        android:textScaleX="1.0"
         android:textColor="?android:attr/textColorLink"
         android:visibility="gone"
         tools:visibility="visible" />

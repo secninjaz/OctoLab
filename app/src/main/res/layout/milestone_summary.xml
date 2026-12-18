@@ -56,7 +56,7 @@
             tools:text="Description of the milestone." />
 
         <!-- Used instead of tv_desc when the description has a table, as on the issue page -->
-        <WebView
+        <com.gl4a.widget.GitLabWebView
             android:id="@+id/wv_table"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -75,6 +75,13 @@ public class GitLabMergeRequest implements Parcelable {
     public GitLabUser user() { return author; }
     public GitLabUser assignee() { return assignee; }
     public List<GitLabUser> assignees() { return assignees; }
+    /**
+     * The first of its assignees, as GitLab's assignees list has them; the single
+     * {@code assignee} (REST v4 only, gone in v5) only when there's no list (#377).
+     */
+    public GitLabUser firstAssignee() {
+        return assignees != null && !assignees.isEmpty() ? assignees.get(0) : assignee;
+    }
     public GitLabMilestone milestone() { return milestone; }
     public String htmlUrl() { return webUrl; }
     public String createdAt() { return createdAt; }

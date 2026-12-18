@@ -39,6 +39,7 @@ import java.util.Map;
 
 import io.reactivex.Single;
 import io.reactivex.disposables.CompositeDisposable;
+import io.reactivex.disposables.Disposable;
 
 /**
  * One tab of a milestone's page (#157, #327), as on GitLab web:
@@ -53,9 +54,11 @@ import io.reactivex.disposables.CompositeDisposable;
  * Rows are the shared issue, user and label rows; section headers the app's section header
  * (row_search_section). Everything comes with the page ({@link MilestoneActivity#pageData}),
  * so the tabs show at once; "Show more" asks for a section's next page, and Participants and
- * Labels read further work items as their list is scrolled.
+ * Labels read further work items when the end of their list comes into view, as the app's
+ * paged lists (PagedDataBaseFragment).
  */
-public class MilestoneTabFragment extends LoadingListFragmentBase {
+public class MilestoneTabFragment extends LoadingListFragmentBase implements
+        RootAdapter.OnScrolledToFooterListener {
     public static final int TAB_WORK_ITEMS = 0;
     public static final int TAB_MERGE_REQUESTS = 1;
     public static final int TAB_PARTICIPANTS = 2;
@@ -77,20 +80,26 @@ public class MilestoneTabFragment extends LoadingListFragmentBase {
     private UserAdapter mUserAdapter;
     private IssueLabelAdapter mLabelAdapter;
 
-    // Participants and Labels: the work items read so far, their total and the next page
-    private final List<GitLabIssue> mItems = new ArrayList<>();
-    private int mItemsTotal;
-    private String mItemsCursor;
-    private boolean mItemsLoading;
-    // Pages of work items read for Participants and Labels, the first included; at most
-    // MAX_ITEM_PAGES (1,000 work items)
-    private int mItemPages;
-    private static final int MAX_ITEM_PAGES = 10;
+    // Participants and Labels: the work items read so far, their total and the next page,
+    // the same for both tabs, so a page read for one is never asked again for the other
+    // (#374); kept with the page's data so turning the phone keeps them (#377)
+    private Milestones.ItemsSoFar mItems;
+    private final Milestones.ItemsSoFar.Listener mItemsListener = this::onItemsChanged;
+    // The page this tab asked for, while it's read; the other tab waits for it (#374)
+    private Disposable mItemsRequest;
+    // The end of the list: the shared spinner while more may be read, "Try again" in its
+    // place after a page failed (#374)
+    private View mItemsFooter;
     private View mItemsLoadingView;
+    private View mItemsRetry;
+    // Scrolled since the rows last changed: the end coming into view then is reached again,
+    // not the list redrawn after a failed page, which would ask for it again and again
+    private boolean mItemsScrolled;
     // Participants or Labels: their note and spinner are added only while shown, as the
     // issue page's loading row: a hidden row in a list still takes its space
     private RootAdapter<?, ?> mItemsAdapter;
     private TextView mItemsNote;
+    private RecyclerView mItemsList;
 
     public static MilestoneTabFragment newInstance(int tab, Milestones.Ref ref, String title) {
         MilestoneTabFragment f = new MilestoneTabFragment();
@@ -127,29 +136,39 @@ public class MilestoneTabFragment extends LoadingListFragmentBase {
                 mLabelAdapter = new IssueLabelAdapter(view.getContext(), null);
                 adapter = mLabelAdapter;
             }
-            // "From the first 100 work items" while there are more, then the shared spinner
-            // while the next ones load as the list is scrolled
-            // with "Show more" beside it, as the app's section headers' "Show all"
+            // "From the first 20 of 57 work items" while GitLab has more, in the app's section
+            // header; no button: the next ones load by themselves (#377)
             mItemsNote = (TextView) inflater.inflate(R.layout.row_search_section, view, false)
                     .findViewById(R.id.tv_title);
             View noteRow = (View) mItemsNote.getParent();
-            TextView showMore = noteRow.findViewById(R.id.tv_show_all);
-            showMore.setText(R.string.milestone_load_more);
-            showMore.setOnClickListener(v -> loadMoreItems());
+            noteRow.findViewById(R.id.tv_show_all).setVisibility(View.GONE);
             mItemsAdapter = adapter;
-            // The shared spinner at the end while they load; no footer listener: the footer
-            // is bound on every layout, so it would read page after page by itself
-            mItemsLoadingView = InlineLoading.create(view);
-            view.setAdapter(adapter);
-            // The next ones only when the user scrolls to the end, as the picker's (#354)
+            mItemsList = view;
+            // The shared spinner at the end while more may be read, as the app's paged lists
+            // (PagedDataBaseFragment): when it comes into view, the next page is read, also
+            // when the list doesn't fill the screen (#377). After a page failed, "Try again"
+            // in its place, as the sections' "Show more": tapped, or the end reached again,
+            // only that page is asked for again (#374)
+            LinearLayout footer = new LinearLayout(view.getContext());
+            footer.setOrientation(LinearLayout.VERTICAL);
+            footer.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            mItemsLoadingView = InlineLoading.create(footer);
+            footer.addView(mItemsLoadingView);
+            TextView retry = (TextView) inflater.inflate(R.layout.row_milestone_more, footer,
+                    false);
+            retry.setText(R.string.try_again);
+            retry.setOnClickListener(v -> loadMoreItems(true));
+            footer.addView(retry);
+            mItemsRetry = retry;
+            mItemsFooter = footer;
             view.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override
                 public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                    if (dy > 0 && !recyclerView.canScrollVertically(1)) {
-                        loadMoreItems();
-                    }
+                    if (dy != 0) mItemsScrolled = true;
                 }
             });
+            view.setAdapter(adapter);
             return;
         }
         ConcatAdapter concat = new ConcatAdapter();
@@ -205,6 +224,7 @@ public class MilestoneTabFragment extends LoadingListFragmentBase {
         // The page loads everything again and hands it over (pageData)
         if (getView() == null) return;
         mSubscriptionsMore.clear();
+        cancelItemsRequest();
         setContentShown(false);
     }
 
@@ -219,6 +239,9 @@ public class MilestoneTabFragment extends LoadingListFragmentBase {
         }
         mSubscriptions.clear();
         mSubscriptionsMore.clear();
+        if (mItems != null) mItems.removeListener(mItemsListener);
+        cancelItemsRequest();
+        mItemsList = null;
         super.onDestroyView();
     }
 
@@ -235,12 +258,13 @@ public class MilestoneTabFragment extends LoadingListFragmentBase {
         if (mSummary != null) mSummary.notifyDataSetChanged();
         mSubscriptionsMore.clear();
         if (mTab == TAB_PARTICIPANTS || mTab == TAB_LABELS) {
-            mItems.clear();
-            mItems.addAll(data.items.items);
-            mItemsTotal = data.items.total;
-            mItemsCursor = data.items.nextCursor;
-            mItemsLoading = false;
-            mItemPages = 1;
+            // The page's first work items, or all read so far by either tab, before the
+            // phone was turned or the tab's view made again; a refresh's new data starts from
+            // its first
+            cancelItemsRequest();
+            if (mItems != null) mItems.removeListener(mItemsListener);
+            mItems = data.itemsSoFar();
+            mItems.addListener(mItemsListener);
             fillPeopleOrLabels();
         } else {
             for (Section section : mSections) {
@@ -275,37 +299,101 @@ public class MilestoneTabFragment extends LoadingListFragmentBase {
 
     /** Whether Participants and Labels may read further work items. */
     private boolean canLoadMoreItems() {
-        return mItemsCursor != null && mItemPages < MAX_ITEM_PAGES;
+        return mItems != null && mItems.canLoadMore();
     }
 
+    /**
+     * No rows yet, but more may be read: the list stays, with its note and the spinner, or
+     * "Try again" after a failed page; "No participants" / "No labels" once none can be (#374).
+     */
     @Override
     protected boolean hasMoreToLoad() {
         return (mTab == TAB_PARTICIPANTS || mTab == TAB_LABELS) && canLoadMoreItems();
     }
 
-    /** Participants and Labels: the next work items, on "Show more" or scrolling to the end. */
-    private void loadMoreItems() {
-        if (mItemsLoading || !canLoadMoreItems()) return;
-        mItemsLoading = true;
-        mItemsAdapter.setFooterView(mItemsLoadingView, null);
-        final String cursor = mItemsCursor;
+    /**
+     * Participants and Labels: the end of the list (the spinner) came into view. Only on the
+     * tab being looked at: the pager lays out the other tabs too, and only the current one is
+     * resumed; {@link #onResume} catches up when the tab is opened. After a failed page, only
+     * when scrolled to it again (#374).
+     */
+    @Override
+    public void onScrolledToFooter() {
+        if (isResumed()) loadMoreItems(mItemsScrolled);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (mItemsList == null) return;
+        // After this layout: the spinner shown means the end of the list is in view
+        mItemsList.post(() -> {
+            if (isResumed() && mItemsList != null && mItemsFooter != null
+                    && mItemsFooter.getParent() == mItemsList) {
+                loadMoreItems(false);
+            }
+        });
+    }
+
+    /**
+     * Participants and Labels: the next work items, one request, when the end of the list is
+     * in view. Called while the list binds its rows, so it changes no rows itself: the spinner
+     * is already there while more may be read. After a failed page, only {@code retry}: "Try
+     * again" tapped or the end scrolled to again (#374).
+     */
+    private void loadMoreItems(boolean retry) {
+        if (mItems == null || (mItems.failed() && !retry)) return;
+        // Not while either tab is asking for the next page: both show it when it comes (#374)
+        if (!mItems.startLoading()) return;
+        final Milestones.ItemsSoFar items = mItems;
+        final String cursor = items.cursor();
+        // 100, the last page only those left up to 1,000 (#374)
+        final int first = items.pageSize();
         final String title = mTitle;
         final Milestones.Ref ref = mRef;
-        mSubscriptionsMore.add(Single.fromCallable(
-                        () -> Milestones.loadPeopleAndLabels(ref, title, cursor))
+        mItemsRequest = Single.fromCallable(
+                        () -> Milestones.loadPeopleAndLabels(ref, title, cursor, first))
                 .compose(RxUtils::doInBackground)
                 .subscribe(page -> {
-                    mItemsLoading = false;
-                    mItemPages++;
-                    mItems.addAll(page.items);
-                    mItemsCursor = page.nextCursor;
-                    fillPeopleOrLabels();
+                    mItemsRequest = null;
+                    // Into the work items it was asked for, for both tabs (onItemsChanged);
+                    // cancelled on a refresh
+                    items.add(page);
                 }, error -> {
-                    // What's shown stays, still "From the first …", to try again
-                    mItemsLoading = false;
-                    fillPeopleOrLabels();
+                    // What's shown stays, still "From the first …", with "Try again" at the
+                    // end in both tabs (onItemsChanged); the message as for the sections' "Show
+                    // more", and the same page asked for again when retried (#374)
+                    mItemsRequest = null;
+                    items.fail();
                     handleActionFailure("Loading more milestone items failed", error);
-                }));
+                });
+    }
+
+    /** The page this tab asked for, not read after all: either tab may ask for it again. */
+    private void cancelItemsRequest() {
+        if (mItemsRequest == null) return;
+        mItemsRequest.dispose();
+        mItemsRequest = null;
+        if (mItems != null) mItems.stopLoading();
+    }
+
+    /** Work items read, by this tab or the other one: the rows from all of them (#374). */
+    private void onItemsChanged() {
+        if (getView() == null || mItemsAdapter == null) return;
+        if (mItems.isLoading()) {
+            // A failed page asked for again, maybe while the list binds its rows: only the
+            // end's spinner in place of "Try again", no rows changed
+            updateItemsFooter();
+            return;
+        }
+        fillPeopleOrLabels();
+    }
+
+    /** The end of the list: "Try again" after a failed page, else the spinner (#374). */
+    private void updateItemsFooter() {
+        boolean failed = mItems.failed();
+        mItemsLoadingView.setVisibility(failed ? View.GONE : View.VISIBLE);
+        mItemsRetry.setVisibility(failed ? View.VISIBLE : View.GONE);
     }
 
     /**
@@ -313,17 +401,21 @@ public class MilestoneTabFragment extends LoadingListFragmentBase {
      * open and closed work items), from the work items read so far.
      */
     private void fillPeopleOrLabels() {
-        // "From the first N work items" while GitLab has more; "Show more" while it may load
-        boolean partial = mItemsCursor != null;
-        mItemsAdapter.setFooterView(mItemsLoading ? mItemsLoadingView : null, null);
+        // "From the first N of M work items" while GitLab has more; the spinner at the end
+        // while more may be read, which reads the next ones when it comes into view, or "Try
+        // again" after a failed page (added and removed, not hidden: a hidden row still takes
+        // its space; inside the footer, one of the two shown)
+        boolean more = canLoadMoreItems();
+        updateItemsFooter();
+        mItemsScrolled = false;
+        mItemsAdapter.setFooterView(more ? mItemsFooter : null, more ? this : null);
         View noteRow = (View) mItemsNote.getParent();
-        mItemsAdapter.setHeaderView(partial ? noteRow : null);
-        noteRow.findViewById(R.id.tv_show_all).setVisibility(
-                canLoadMoreItems() && !mItemsLoading ? View.VISIBLE : View.GONE);
-        mItemsNote.setText(getString(R.string.milestone_first_items, mItems.size()));
+        mItemsAdapter.setHeaderView(mItems.partial() ? noteRow : null);
+        mItemsNote.setText(getString(R.string.milestone_first_items, mItems.items.size(),
+                mItems.total()));
         if (mTab == TAB_PARTICIPANTS) {
             Map<Long, GitLabUser> people = new LinkedHashMap<>();
-            for (GitLabIssue issue : mItems) {
+            for (GitLabIssue issue : mItems.items) {
                 if (issue.assignees == null) continue;
                 for (GitLabUser user : issue.assignees) {
                     if (user != null && !people.containsKey(user.id)) people.put(user.id, user);
@@ -333,7 +425,7 @@ public class MilestoneTabFragment extends LoadingListFragmentBase {
             mUserAdapter.addAll(people.values());
         } else {
             Map<String, GitLabLabel> labels = new LinkedHashMap<>();
-            for (GitLabIssue issue : mItems) {
+            for (GitLabIssue issue : mItems.items) {
                 if (issue.labelNames == null) continue;
                 boolean closed = "closed".equals(issue.state);
                 for (GitLabLabel label : issue.labelNames) {

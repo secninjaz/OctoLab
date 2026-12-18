@@ -10,9 +10,11 @@ import android.text.Selection;
 import android.text.Spannable;
 import android.text.method.LinkMovementMethod;
 import android.text.method.MovementMethod;
+import android.text.style.ClickableSpan;
 import android.text.style.URLSpan;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
+import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -124,16 +126,151 @@ public class LinkHandlingTextView extends AppCompatTextView {
         }
     }
 
+    /**
+     * A tap on a link (an image in a comment, a video, any link) opens it without first
+     * focusing the text (#378, as in 567646d0, which a device showed works): focus is what
+     * lets the text ask its parents to scroll (see {@link #requestRectangleOnScreen}), and on
+     * a link it would ask to show the whole line of the link, for a picture its full height.
+     * A long press still selects text as before.
+     */
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_UP && !isFocused()
+                && isFocusableInTouchMode() && isOnLink(event)) {
+            setFocusableInTouchMode(false);
+            try {
+                return super.onTouchEvent(event);
+            } finally {
+                setFocusableInTouchMode(true);
+            }
+        }
+        return super.onTouchEvent(event);
+    }
+
+    /** Whether {@code event} is on a link of the text. */
+    private boolean isOnLink(MotionEvent event) {
+        Layout layout = getLayout();
+        CharSequence text = getText();
+        if (layout == null || !(text instanceof Spannable)) return false;
+        int x = (int) event.getX() - getTotalPaddingLeft() + getScrollX();
+        int y = (int) event.getY() - getTotalPaddingTop() + getScrollY();
+        int offset = layout.getOffsetForHorizontal(layout.getLineForVertical(y), x);
+        return ((Spannable) text).getSpans(offset, offset, ClickableSpan.class).length > 0;
+    }
+
+    // The shared rule for the touch that gives the text focus (#378). Null while TextView's
+    // constructor runs, which may already call the methods below (e.g. setText, focus)
+    private final TouchScrollGuard mGuard =
+            new TouchScrollGuard(this, TouchScrollGuard.APP_TEXT);
+
+    /**
+     * The text, focused by a touch (a long press, a tap), doesn't make the page scroll for that
+     * touch (#378), by the rule all GitLab content shares ({@link TouchScrollGuard}).
+     * Selectable text only asks its parents to scroll once it has focus
+     * (TextView.bringPointIntoView: {@code if (requestRectWithoutFocus || isFocused())},
+     * android14 TextView.java 11589-11606), from onPreDraw after any change of its selection
+     * (8452-8474). Gaining focus sets one: the cursor at the touch, or the selection made
+     * before it (Editor.onFocusChanged restores a selection set while unfocused, Editor.java
+     * 1577-1613, which a link's press does, LinkMovementMethod.java 245 with TextView.java
+     * 12509), and a long press takes focus itself (Editor.checkField, 2554-2560). The line
+     * asked for then is the one under the finger, but for a picture it's its full height, and
+     * a long press's word selection follows the finger (drag accelerator), so a scroll of the
+     * page moved the selection across the text, which asked to scroll again. Lists and scroll
+     * views don't scroll for the focus itself (TouchFocusLayoutManager,
+     * TouchFocusNestedScrollView); this keeps the text from asking until that touch is over
+     * and the next frame drawn. Later requests, e.g. dragging a selection handle to the edge
+     * of the screen, scroll as before; so do those with a keyboard (not in touch mode).
+     */
+    @Override
+    public boolean requestRectangleOnScreen(android.graphics.Rect rectangle, boolean immediate) {
+        if (mGuard != null && !mGuard.allowsScroll("requestRectangleOnScreen")) return false;
+        return super.requestRectangleOnScreen(rectangle, immediate);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean focused, int direction,
+            android.graphics.Rect previouslyFocusedRect) {
+        // Before the text's own handling, which may already ask (deferred to its layout)
+        if (focused) {
+            if (com.gl4a.BuildConfig.DEBUG) {
+                TouchScrollGuard.log(TouchScrollGuard.APP_TEXT + ": focus gained"
+                        + (mGuard != null && mGuard.isTouching() ? " by touch" : ""));
+            }
+            if (mGuard != null) mGuard.hold("focus gained");
+        }
+        super.onFocusChanged(focused, direction, previouslyFocusedRect);
+    }
+
+    /**
+     * The first long press on unfocused text selects, as the second does (#378): the text is
+     * focused as the long press is recognised, before View's and Editor's own long-press
+     * handling, so the selection always starts on focused text. It was focused inside
+     * Editor.selectCurrentWordAndStartDrag (checkField, Editor.java 2554-2560), and on a merge
+     * request's page the first long press selected nothing while the second, on focused text,
+     * did. The focus comes during the touch, so the page still doesn't scroll for it.
+     */
+    @Override
+    public boolean performLongClick() {
+        if (com.gl4a.BuildConfig.DEBUG) {
+            TouchScrollGuard.log(TouchScrollGuard.APP_TEXT + ": long press"
+                    + (isFocused() ? " on focused text" : " on unfocused text"));
+        }
+        if (!isFocused() && isTextSelectable() && isFocusableInTouchMode()
+                && mGuard != null && mGuard.isTouching()) {
+            requestFocus();
+        }
+        boolean handled = super.performLongClick();
+        if (com.gl4a.BuildConfig.DEBUG) {
+            TouchScrollGuard.log(TouchScrollGuard.APP_TEXT + ": long press "
+                    + (hasSelection() ? "selected text" : "selected nothing")
+                    + (isFocused() ? "" : ", not focused"));
+        }
+        return handled;
+    }
+
+    @Override
+    protected void onDraw(android.graphics.Canvas canvas) {
+        super.onDraw(canvas);
+        if (mGuard != null) mGuard.afterDraw();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        // No touch end or draw comes any more to release a hold (#378)
+        if (mGuard != null) mGuard.release("detached");
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        // Its window is gone (another screen on top, the app left): nothing to release a hold
+        if (visibility == GONE && mGuard != null) mGuard.release("window gone");
+    }
+
+    @Override
+    protected void onVisibilityChanged(@androidx.annotation.NonNull View changedView,
+            int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE && mGuard != null) mGuard.release("no longer shown");
+    }
+
     // workaround for https://code.google.com/p/android/issues/detail?id=191430
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (mGuard != null) mGuard.onTouchEvent(event);
         int startSelection = getSelectionStart();
         int endSelection = getSelectionEnd();
-        if (startSelection != endSelection && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        if (startSelection != endSelection && action == MotionEvent.ACTION_DOWN) {
             final CharSequence text = getText();
             setText(null);
             setText(text);
         }
-        return super.dispatchTouchEvent(event);
+        try {
+            return super.dispatchTouchEvent(event);
+        } finally {
+            if (mGuard != null) mGuard.afterTouchEvent(event);
+        }
     }
 }

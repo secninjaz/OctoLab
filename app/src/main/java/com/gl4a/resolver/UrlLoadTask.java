@@ -24,6 +24,7 @@ public abstract class UrlLoadTask extends AsyncTask<Void, Void, Optional<Intent>
     private ProgressDialogFragment mProgressDialog;
     private final Uri mUrlToResolve;
     private int mIntentFlags;
+    private boolean mOpensInNewTask;
     private Runnable mCompletionCallback;
     private boolean mUseCustomTabForUnresolvedUri = false;
     private int mCustomTabHeaderColor;
@@ -32,10 +33,19 @@ public abstract class UrlLoadTask extends AsyncTask<Void, Void, Optional<Intent>
         super();
         mActivity = activity;
         mUrlToResolve = urlToResolve;
+        mLogin = com.gl4a.utils.AccountScope.current();
     }
+
+    // The account the link is opened as, for its lookups on the background thread (#378)
+    private final String mLogin;
 
     public void setIntentFlags(int flags) {
         mIntentFlags = flags;
+    }
+
+    /** The screen found opens in a task of its own; the browser as before (#378). */
+    public void setOpensInNewTask(boolean newTask) {
+        mOpensInNewTask = newTask;
     }
 
     public void setOpenUnresolvedUriInCustomTab(int headerColor) {
@@ -63,7 +73,11 @@ public abstract class UrlLoadTask extends AsyncTask<Void, Void, Optional<Intent>
     @Override
     protected Optional<Intent> doInBackground(Void... params) {
         try {
-            return getSingle().blockingGet();
+            Object[] result = new Object[1];
+            com.gl4a.utils.AccountScope.run(mLogin,
+                    () -> result[0] = getSingle().blockingGet());
+            @SuppressWarnings("unchecked") Optional<Intent> intent = (Optional<Intent>) result[0];
+            return intent;
         } catch (Exception e) {
             Log.e(Gl4Application.LOG_TAG, "Failure during intent resolving", e);
             if (com.gl4a.utils.ProjectAccess.isRefused(e)) mRefusal = e;
@@ -78,7 +92,8 @@ public abstract class UrlLoadTask extends AsyncTask<Void, Void, Optional<Intent>
         }
 
         if (result.isPresent()) {
-            mActivity.startActivity(result.get().setFlags(mIntentFlags));
+            Intent intent = result.get().setFlags(mIntentFlags);
+            mActivity.startActivity(mOpensInNewTask ? IntentUtils.inOwnTask(intent) : intent);
         } else if (mRefusal != null) {
             // The browser can't show it either: say why instead (#304)
             android.widget.Toast.makeText(mActivity, com.gl4a.utils.ProjectAccess.refusedMessage(

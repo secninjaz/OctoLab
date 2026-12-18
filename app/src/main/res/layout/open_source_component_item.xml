@@ -18,9 +18,9 @@
 
             <com.gl4a.widget.LinkHandlingTextView
                 android:id="@+id/title"
+                style="@style/TextAppearance.ItemTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textAppearance="@style/TextAppearance.ItemTitle"
                 tools:text="Library title" />
 
             <com.gl4a.widget.LinkHandlingTextView

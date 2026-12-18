@@ -17,7 +17,6 @@ package com.gl4a.adapter;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Typeface;
 import androidx.recyclerview.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -30,6 +29,7 @@ import com.gl4a.activities.UserActivity;
 import com.gl4a.gitlab.model.GitLabCommit;
 import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.utils.ApiHelpers;
+import com.gl4a.utils.AppFonts;
 import com.gl4a.utils.AvatarHandler;
 import com.gl4a.utils.StringUtils;
 
@@ -92,7 +92,7 @@ public class CommitAdapter extends RootAdapter<GitLabCommit, CommitAdapter.ViewH
         private ViewHolder(View view) {
             super(view);
             tvSha = view.findViewById(R.id.tv_sha);
-            tvSha.setTypeface(Typeface.MONOSPACE);
+            AppFonts.setMonospace(tvSha);
 
             tvDesc = view.findViewById(R.id.tv_desc);
             tvExtra = view.findViewById(R.id.tv_extra);

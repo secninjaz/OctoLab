@@ -104,83 +104,18 @@ public abstract class WebViewerActivity extends BaseActivity implements
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            // Proxy requests to the GitLab instance with PRIVATE-TOKEN so images in
-            // markdown files load correctly. The WebView doesn't send auth headers.
-            Uri uri = request.getUrl();
-            String instanceHost = android.net.Uri.parse(
-                    com.gl4a.Gl4Application.get().getInstanceUrl()).getHost();
-            if (uri.getHost() == null || !uri.getHost().equalsIgnoreCase(instanceHost)) {
-                return null;
+            // GitLab's text font, GitLab Sans, as on GitLab web (#379)
+            WebResourceResponse font = com.gl4a.utils.MarkdownStyle.fontResponse(
+                    WebViewerActivity.this, request.getUrl());
+            if (font != null) {
+                return font;
             }
-            // Skip the HTML page request itself (loadDataWithBaseURL load)
-            String path = uri.getPath();
-            if (path == null) return null;
-
-            // Rewrite /-/raw/{ref}/{path} → /api/v4/projects/{ns}%2F{repo}/repository/files/{path}/raw?ref={ref}
-            String urlStr = uri.toString();
-            java.util.regex.Matcher rawM = java.util.regex.Pattern.compile(
-                    "/([^/]+)/([^/]+)/-/raw/([^/?]+)/(.+)")
-                    .matcher(path);
-            if (rawM.matches()) {
-                String fp = rawM.group(4).replace("/", "%2F");
-                urlStr = com.gl4a.Gl4Application.get().getInstanceUrl()
-                        + "/api/v4/projects/" + rawM.group(1) + "%2F" + rawM.group(2)
-                        + "/repository/files/" + fp + "/raw?ref=" + rawM.group(3);
-            }
-            // Rewrite /-/project/{id}/uploads/ → /api/v4/projects/{id}/uploads/
-            urlStr = urlStr.replaceAll("/-/project/(\\d+)/uploads/",
-                    "/api/v4/projects/$1/uploads/");
-
-            WebResourceResponse response = proxyRequest(urlStr, request);
-            if (response == null && !urlStr.equals(uri.toString())) {
-                // The uploads API needs a role some users lack; public uploads still
-                // load from their web URL.
-                response = proxyRequest(uri.toString(), request);
-            }
-            return response;
+            // Pictures and files on the GitLab server go as the account, through the image
+            // client (WebViewImages, PictureAddresses, #378); the web view sends no sign-in
+            // As this screen's account (#378)
+            return com.gl4a.utils.WebViewImages.intercept(view, request, screenLogin());
         }
     };
-
-    @Nullable
-    private static WebResourceResponse proxyRequest(String urlStr, WebResourceRequest request) {
-        okhttp3.Response resp = null;
-        try {
-            okhttp3.OkHttpClient client = com.gl4a.ServiceFactory.getImageHttpClient();
-            // The image client adds the account's token, in the header its kind needs (#70)
-            okhttp3.Request.Builder rb = new okhttp3.Request.Builder()
-                    .url(urlStr);
-            // Videos are fetched in ranges, so they play and seek without being downloaded whole
-            String range = request.getRequestHeaders().get("Range");
-            if (range != null) rb.header("Range", range);
-            resp = client.newCall(rb.build()).execute();
-            if (!resp.isSuccessful() || resp.body() == null) {
-                resp.close();
-                return null;
-            }
-            String ct = resp.header("Content-Type", "application/octet-stream");
-            // Guess MIME for octet-stream (GitLab returns this for PNG uploads).
-            if (ct == null || ct.startsWith("application/octet-stream")) {
-                String guessed = java.net.URLConnection.guessContentTypeFromName(urlStr);
-                if (guessed != null) ct = guessed;
-            }
-            // Strip charset suffix — encoding for binary must be null.
-            int semi = ct != null ? ct.indexOf(';') : -1;
-            if (semi > 0) ct = ct.substring(0, semi).trim();
-            java.util.Map<String, String> headers = new java.util.HashMap<>();
-            for (String name : new String[] { "Content-Length", "Content-Range", "Accept-Ranges" }) {
-                String value = resp.header(name);
-                if (value != null) headers.put(name, value);
-            }
-            String reason = !TextUtils.isEmpty(resp.message()) ? resp.message() : "OK";
-            // Streamed rather than read into memory; the WebView closes the stream, which
-            // releases the response. null encoding = binary/raw.
-            return new WebResourceResponse(ct, null, resp.code(), reason, headers,
-                    resp.body().byteStream());
-        } catch (Exception e) {
-            if (resp != null) resp.close();
-            return null;
-        }
-    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -235,6 +170,9 @@ public abstract class WebViewerActivity extends BaseActivity implements
         mWebView.setBackgroundColor(Color.TRANSPARENT);
         mWebView.setWebViewClient(mWebViewClient);
         mWebView.setOnTouchListener(this);
+        // Its pictures waiting for GitLab, for a screen that shows it (#378); the screen held
+        // weakly and released in onDestroy, so it's never kept
+        com.gl4a.utils.WebViewImages.setWaitListener(mWebView, new PictureWaits(this));
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -296,6 +234,9 @@ public abstract class WebViewerActivity extends BaseActivity implements
         content.append(CODE_COLORING_SCRIPT);
         // Images tap open as in comments (#281)
         content.append(com.gl4a.utils.MarkdownImages.LINK_SCRIPT);
+        // Headings have GitLab's anchors, and "#x" links go to them, as in Markdown files and
+        // every web view (HeadingAnchors, #378)
+        content.append(com.gl4a.utils.HeadingAnchors.SCRIPT);
         // Which drags a wide code block or table keeps, where the view asks (#353)
         content.append(com.gl4a.utils.SidewaysDrags.BLOCKS_SCRIPT);
         content.append("</script></body></html>");
@@ -372,17 +313,33 @@ public abstract class WebViewerActivity extends BaseActivity implements
         initWebViewSettings(mPrintWebView.getSettings());
         addCommonJavascriptInterfaces(mPrintWebView);
 
-        if (mRequiresNativeClient) {
+        final boolean requiresNativeClient = mRequiresNativeClient;
+        if (requiresNativeClient) {
             mPrintWebView.addJavascriptInterface(new PrintNativeClientJavascriptInterface(), "NativeClient");
-        } else {
-            mPrintWebView.setWebViewClient(new WebViewClient() {
-                @Override
-                public void onPageFinished(WebView webView, String url) {
+        }
+        mPrintWebView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView webView, String url) {
+                if (!requiresNativeClient) {
                     doPrintHtml();
                 }
-            });
-        }
-        final String html = generateHtml(PRINT_CSS_THEME, true);
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view,
+                    WebResourceRequest request) {
+                // GitLab's text font, GitLab Sans, on paper too (#379)
+                WebResourceResponse font = com.gl4a.utils.MarkdownStyle.fontResponse(
+                        WebViewerActivity.this, request.getUrl());
+                // Its pictures as on screen: signed in on the account's server only, in the
+                // shared queue and waits (WebViewImages, #378)
+                return font != null ? font
+                        : com.gl4a.utils.WebViewImages.intercept(view, request, screenLogin());
+            }
+        });
+        // Printed once loaded: every picture loaded at once, not only near the view (#378)
+        final String html = com.gl4a.utils.HtmlAddresses.withPicturesLoadedAtOnce(
+                generateHtml(PRINT_CSS_THEME, true));
         mPrintWebView.loadDataWithBaseURL("file:///android_asset/", html, null, "utf-8", null);
         supportInvalidateOptionsMenu();
     }
@@ -394,6 +351,8 @@ public abstract class WebViewerActivity extends BaseActivity implements
             PrintDocumentAdapter printAdapter = mPrintWebView.createPrintDocumentAdapter(title);
             printManager.print(title, printAdapter, new PrintAttributes.Builder().build());
         }
+        // Its picture waits go with it (#378)
+        if (mPrintWebView != null) com.gl4a.utils.WebViewImages.release(mPrintWebView);
         mPrintWebView = null;
         supportInvalidateOptionsMenu();
     }
@@ -452,6 +411,59 @@ public abstract class WebViewerActivity extends BaseActivity implements
         if (mWebView != null) mWebView.evaluateJavascript(script, null);
     }
 
+    /**
+     * GitLab asked the app to wait before its pictures can be asked again; the page shows the
+     * loading picture meanwhile and asks again by itself after it (WebViewImages, #378).
+     */
+    protected void onPicturesWaiting(long waitMs) {
+    }
+
+    /** The wait is over: the page asks for its pictures again (WebViewImages, #378). */
+    protected void onPicturesAskedAgain() {
+    }
+
+    /**
+     * A picture was asked again as often as a page asks (WebViewImages.MAX_ASKING_AGAIN) and
+     * GitLab still asks to wait: it isn't asked any more (#378).
+     */
+    protected void onPicturesGaveUp() {
+    }
+
+    /** The page's picture waits passed on to the screen, held weakly (#378). */
+    private static final class PictureWaits
+            implements com.gl4a.utils.WebViewImages.WaitListener {
+        private final java.lang.ref.WeakReference<WebViewerActivity> mScreen;
+
+        PictureWaits(WebViewerActivity screen) {
+            mScreen = new java.lang.ref.WeakReference<>(screen);
+        }
+
+        @Override
+        public void onWaiting(long waitMs) {
+            WebViewerActivity screen = mScreen.get();
+            if (screen != null && !screen.isFinishing()) screen.onPicturesWaiting(waitMs);
+        }
+
+        @Override
+        public void onAskingAgain() {
+            WebViewerActivity screen = mScreen.get();
+            if (screen != null && !screen.isFinishing()) screen.onPicturesAskedAgain();
+        }
+
+        @Override
+        public void onGaveUp() {
+            WebViewerActivity screen = mScreen.get();
+            if (screen != null && !screen.isFinishing()) screen.onPicturesGaveUp();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        // Its picture waits and their pending asking again go with it (#378)
+        if (mWebView != null) com.gl4a.utils.WebViewImages.release(mWebView);
+        super.onDestroy();
+    }
+
     protected void handleUrlLoad(Uri uri) {
         IntentUtils.openLinkInternallyOrExternally(this, uri);
     }
@@ -466,7 +478,8 @@ public abstract class WebViewerActivity extends BaseActivity implements
         if (mRequiresNativeClient) {
             mWebView.addJavascriptInterface(new NativeClientJavascriptInterface(), "NativeClient");
         }
-        mWebView.loadDataWithBaseURL("file:///android_asset/", html, null, "utf-8", null);
+        // A new page (a refresh): its pictures get their own asking again (#378)
+        com.gl4a.utils.WebViewImages.loadPage(mWebView, "file:///android_asset/", html, null);
         mHasData = true;
         supportInvalidateOptionsMenu();
     }

@@ -102,8 +102,18 @@ public class ReviewFragment extends ListDataBaseFragment<TimelineItem> implement
 
     @Override
     protected RootAdapter<TimelineItem, ? extends RecyclerView.ViewHolder> onCreateAdapter() {
-        return new TimelineItemAdapter(getActivity(), mRepoOwner, mRepoName, mIssueNumber,
-                true, false, this);
+        TimelineItemAdapter adapter = new TimelineItemAdapter(getActivity(), mRepoOwner,
+                mRepoName, mIssueNumber, true, false, this);
+        // Its notes formatted against the merge request's project, not another screen's (#378)
+        adapter.setProjectPath(getMarkdownProjectPath());
+        return adapter;
+    }
+
+    @Nullable
+    @Override
+    public String getMarkdownProjectPath() {
+        return com.gl4a.utils.ApiHelpers.markdownProjectPath(
+                mReview != null ? mReview.htmlUrl : null, mRepoOwner, mRepoName);
     }
 
     @Override

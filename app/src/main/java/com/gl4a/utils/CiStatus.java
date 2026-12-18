@@ -32,39 +32,225 @@ public final class CiStatus {
     private CiStatus() {
     }
 
-    /** GitLab's detailedStatus: icon ("status_success"), text ("Passed"), label, group. */
+    /**
+     * What every query asks of GitLab's GraphQL detailedStatus (#377): its name ("SUCCESS",
+     * GitLab 16.4 and later) and label, and, while GitLab has them, the icon, text and group it
+     * deprecated in 16.4 (no removal date yet). A server that lacks some of them is asked with
+     * {@link #fieldsAfter} instead.
+     */
+    public static final String FIELDS = "detailedStatus { name icon text label group }";
+    /** {@link #FIELDS} for servers before GitLab 16.4, without the name. */
+    public static final String FIELDS_WITHOUT_NAME = "detailedStatus { icon text label group }";
+    /** {@link #FIELDS} for servers that removed the deprecated icon, text and group. */
+    public static final String FIELDS_WITHOUT_DEPRECATED = "detailedStatus { name label }";
+
+    /** The server capability remembering which of these a server takes (ServerCapabilities). */
+    public static final String CAPABILITY = "ci_detailed_status";
+    private static final String KEY_WITHOUT_NAME = "without_name";
+    private static final String KEY_WITHOUT_DEPRECATED = "without_deprecated";
+
+    /** What's remembered for {@code fields}: a short name, not the query text. */
+    @Nullable
+    public static String keyOf(@Nullable String fields) {
+        if (FIELDS_WITHOUT_NAME.equals(fields)) return KEY_WITHOUT_NAME;
+        if (FIELDS_WITHOUT_DEPRECATED.equals(fields)) return KEY_WITHOUT_DEPRECATED;
+        return null;
+    }
+
+    /** The fields remembered as {@code key}; null for {@link #FIELDS} or none remembered. */
+    @Nullable
+    public static String fieldsOfKey(@Nullable String key) {
+        if (KEY_WITHOUT_NAME.equals(key)) return FIELDS_WITHOUT_NAME;
+        if (KEY_WITHOUT_DEPRECATED.equals(key)) return FIELDS_WITHOUT_DEPRECATED;
+        return null;
+    }
+
+    /**
+     * The detailedStatus fields to ask a server for instead of {@link #FIELDS}, after GitLab
+     * refused a query with {@code message}; null when it wasn't over those fields.
+     */
+    @Nullable
+    public static String fieldsAfter(@Nullable String message) {
+        if (message == null) return null;
+        if (message.contains("Field 'name' doesn't exist on type 'DetailedStatus'")) {
+            return FIELDS_WITHOUT_NAME;
+        }
+        for (String field : new String[] { "icon", "text", "group" }) {
+            if (message.contains("Field '" + field + "' doesn't exist on type 'DetailedStatus'")) {
+                return FIELDS_WITHOUT_DEPRECATED;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A pipeline's status at its cheapest, for rows where GitLab's complexity limit leaves no
+     * room for {@link #FIELDS} (a milestone's merge requests, #382): GitLab's Pipeline.status
+     * ("SUCCESS") and whether it has warnings, neither deprecated, on every GitLab the app
+     * supports, so no older way to fall back to. Read with {@link Status#ofPipeline}.
+     */
+    public static final String PIPELINE_FIELDS = "status warnings";
+
+    /** A pipeline's or job's status as REST sends it, lower case: failed. */
+    public static final String FAILED = "failed";
+
+    /** Whether a pipeline's or job's REST status is {@link #FAILED} (#377). */
+    public static boolean isFailed(@Nullable String status) {
+        return FAILED.equals(status);
+    }
+
+    /**
+     * GitLab's detailedStatus: name ("SUCCESS"), icon ("status_success"), text ("Passed"),
+     * label, group. GitLab deprecates icon, text and group (16.4); the look is GitLab's icon
+     * while it sends one, else read from the name ({@link #iconOf}).
+     */
     public static final class Status {
         @Nullable public final String icon;
         @Nullable public final String text;
         @Nullable public final String label;
         @Nullable public final String group;
+        /** GitLab's name for the status, e.g. "SUCCESS" (GitLab 16.4 and later; not REST). */
+        @Nullable public final String name;
+        /** A job allowed to fail: failed, it shows as a warning, as GitLab draws it. */
+        public final boolean allowFailure;
 
         public Status(@Nullable String icon, @Nullable String text, @Nullable String label,
                 @Nullable String group) {
+            this(icon, text, label, group, null, false);
+        }
+
+        public Status(@Nullable String icon, @Nullable String text, @Nullable String label,
+                @Nullable String group, @Nullable String name, boolean allowFailure) {
             this.icon = icon;
             this.text = text;
             this.label = label;
             this.group = group;
+            this.name = name;
+            this.allowFailure = allowFailure;
         }
 
-        /** From GitLab's GraphQL answer ({@code detailedStatus { icon text label group }}). */
+        /** From GitLab's GraphQL answer ({@link #FIELDS}). */
         @Nullable
         public static Status from(@Nullable Object detailedStatus) {
+            return from(detailedStatus, false);
+        }
+
+        /** A job's, with whether it may fail ({@link #allowFailure}). */
+        @Nullable
+        public static Status from(@Nullable Object detailedStatus, boolean allowFailure) {
             if (!(detailedStatus instanceof Map)) return null;
             Map<?, ?> map = (Map<?, ?>) detailedStatus;
             return new Status(string(map.get("icon")), string(map.get("text")),
-                    string(map.get("label")), string(map.get("group")));
+                    string(map.get("label")), string(map.get("group")),
+                    string(map.get("name")), allowFailure);
         }
 
-        /** What the status says in words, as GitLab's text ("Passed"), else its label. */
+        /**
+         * From a pipeline's {@link #PIPELINE_FIELDS}: named as GitLab's detailedStatus names
+         * it, so it looks as the merge request list's ({@link #iconOf}): a pipeline that passed
+         * with warnings is SUCCESS_WITH_WARNINGS, as GitLab's detailedStatus says when it
+         * passed and has warnings; with GitLab's detailedStatus text for it
+         * ({@link #pipelineText}), so its description reads as the list's. Null without a
+         * status.
+         */
+        @Nullable
+        public static Status ofPipeline(@Nullable Object pipeline) {
+            if (!(pipeline instanceof Map)) return null;
+            Map<?, ?> map = (Map<?, ?>) pipeline;
+            String status = string(map.get("status"));
+            if (status == null) return null;
+            String name = "SUCCESS".equals(status) && Boolean.TRUE.equals(map.get("warnings"))
+                    ? "SUCCESS_WITH_WARNINGS" : status;
+            return new Status(null, pipelineText(name), null, null, name, false);
+        }
+
+        /** GitLab's icon for the status ({@link #iconOf}), e.g. "status_success". */
+        @Nullable
+        public String iconName() {
+            return iconOf(name, icon, allowFailure);
+        }
+
+        /** GitLab says it passed or failed with warnings (an allowed failure). */
+        public boolean hasWarnings() {
+            return "status_warning".equals(iconName())
+                    || "success-with-warnings".equals(group)
+                    || "SUCCESS_WITH_WARNINGS".equals(name);
+        }
+
+        /**
+         * What the status says in words, as GitLab's text ("Passed"), else its label; with
+         * only a name GitLab added since ({@link #ofPipeline}), the name in words.
+         */
         public String displayText() {
             if (!TextUtils.isEmpty(text)) return text;
             if (!TextUtils.isEmpty(label)) return label;
-            return group != null ? group : "";
+            if (group != null) return group;
+            return name != null
+                    ? name.toLowerCase(java.util.Locale.ROOT).replace('_', ' ') : "";
         }
 
         private static String string(Object value) {
             return value instanceof String ? (String) value : null;
+        }
+    }
+
+    /**
+     * GitLab's icon for a status: the icon GitLab sent, while it sends one (it says more than
+     * the name: a failed job allowed to fail is "FAILED" with the warning icon); else from its
+     * name, as GitLab's statuses draw them; null for neither or a name GitLab added since.
+     */
+    @Nullable
+    public static String iconOf(@Nullable String name, @Nullable String icon,
+            boolean allowFailure) {
+        if (icon != null && !icon.isEmpty()) return icon;
+        if (name == null) return null;
+        switch (name) {
+            case "SUCCESS": return "status_success";
+            case "SUCCESS_WITH_WARNINGS": return "status_warning";
+            case "FAILED": return allowFailure ? "status_warning" : "status_failed";
+            case "RUNNING": return "status_running";
+            case "PENDING":
+            case "WAITING_FOR_RESOURCE":
+            case "WAITING_FOR_CALLBACK": return "status_pending";
+            case "PREPARING": return "status_preparing";
+            case "CREATED": return "status_created";
+            case "CANCELED":
+            case "CANCELING": return "status_canceled";
+            case "SKIPPED": return "status_skipped";
+            case "MANUAL": return "status_manual";
+            case "SCHEDULED": return "status_scheduled";
+            default: return null;
+        }
+    }
+
+    /**
+     * GitLab's detailedStatus text for a pipeline's status name, as GitLab's pipeline statuses
+     * write it (lib/gitlab/ci/status: each status's {@code text}, and the pipeline's own
+     * extended statuses: Delayed for a scheduled pipeline, Blocked for one waiting for a
+     * manual action, Warning for one that passed with warnings): all of PipelineStatusEnum's
+     * names and SUCCESS_WITH_WARNINGS (#382). In GitLab's words, as the merge request list's
+     * rows get them from GitLab. Null for a name GitLab added since (the description then
+     * says the name in words, {@link Status#displayText}).
+     */
+    @Nullable
+    public static String pipelineText(@Nullable String name) {
+        if (name == null) return null;
+        switch (name) {
+            case "SUCCESS": return "Passed";
+            case "SUCCESS_WITH_WARNINGS": return "Warning";
+            case "FAILED": return "Failed";
+            case "RUNNING": return "Running";
+            case "PENDING": return "Pending";
+            case "WAITING_FOR_RESOURCE":
+            case "WAITING_FOR_CALLBACK": return "Waiting";
+            case "PREPARING": return "Preparing";
+            case "CREATED": return "Created";
+            case "CANCELED": return "Canceled";
+            case "CANCELING": return "Canceling";
+            case "SKIPPED": return "Skipped";
+            case "MANUAL": return "Blocked";
+            case "SCHEDULED": return "Delayed";
+            default: return null;
         }
     }
 
@@ -183,7 +369,7 @@ public final class CiStatus {
         Context context = view.getContext();
         int size = view.getLayoutParams() != null && view.getLayoutParams().width > 0
                 ? view.getLayoutParams().width : dp(context, 20);
-        view.setImageDrawable(icon(context, status != null ? status.icon : null, size));
+        view.setImageDrawable(icon(context, status != null ? status.iconName() : null, size));
         view.setContentDescription(status != null
                 ? context.getString(R.string.ci_status_description, status.displayText())
                 : null);
@@ -196,7 +382,7 @@ public final class CiStatus {
      */
     public static void bindPill(TextView view, @Nullable Status status) {
         Context context = view.getContext();
-        Variant v = variant(status != null ? status.icon : null);
+        Variant v = variant(status != null ? status.iconName() : null);
         view.setText(status != null ? status.displayText() : "");
         view.setTextColor(ContextCompat.getColor(context, textColor(v)));
         GradientDrawable pill = new GradientDrawable();
@@ -204,7 +390,7 @@ public final class CiStatus {
         pill.setColor(ContextCompat.getColor(context, badgeColor(v)));
         view.setBackground(pill);
         int size = Math.round(view.getTextSize() * 1.35f);
-        Drawable icon = icon(context, status != null ? status.icon : null, size);
+        Drawable icon = icon(context, status != null ? status.iconName() : null, size);
         view.setCompoundDrawablesRelative(icon, null, null, null);
         view.setCompoundDrawablePadding(dp(context, 4));
         view.setPaddingRelative(dp(context, 2), dp(context, 2), dp(context, 8), dp(context, 2));

@@ -71,7 +71,12 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
 
     private final ActivityResultLauncher<Intent> mIssueLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
-            new ActivityResultHelpers.ActivityResultSuccessCallback(() -> super.onRefresh())
+            new ActivityResultHelpers.ActivityResultSuccessCallback(() -> {
+                // A new load of the list: the Mentioned tab's too, else the rows already seen
+                // were dropped from it and its REST page went wrong (#377)
+                resetMentionedLoad();
+                super.onRefresh();
+            })
     );
 
     public static IssueListFragment newInstance(String query, String sortMode, String order,
@@ -182,6 +187,8 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
             stub.author = mr.author; stub.createdAt = mr.createdAt; stub.updatedAt = mr.updatedAt;
             stub.webUrl = mr.webUrl; stub.commentsCount = mr.commentsCount; stub.projectId = mr.projectId;
             stub.labelNames = mr.labelNames; // carry colour data from with_labels_details
+            // For the row's number line, as GitLab web's list (#382)
+            stub.milestone = mr.milestone;
             stubs.add(stub);
         }
         return stubs;
@@ -261,12 +268,24 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
 
     @Override
     public void onRefresh() {
-        mSeenMentionedIds.clear();
+        resetMentionedLoad();
         // The role may have changed
         mCanSeePipelines = null;
         // Pull to refresh reads the activity feed again for the Participating tab (#267)
         mRebuildParticipation = true;
         super.onRefresh();
+    }
+
+    /**
+     * A new load of the Mentioned tab: no rows seen yet, GraphQL asked again (#377). Pull to
+     * refresh and coming back from an issue that changed.
+     */
+    private void resetMentionedLoad() {
+        mSeenMentionedIds.clear();
+        mMentionedRestThisLoad = false;
+        mMentionedRestFromPage = 1;
+        mMentionedRequests.reset();
+        mMentionedFromGraphQL = false;
     }
 
     // The Participating tab (#267): the shared definition's list, built on its first page and
@@ -449,69 +468,65 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
             final boolean isMentionedTab = "mentioned".equals(mScope);
             final String filterState = mIssueState != null ? mIssueState : "opened";
             // Use a generous per-page to cover all mentions in one shot. Pagination across
-            // these 4 parallel calls causes cross-page duplicates because each page is
+            // these parallel calls causes cross-page duplicates because each page is
             // deduplicated independently before being appended to the accumulated list.
             final int PER_PAGE = 50;
+
+            // Issues' Mentioned tab: one GraphQL query a page, with what the rows show, labels'
+            // colours too; REST as in 1.6.6 where the server's schema can't answer it
+            // (remembered), or for the rest of a load after any other error (#377)
+            if (isMentionedTab && !mIsMR && !mMentionedRestThisLoad
+                    && !com.gl4a.utils.ServerCapabilities.is(
+                            com.gl4a.ServiceFactory.currentServer(),
+                            com.gl4a.utils.MentionedTodos.CAPABILITY,
+                            com.gl4a.utils.MentionedTodos.REST)) {
+                return loadMentionedIssues(page, bypassCache, filterState,
+                        com.gl4a.utils.MentionedTodos.PAGE_SIZE);
+            }
+            // With REST, Issue to-dos, four requests a page, as 1.6.6.
+            // REST after GraphQL failed mid-load starts from its own first page (what was
+            // already shown is skipped below), so nothing is missed between the two (#377)
+            final int restPage = isMentionedTab && !mIsMR && mMentionedRestThisLoad
+                    ? Math.max(1, page - mMentionedRestFromPage + 1) : page;
+            if (isMentionedTab && !mIsMR) mMentionedFromGraphQL = false;
 
             // onePage: fetch one (action, state) slice for the current page number.
             // Returns the response so we can inspect X-Next-Page for pagination.
             java.util.function.BiFunction<String, String,
                     Single<Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>>>>
                     onePage = (action, state) ->
-                        todoService.listTodos(todoType, action, state, page, PER_PAGE)
+                        todoService.listTodos(todoType, action, state, restPage, PER_PAGE)
                                 .onErrorReturn(e -> retrofit2.Response.success(new java.util.ArrayList<>()));
 
             // Build the parallel call set:
             //   Mentioned    → 4 calls: (mentioned|directly_addressed) × (pending|done)
             //   Participating → 2 calls: (all actions) × (pending|done)
-            final Single<Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>>>
-                    s1, s2, s3, s4;
+            final java.util.List<Single<Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>>>>
+                    calls = new java.util.ArrayList<>();
             if (isMentionedTab) {
-                s1 = onePage.apply("mentioned",           "pending");
-                s2 = onePage.apply("mentioned",           "done");
-                s3 = onePage.apply("directly_addressed",  "pending");
-                s4 = onePage.apply("directly_addressed",  "done");
+                calls.add(onePage.apply("mentioned",           "pending"));
+                calls.add(onePage.apply("mentioned",           "done"));
+                calls.add(onePage.apply("directly_addressed",  "pending"));
+                calls.add(onePage.apply("directly_addressed",  "done"));
             } else {
-                s1 = onePage.apply(null, "pending");
-                s2 = onePage.apply(null, "done");
-                s3 = Single.just(retrofit2.Response.success(new java.util.ArrayList<>()));
-                s4 = Single.just(retrofit2.Response.success(new java.util.ArrayList<>()));
+                calls.add(onePage.apply(null, "pending"));
+                calls.add(onePage.apply(null, "done"));
             }
 
-            return Single.zip(s1, s2, s3, s4,
-                    (Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>> r1,
-                     Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>> r2,
-                     Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>> r3,
-                     Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>> r4) -> {
-                // Collect all todos from every sub-call
+            return Single.zip(calls, results -> {
+                // Collect all todos from every sub-call, in the order of the calls
                 java.util.List<com.gl4a.gitlab.model.GitLabTodo> allTodos = new java.util.ArrayList<>();
                 int maxPageSize = 0; // track largest sub-response for next-page detection
-                for (Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>> r
-                        : new Response[]{r1, r2, r3, r4}) {
+                for (Object result : results) {
+                    @SuppressWarnings("unchecked")
+                    Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>> r =
+                            (Response<java.util.List<com.gl4a.gitlab.model.GitLabTodo>>) result;
                     if (r.isSuccessful() && r.body() != null) {
                         allTodos.addAll(r.body());
                         maxPageSize = Math.max(maxPageSize, r.body().size());
                     }
                 }
-                // Deduplicate by issue.id; track most recent todo.createdAt for sort key
-                java.util.Map<Long, String> latestDate = new java.util.HashMap<>();
-                java.util.Map<Long, GitLabIssue> byId = new java.util.LinkedHashMap<>();
-                for (com.gl4a.gitlab.model.GitLabTodo todo : allTodos) {
-                    GitLabIssue issue = todo.targetIssue();
-                    if (issue == null) continue;
-                    // For MRs: treat "merged" as "closed" so merged MRs appear in the closed view
-                    String issueState = issue.state;
-                    if ("merged".equals(issueState)) issueState = "closed";
-                    if (issueState != null && !filterState.equals(issueState)) continue;
-                    String d = todo.createdAt != null ? todo.createdAt : "";
-                    String prev = latestDate.get(issue.id);
-                    if (prev == null || d.compareTo(prev) > 0) latestDate.put(issue.id, d);
-                    byId.putIfAbsent(issue.id, issue);
-                }
-                java.util.List<GitLabIssue> issues = new java.util.ArrayList<>(byId.values());
-                // Sort most recently notified first
-                issues.sort((a, b) ->
-                        latestDate.getOrDefault(b.id, "").compareTo(latestDate.getOrDefault(a.id, "")));
+                java.util.List<GitLabIssue> issues = issuesOf(allTodos, filterState);
                 // Enrich label colours: Todos API returns labels as plain strings.
                 // Group issues by projectId and fetch label details in one call per project.
                 java.util.Map<Long, java.util.List<Integer>> iidsByProject = new java.util.LinkedHashMap<>();
@@ -594,6 +609,179 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
                         return Response.<GitLabPage<GitLabIssue>>error(response.errorBody(), response.raw());
                     });
         }
+    }
+
+    /**
+     * The rows of to-dos: one per item, most recently notified first, in the chosen state;
+     * for issues, not an epic or a group's own work item (#377).
+     */
+    private java.util.List<GitLabIssue> issuesOf(
+            java.util.List<com.gl4a.gitlab.model.GitLabTodo> todos, String filterState) {
+        // Deduplicate by issue.id; track most recent todo.createdAt for sort key
+        java.util.Map<Long, String> latestDate = new java.util.HashMap<>();
+        java.util.Map<Long, GitLabIssue> byId = new java.util.LinkedHashMap<>();
+        for (com.gl4a.gitlab.model.GitLabTodo todo : todos) {
+            GitLabIssue issue = todo.targetIssue();
+            if (issue == null) continue;
+            // A work item that is an epic or a group's own is no project issue (#377)
+            if (!mIsMR && (todo.isEpic() || issue.projectId <= 0)) continue;
+            // For MRs: treat "merged" as "closed" so merged MRs appear in the closed view
+            String issueState = issue.state;
+            if (com.gl4a.utils.ItemStates.isMerged(issueState)) {
+                issueState = com.gl4a.utils.ItemStates.CLOSED;
+            }
+            if (issueState != null && !filterState.equals(issueState)) continue;
+            String d = todo.createdAt != null ? todo.createdAt : "";
+            String prev = latestDate.get(issue.id);
+            if (prev == null || d.compareTo(prev) > 0) latestDate.put(issue.id, d);
+            byId.putIfAbsent(issue.id, issue);
+        }
+        java.util.List<GitLabIssue> issues = new java.util.ArrayList<>(byId.values());
+        // Sort most recently notified first
+        issues.sort((a, b) ->
+                latestDate.getOrDefault(b.id, "").compareTo(latestDate.getOrDefault(a.id, "")));
+        return issues;
+    }
+
+    // The Mentioned tab's GraphQL cursors: the page each one starts (#377)
+    private final java.util.Map<Integer, String> mMentionedCursors =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    // This load of the Mentioned tab (#377): REST after a GraphQL error that isn't the schema's
+    // (not remembered), from this page on; GraphQL requests sent; whether its last page came
+    // from GraphQL
+    private volatile boolean mMentionedRestThisLoad;
+    private volatile int mMentionedRestFromPage = 1;
+    // Its requests while nothing shows, through the shared limit (#377)
+    private final com.gl4a.utils.EmptyPageAutoLoads mMentionedRequests =
+            new com.gl4a.utils.EmptyPageAutoLoads(
+                    com.gl4a.utils.MentionedTodos.MAX_CHAINED_REQUESTS);
+    private volatile boolean mMentionedFromGraphQL;
+
+    /**
+     * Issues' Mentioned tab with GraphQL: a page whose to-dos are all in the other state (or
+     * not project issues) shows nothing but isn't the end, so the list stays and loads the next
+     * by itself, up to MentionedTodos.MAX_CHAINED_REQUESTS requests in all (1.6.6's first page
+     * was 4); then, still with nothing, "No issues" as 1.6.6 (#377). Pull to refresh starts
+     * again. With REST, as 1.6.6.
+     */
+    @Override
+    protected boolean hasMoreToLoad() {
+        return "mentioned".equals(mScope) && !mIsMR && !mProjectMode && mMentionedFromGraphQL
+                && mMentionedRequests.canLoadMore()
+                && hasNextPage();
+    }
+
+    /**
+     * Issues' Mentioned tab, one GraphQL query a page (MentionedTodos, #377): the to-dos where
+     * you were mentioned or addressed, pending and done, about issues GitLab sends either way,
+     * with their labels' colours, so no more requests. 1.6.6: four REST requests a page and one
+     * per project for the colours. Where the server's schema can't answer it, REST from then
+     * on, as 1.6.6 (remembered for the server); after any other error, REST for the rest of
+     * this load only; where it hasn't GitLab's features (or, one day, its widgets), once more
+     * the other way, remembered too.
+     */
+    private Single<Response<GitLabPage<GitLabIssue>>> loadMentionedIssues(int page,
+            boolean bypassCache, String filterState, int perPage) {
+        if (page == 1) {
+            mMentionedCursors.clear();
+            mMentionedRequests.reset();
+        }
+        final String after = page == 1 ? null : mMentionedCursors.get(page);
+        if (page > 1 && after == null) {
+            // Nothing to continue from: the end
+            return Single.just(Response.success(
+                    new GitLabPage<GitLabIssue>(new java.util.ArrayList<>(), page, 0, page, 0)));
+        }
+        final String server = com.gl4a.ServiceFactory.currentServer();
+        final boolean features = com.gl4a.utils.WorkItemWidgets.usesFeatures();
+        return mentionedQuery(features, perPage, after)
+                .<java.util.Map<String, Object>>flatMap(answer -> {
+                    switch (com.gl4a.utils.MentionedTodos.outcomeOf(answer, features)) {
+                        case OTHER_WIDGETS_WAY:
+                            com.gl4a.utils.WorkItemWidgets.switchIfMissing(
+                                    answer.get("errors"), features);
+                            return mentionedQuery(!features, perPage, after)
+                                    .flatMap(again -> {
+                                        switch (com.gl4a.utils.MentionedTodos.outcomeOf(
+                                                again, !features)) {
+                                            case ANSWERED:
+                                                return Single.just(again);
+                                            case USE_REST:
+                                                return useRest(server, again);
+                                            default:
+                                                return useRestThisLoad(page, again);
+                                        }
+                                    });
+                        case USE_REST:
+                            return useRest(server, answer);
+                        case REST_THIS_TIME:
+                            return useRestThisLoad(page, answer);
+                        default:
+                            return Single.just(answer);
+                    }
+                })
+                .<Response<GitLabPage<GitLabIssue>>>flatMap(answer -> {
+                    if (answer.isEmpty()) {
+                        // REST, as 1.6.6: from now on for this server, or for this load
+                        return loadPage(page, bypassCache);
+                    }
+                    com.gl4a.utils.MentionedTodos.Page todos =
+                            com.gl4a.utils.MentionedTodos.parse(answer);
+                    java.util.List<GitLabIssue> issues = issuesOf(todos.todos, filterState);
+                    // Cross-page dedup, as REST's
+                    issues.removeIf(issue -> !mSeenMentionedIds.add(issue.id));
+                    boolean hasMore = todos.hasNextPage && todos.endCursor != null;
+                    if (hasMore) mMentionedCursors.put(page + 1, todos.endCursor);
+                    mMentionedFromGraphQL = true;
+                    return Single.just(Response.success(new GitLabPage<>(issues, page,
+                            hasMore ? page + 1 : 0, hasMore ? page + 2 : page, issues.size())));
+                });
+    }
+
+    /**
+     * The Mentioned query sent, counted for the load; failing (no answer, a timeout, an HTTP
+     * error), an answer without data, so REST is asked for this load, as 1.6.6 (#377).
+     */
+    private Single<java.util.Map<String, Object>> mentionedQuery(boolean features,
+            int perPage, String after) {
+        mMentionedRequests.count();
+        return ServiceFactory.getGraphQL(com.gl4a.gitlab.service.GitLabGraphQLService.class)
+                .rawQuery(com.gl4a.utils.MentionedTodos.body(features, perPage, after))
+                .map(response -> {
+                    java.util.Map<String, Object> answer = ApiHelpers.throwOnFailure(response);
+                    if (answer == null) throw new com.gl4a.ApiRequestException("No data");
+                    return answer;
+                })
+                .onErrorReturn(error -> {
+                    java.util.Map<String, Object> failed = new java.util.HashMap<>();
+                    failed.put("errors", java.util.Collections.singletonList(
+                            String.valueOf(error.getMessage())));
+                    return failed;
+                });
+    }
+
+    /** Remembers that the server can't answer the Mentioned query; an empty answer: REST. */
+    private static Single<java.util.Map<String, Object>> useRest(String server,
+            java.util.Map<String, Object> answer) {
+        com.gl4a.utils.DebugLogger.get().log("API", "Mentioned: GitLab can't answer its"
+                + " GraphQL query (" + answer.get("errors") + "); REST from now on");
+        com.gl4a.utils.ServerCapabilities.put(server, com.gl4a.utils.MentionedTodos.CAPABILITY,
+                com.gl4a.utils.MentionedTodos.REST);
+        return Single.just(new java.util.HashMap<>());
+    }
+
+    /**
+     * GraphQL failed for another reason than the server's schema (a timeout, GitLab's own
+     * error, complexity): REST for the rest of this load, from this page on, not remembered;
+     * the next load (pull to refresh, the tab opened again) asks GraphQL again (#377).
+     */
+    private Single<java.util.Map<String, Object>> useRestThisLoad(int page,
+            java.util.Map<String, Object> answer) {
+        com.gl4a.utils.DebugLogger.get().log("API", "Mentioned: GraphQL failed ("
+                + answer.get("errors") + "); REST for this load");
+        mMentionedRestFromPage = page;
+        mMentionedRestThisLoad = true;
+        return Single.just(new java.util.HashMap<>());
     }
 
     public static class SortDrawerHelper {

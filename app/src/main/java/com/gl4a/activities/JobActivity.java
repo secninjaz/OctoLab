@@ -334,7 +334,11 @@ public class JobActivity extends WebViewerActivity {
         Pipelines.JobDetails job = mJob;
         StringBuilder html = new StringBuilder();
         html.append("<html><head><style>")
-                .append("body{font-family:sans-serif;font-size:14px;margin:12px 16px;color:")
+                // The page's text in GitLab's text font, GitLab Sans, as on GitLab web (#379);
+                // the log stays in its own font
+                .append(com.gl4a.utils.AppFonts.webFontFaceCss())
+                .append("body{font-family:").append(com.gl4a.utils.AppFonts.CSS_FAMILY)
+                .append(";font-size:14px;margin:12px 16px;color:")
                 .append(print ? "#000"
                         : hex(UiUtils.resolveColor(this, android.R.attr.textColorPrimary)))
                 .append("}a{color:")
@@ -421,7 +425,8 @@ public class JobActivity extends WebViewerActivity {
                             ? " " + job.runnerDescription : "");
             row(html, R.string.job_runner, escape(runner));
         }
-        if (job.source != null) row(html, R.string.job_source, escape(sourceName(job.source)));
+        if (job.source != null) row(html, R.string.job_source,
+                escape(com.gl4a.utils.PipelineSources.name(job.source)));
         if (job.coverage != null) row(html, R.string.job_coverage, escape(job.coverage + "%"));
         if (!job.tags.isEmpty()) {
             StringBuilder tags = new StringBuilder();
@@ -585,26 +590,6 @@ public class JobActivity extends WebViewerActivity {
             return String.format(Locale.getDefault(), "%.1f MiB", bytes / (1024f * 1024f));
         }
         return String.format(Locale.getDefault(), "%d KiB", Math.round(bytes / 1024f));
-    }
-
-    /** GitLab's names for a job's source (JobSource), else as GitLab sends it. */
-    private static String sourceName(String source) {
-        switch (source) {
-            case "api": return "API";
-            case "chat": return "Chat";
-            case "external": return "External";
-            case "external_pull_request_event": return "External Pull Request";
-            case "merge_request_event": return "Merge Request";
-            case "parent_pipeline": return "Parent Pipeline";
-            case "pipeline": return "Pipeline";
-            case "push": return "Push";
-            case "schedule": return "Schedule";
-            case "trigger": return "Trigger";
-            case "web": return "Web";
-            case "webide": return "Web IDE";
-            case "unknown": return "Unknown";
-            default: return source;
-        }
     }
 
     private static String hex(int color) {

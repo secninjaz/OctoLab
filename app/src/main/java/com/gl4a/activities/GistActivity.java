@@ -38,6 +38,7 @@ import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.IntentUtils;
 import com.gl4a.utils.StringUtils;
 import com.gl4a.utils.UiUtils;
+import com.gl4a.utils.VisibilityLevels;
 
 import java.util.Map;
 
@@ -137,7 +138,8 @@ public class GistActivity extends BaseActivity implements View.OnClickListener {
             findViewById(R.id.file_card).setVisibility(View.GONE);
         }
 
-        findViewById(R.id.tv_private).setVisibility(snippet.isPublic() ? View.GONE : View.VISIBLE);
+        // Internal or private, with GitLab's icon, from the one shared helper (#383)
+        VisibilityLevels.bindLabel(findViewById(R.id.tv_private), snippet.visibility, false);
     }
 
     @Override

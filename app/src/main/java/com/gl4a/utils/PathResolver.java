@@ -49,7 +49,8 @@ public final class PathResolver {
      */
     public static Single<Kind> resolve(String path, @Nullable Kind alreadyTried) {
         String clean = trim(path);
-        String key = Gl4Application.get().getInstanceUrl() + "|" + clean;
+        // The server its lookups are made on (#378)
+        String key = com.gl4a.ServiceFactory.currentServer() + "|" + clean;
         Kind cached = sCache.get(key);
         if (cached != null && cached != alreadyTried) return Single.just(cached);
 

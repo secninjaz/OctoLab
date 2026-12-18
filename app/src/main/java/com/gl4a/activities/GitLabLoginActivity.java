@@ -200,8 +200,8 @@ public class GitLabLoginActivity extends BaseActivity implements
     }
 
     @Override
-    public void onLoginFinished(String token, GitLabUser user) {
-        Gl4Application.get().addAccount(user, token);
+    public void onLoginFinished(String token, GitLabUser user, String server) {
+        Gl4Application.get().addAccount(user, token, server);
         goToToplevelActivity();
         finish();
     }

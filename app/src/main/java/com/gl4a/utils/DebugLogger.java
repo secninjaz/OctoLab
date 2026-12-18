@@ -81,7 +81,31 @@ public class DebugLogger {
 
     public synchronized void log(String tag, String message) {
         if (!mEnabled) return;
-        String entry = DATE_FORMAT.format(new Date()) + " [" + tag + "] " + message;
+        append(DATE_FORMAT.format(new Date()) + " [" + tag + "] " + message);
+    }
+
+    /** Writes in order, off the thread that logs (logInBackground). */
+    private static final java.util.concurrent.ExecutorService WRITER =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /**
+     * {@link #log}, its time taken now and the line written off this thread: for lines logged
+     * from the main thread while touches are handled, whose timing must not change (#378).
+     */
+    public void logInBackground(String tag, String message) {
+        if (!mEnabled) return;
+        String entry;
+        synchronized (this) {
+            entry = DATE_FORMAT.format(new Date()) + " [" + tag + "] " + message;
+        }
+        WRITER.execute(() -> {
+            synchronized (DebugLogger.this) {
+                if (mEnabled) append(entry);
+            }
+        });
+    }
+
+    private void append(String entry) {
         if (mBuffer.size() >= MAX_ENTRIES) {
             mBuffer.pollFirst();
         }
@@ -109,8 +133,17 @@ public class DebugLogger {
     }
 
     public void api(String method, String url, int statusCode, long responseBytes) {
+        api(method, url, statusCode, responseBytes, "");
+    }
+
+    /**
+     * {@link #api(String, String, int, long)} with {@code note} after it, e.g. " (kept)"
+     * (DebugLoggingInterceptor.storeNote, #378).
+     */
+    public void api(String method, String url, int statusCode, long responseBytes,
+            String note) {
         log("API", method + " " + url + " → " + statusCode
-                + (responseBytes >= 0 ? " (" + responseBytes + "B)" : ""));
+                + (responseBytes >= 0 ? " (" + responseBytes + "B)" : "") + note);
     }
 
     public void error(String tag, String message, Throwable t) {

@@ -54,7 +54,6 @@ public final class NoteReactionsLoader {
             + " pageInfo { hasNextPage endCursor }"
             + " nodes { " + NOTE_FIELDS + " }"
             + " } } }";
-    private static final int NOTES_PER_QUERY = 50;
 
     /**
      * A merge request's notes as {@link #QUERY}, with its threads' code lines in the same
@@ -273,24 +272,100 @@ public final class NoteReactionsLoader {
     }
 
     /**
-     * Like {@link #load}, for notes with no noteable to page through (commit comments, #159):
-     * looks the notes up by ID, batched into aliased note(id:) fields in as few queries as
-     * possible. Emits an empty map if GraphQL is unavailable or the query fails.
+     * A commit's notes, 100 per query (#159, #378): GitLab's {@code Commit.notes}, 41 of the
+     * complexity limit on gitlab.com, so a commit's notes are one request. The notes were
+     * looked up by ID, 50 aliased {@code note(id:)} fields a query (an Experiment field), 13
+     * each: 20 notes or more (16 signed out) went over GitLab's limit (250, 200 signed out),
+     * so GitLab refused the whole query and every note was formatted with a markdown request
+     * of its own, without its reactions. A server without {@code Commit.notes} is remembered,
+     * for good, and asked by ID, in batches within the limit.
      */
-    public static Single<Map<Long, NoteDetails>> loadForNotes(List<Long> noteIds) {
-        return Single.fromCallable(() -> loadByIds(noteIds))
+    static final String COMMIT_QUERY = "query($path: ID!, $sha: String!, $after: String) {"
+            + " project(fullPath: $path) { repository { commit(ref: $sha) {"
+            + " notes(first: 100, after: $after) {"
+            + " pageInfo { hasNextPage endCursor } nodes { " + NOTE_FIELDS + " } } } } } }";
+
+    /** Servers without {@code Commit.notes}: their commit notes are asked by ID. */
+    static final String COMMIT_NOTES_CAPABILITY = "commit_notes_by_id";
+
+    /**
+     * Note IDs asked per query where a commit's notes are asked by ID: 13 of the complexity
+     * each, measured on gitlab.com, so 19 stay within the limit signed in (250), 15 signed out
+     * (200).
+     */
+    static int notesPerQuery(boolean signedIn) {
+        return GraphQLLimits.aliasesPerQuery(13, 3, signedIn);
+    }
+
+    /**
+     * Like {@link #load}, for a commit's notes ({@code noteIds}, the ones shown), of the
+     * project at {@code projectPath} (its current path, ApiHelpers.markdownProjectPath). Emits
+     * an empty map if GraphQL is unavailable or the query fails.
+     */
+    public static Single<Map<Long, NoteDetails>> loadForCommit(@androidx.annotation.Nullable
+            String projectPath, String sha, List<Long> noteIds) {
+        return Single.fromCallable(() -> loadCommitNotes(projectPath, sha, noteIds))
                 .onErrorReturn(error -> {
                     Log.d(Gl4Application.LOG_TAG, "GraphQL note reactions unavailable", error);
                     return Collections.<Long, NoteDetails>emptyMap();
                 });
     }
 
+    private static Map<Long, NoteDetails> loadCommitNotes(
+            @androidx.annotation.Nullable String projectPath, String sha, List<Long> noteIds) {
+        if (noteIds.isEmpty()) return Collections.emptyMap();
+        String server = ServiceFactory.currentServer();
+        if (projectPath != null
+                && !ServerCapabilities.is(server, COMMIT_NOTES_CAPABILITY, "1")) {
+            try {
+                Map<Long, NoteDetails> result = new HashMap<>();
+                String after = null;
+                do {
+                    Map<String, Object> variables = new HashMap<>();
+                    variables.put("path", projectPath);
+                    variables.put("sha", sha);
+                    variables.put("after", after);
+                    Object notes = WorkItemWidgets.at(WorkItemWidgets.graphQL(COMMIT_QUERY,
+                                    variables).blockingGet(), "data", "project", "repository",
+                            "commit", "notes");
+                    if (!(notes instanceof Map)) break;
+                    Object nodes = ((Map<?, ?>) notes).get("nodes");
+                    if (nodes instanceof List) {
+                        List<Map<String, Object>> list = new ArrayList<>();
+                        for (Object node : (List<?>) nodes) {
+                            if (node instanceof Map) {
+                                @SuppressWarnings("unchecked")
+                                Map<String, Object> m = (Map<String, Object>) node;
+                                list.add(m);
+                            }
+                        }
+                        result.putAll(detailsOf(list));
+                    }
+                    Object pageInfo = ((Map<?, ?>) notes).get("pageInfo");
+                    Object cursor = pageInfo instanceof Map
+                            ? ((Map<?, ?>) pageInfo).get("endCursor") : null;
+                    after = pageInfo instanceof Map
+                            && Boolean.TRUE.equals(((Map<?, ?>) pageInfo).get("hasNextPage"))
+                            && cursor instanceof String ? (String) cursor : null;
+                } while (after != null);
+                if (!result.isEmpty()) return result;
+                // None: GitLab didn't find the commit at that path; asked by ID below
+            } catch (RuntimeException e) {
+                if (!ServerCapabilities.isSchemaError(e.getMessage())) throw e;
+                // Older than Commit.notes: remembered, for good
+                ServerCapabilities.put(server, COMMIT_NOTES_CAPABILITY, "1");
+            }
+        }
+        return loadByIds(noteIds);
+    }
+
     private static Map<Long, NoteDetails> loadByIds(List<Long> noteIds) {
         GitLabGraphQLService service = ServiceFactory.getGraphQL(GitLabGraphQLService.class);
+        int perQuery = notesPerQuery(GraphQLLimits.signedIn());
         Map<Long, NoteDetails> result = new HashMap<>();
-        for (int start = 0; start < noteIds.size(); start += NOTES_PER_QUERY) {
+        for (int start = 0; start < noteIds.size(); start += perQuery) {
             List<Long> batch = noteIds.subList(start,
-                    Math.min(start + NOTES_PER_QUERY, noteIds.size()));
+                    Math.min(start + perQuery, noteIds.size()));
             StringBuilder query = new StringBuilder("query {");
             for (int i = 0; i < batch.size(); i++) {
                 query.append(" n").append(i).append(": note(id: \"gid://gitlab/Note/")
@@ -374,6 +449,22 @@ public final class NoteReactionsLoader {
             cursor = notes.pageInfo != null && notes.pageInfo.hasNextPage
                     ? notes.pageInfo.endCursor : null;
         } while (cursor != null);
+        return result;
+    }
+
+    /**
+     * Note ID → reactions and edit details from notes another query asked with these fields
+     * (a group's own work item's, #377), so they aren't asked a second time.
+     */
+    public static Map<Long, NoteDetails> detailsOf(List<Map<String, Object>> notes) {
+        com.squareup.moshi.JsonAdapter<GitLabNoteReactionsResponse.Note> adapter =
+                ServiceFactory.moshi().adapter(GitLabNoteReactionsResponse.Note.class);
+        Map<Long, NoteDetails> result = new HashMap<>();
+        for (Map<String, Object> node : notes) {
+            GitLabNoteReactionsResponse.Note note = adapter.fromJsonValue(node);
+            long noteId = note != null ? parseNoteId(note.id) : -1;
+            if (noteId > 0) result.put(noteId, toDetails(note));
+        }
         return result;
     }
 

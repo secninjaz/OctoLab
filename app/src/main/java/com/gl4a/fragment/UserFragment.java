@@ -457,20 +457,29 @@ public class UserFragment extends LoadingFragmentBase implements
     }
 
     /**
-     * "Member of": GitLab only answers this for admins; when it refuses, it stays hidden.
-     * Memberships carry only project IDs; their projects come from one query (#233).
-     */
-    /**
      * "Member of": the user's groups as the Groups screen's tree, expandable, then their other
-     * direct projects, all with their roles (#236, #240). GitLab only answers this for admins;
-     * when it refuses, the section stays hidden.
+     * direct projects, all with their roles (#236, #240). Memberships carry only project IDs;
+     * their projects come from one query (#233).
+     * <p>
+     * GitLab answers this for admins only, and with Admin Mode on, only to a sign-in allowed
+     * to use it (#378): asked only for an account GitLab says is an admin, and once refused,
+     * not again until the account signs in again (AccessRefusals). Otherwise left out.
      */
     private void loadMemberships(boolean force) {
+        String login = com.gl4a.utils.ScreenAccount.loginOf(getActivity());
+        if (!com.gl4a.utils.AccessRefusals.mayAsk(login,
+                com.gl4a.utils.AccessRefusals.USER_MEMBERSHIPS, true)) {
+            mContentView.findViewById(R.id.member_of_card).setVisibility(View.GONE);
+            return;
+        }
         io.reactivex.Single.fromCallable(() ->
                         com.gl4a.utils.UserMemberships.load(mUser.id, mUser.login(), force))
                 .compose(makeLoaderSingle(ID_LOADER_MEMBERSHIPS, force))
-                .subscribe(this::fillMemberOf, e -> mContentView.findViewById(R.id.member_of_card)
-                        .setVisibility(View.GONE));
+                .subscribe(this::fillMemberOf, e -> {
+                    com.gl4a.utils.AccessRefusals.rememberIfRefused(login,
+                            com.gl4a.utils.AccessRefusals.USER_MEMBERSHIPS, e);
+                    mContentView.findViewById(R.id.member_of_card).setVisibility(View.GONE);
+                });
     }
 
     private static final int MEMBER_OF_PREVIEW_PROJECTS = 5;
@@ -508,12 +517,16 @@ public class UserFragment extends LoadingFragmentBase implements
     }
 
     private void loadGroupsIfUser(boolean force) {
+        // Another user's groups: GitLab has no API for them (users/:id/groups always answered
+        // 404), so none is asked; an admin sees them in "Member of" (#378)
+        if (!mIsSelf) {
+            ViewGroup llOrgs = mContentView.findViewById(R.id.ll_orgs);
+            if (llOrgs != null) llOrgs.setVisibility(android.view.View.GONE);
+            return;
+        }
         GitLabGroupService service = ServiceFactory.get(GitLabGroupService.class, force);
-        // When viewing self: GET /groups?owned=true lists the authenticated user's groups.
-        // When viewing another user: GET /users/:id/groups lists that user's groups.
-        Single<Response<List<GitLabGroup>>> request = mIsSelf
-                ? service.listGroups(true, 1, 10)
-                : service.getUserGroups(mUser.id, 1, 10);
+        // The signed-in user's own groups: GET /groups?owned=true
+        Single<Response<List<GitLabGroup>>> request = service.listGroups(true, 1, 10);
         request.map(ApiHelpers::throwOnFailure)
                 .compose(makeLoaderSingle(ID_LOADER_ORG_LIST, force))
                 .subscribe(this::fillGroups, e -> {

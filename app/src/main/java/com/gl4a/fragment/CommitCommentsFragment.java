@@ -165,6 +165,13 @@ public class CommitCommentsFragment extends ListDataBaseFragment<GitLabComment> 
         return getBaseActivity().getRootLayout();
     }
 
+    @androidx.annotation.Nullable
+    @Override
+    public String getMarkdownProjectPath() {
+        return ApiHelpers.markdownProjectPath(getArguments().getString("commit_url"),
+                mRepoOwner, mRepoName);
+    }
+
     @Override
     public boolean onBackPressed() {
         if (mBottomSheet != null && mBottomSheet.isInAdvancedMode()) {
@@ -198,6 +205,8 @@ public class CommitCommentsFragment extends ListDataBaseFragment<GitLabComment> 
     @Override
     protected RootAdapter<GitLabComment, ? extends RecyclerView.ViewHolder> onCreateAdapter() {
         mAdapter = new CommitCommentAdapter(getActivity(), mRepoOwner, mRepoName, this);
+        // Its comments formatted against the commit's project, not another screen's (#378)
+        mAdapter.setProjectPath(getMarkdownProjectPath());
         return mAdapter;
     }
 
@@ -253,6 +262,8 @@ public class CommitCommentsFragment extends ListDataBaseFragment<GitLabComment> 
     @Override
     protected Single<List<GitLabComment>> onCreateDataSingle(boolean bypassCache) {
         GitLabCommitService service = ServiceFactory.get(GitLabCommitService.class, bypassCache);
+        // Taken now, while the screen is there
+        final String projectPath = getMarkdownProjectPath();
         return com.gl4a.utils.SingleFactory.getProjectId(mRepoOwner, mRepoName)
                 .flatMap(projectId -> service.getCommitDiscussions(projectId, mObjectSha, 1, 100)
                         .map(ApiHelpers::throwOnFailure))
@@ -273,7 +284,9 @@ public class CommitCommentsFragment extends ListDataBaseFragment<GitLabComment> 
                 .flatMap(notes -> {
                     java.util.List<Long> ids = new java.util.ArrayList<>();
                     for (GitLabComment note : notes) ids.add(note.id());
-                    return com.gl4a.utils.NoteReactionsLoader.loadForNotes(ids)
+                    // The commit's notes, one request for up to 100 (#378)
+                    return com.gl4a.utils.NoteReactionsLoader.loadForCommit(projectPath,
+                                    mObjectSha, ids)
                             .map(reactions -> com.gl4a.utils.NoteReactionsLoader.apply(
                                     notes, reactions));
                 });
@@ -290,6 +303,9 @@ public class CommitCommentsFragment extends ListDataBaseFragment<GitLabComment> 
     public void editComment(GitLabComment comment) {
         Intent intent = EditCommitCommentActivity.makeIntent(getActivity(),
                 mRepoOwner, mRepoName, mObjectSha, comment.id(), comment.body());
+        // Its preview formatted against the commit's project, as its comments are (#378)
+        intent.putExtra(com.gl4a.activities.EditCommentActivity.EXTRA_MARKDOWN_PROJECT,
+                getMarkdownProjectPath());
         mEditLauncher.launch(intent);
     }
 

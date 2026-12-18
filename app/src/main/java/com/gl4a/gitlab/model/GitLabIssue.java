@@ -80,10 +80,18 @@ public class GitLabIssue implements Parcelable {
         return groupId > 0 || (webUrl != null && webUrl.contains("/-/epics/"));
     }
 
+    /** A merge request read as an issue for the shared rows (its web URL says so). */
+    public boolean isMergeRequest() {
+        return !isEpic() && webUrl != null && webUrl.contains("/-/merge_requests/");
+    }
+
     /** "&" for epics, "!" for merge requests, "#" for issues, as GitLab writes them. */
     public String referencePrefix() {
-        if (isEpic()) return "&";
-        return webUrl != null && webUrl.contains("/-/merge_requests/") ? "!" : "#";
+        return com.gl4a.utils.TargetTypes.referencePrefix(isEpic()
+                ? com.gl4a.utils.TargetTypes.EPIC
+                : isMergeRequest()
+                        ? com.gl4a.utils.TargetTypes.MERGE_REQUEST
+                        : com.gl4a.utils.TargetTypes.ISSUE);
     }
 
     /** An epic's group path from its web URL (/groups/a/b/-/epics/3 → a/b), else null. */

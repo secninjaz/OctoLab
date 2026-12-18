@@ -18,9 +18,14 @@ public interface GitLabReleaseService {
             @Query("per_page") int perPage
     );
 
+    /**
+     * One release; {@code includeHtmlDescription}: with GitLab's stored rendering of its notes
+     * ({@code description_html}), so the markdown API isn't asked for it (#386).
+     */
     @GET("projects/{id}/releases/{tagName}")
     Single<Response<GitLabRelease>> getRelease(
             @Path("id") long projectId,
-            @Path("tagName") String tagName
+            @Path("tagName") String tagName,
+            @Query("include_html_description") boolean includeHtmlDescription
     );
 }

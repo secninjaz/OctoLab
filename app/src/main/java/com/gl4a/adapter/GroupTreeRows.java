@@ -14,6 +14,7 @@ import com.gl4a.gitlab.model.GitLabGroup;
 import com.gl4a.gitlab.model.GitLabProject;
 import com.gl4a.utils.AvatarHandler;
 import com.gl4a.utils.MembershipRoles;
+import com.gl4a.utils.VisibilityLevels;
 
 /**
  * Binds row_group_tree_item rows for groups and projects, like GitLab web's group lists
@@ -67,10 +68,8 @@ public final class GroupTreeRows {
         }
         ((TextView) row.findViewById(R.id.tv_title)).setText(name);
 
-        ImageView visibilityIcon = row.findViewById(R.id.iv_visibility);
-        int visibilityRes = visibilityIcon(visibility);
-        visibilityIcon.setVisibility(visibilityRes != 0 ? View.VISIBLE : View.GONE);
-        if (visibilityRes != 0) visibilityIcon.setImageResource(visibilityRes);
+        // The one shared visibility icon (#383)
+        VisibilityLevels.bind(row.findViewById(R.id.iv_visibility), visibility);
 
         TextView role = row.findViewById(R.id.tv_role);
         role.setVisibility(roleLabel != null ? View.VISIBLE : View.GONE);
@@ -79,13 +78,5 @@ public final class GroupTreeRows {
         TextView subtitle = row.findViewById(R.id.tv_subtitle);
         subtitle.setVisibility(TextUtils.isEmpty(description) ? View.GONE : View.VISIBLE);
         subtitle.setText(description);
-    }
-
-    /** Same icons as the repo screen (#145): lock, shield, globe. */
-    private static int visibilityIcon(@Nullable String visibility) {
-        if ("private".equals(visibility)) return R.drawable.private_small;
-        if ("internal".equals(visibility)) return R.drawable.internal_small;
-        if ("public".equals(visibility)) return R.drawable.public_small;
-        return 0;
     }
 }

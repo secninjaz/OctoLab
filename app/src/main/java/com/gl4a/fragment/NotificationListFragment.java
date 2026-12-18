@@ -194,7 +194,14 @@ public class NotificationListFragment extends LoadingListFragmentBase implements
             return;
         }
 
-        if (todo.project != null && todo.project.id > 0 && todo.target != null) {
+        // Only an issue (as GitLab names it either way, not an epic) opens the issue screen and
+        // only a merge request the MR screen. Every other target (alert, design, vulnerability,
+        // wiki page, access request, SSH key…) has its own page: its URL below, in-app where
+        // the app has one, as a notification's tap does (#377)
+        boolean mergeRequest = com.gl4a.utils.TargetTypes.isMergeRequest(todo.type());
+        boolean issue = com.gl4a.utils.TargetTypes.isIssue(todo.type()) && !todo.isEpic();
+        if ((issue || mergeRequest)
+                && todo.project != null && todo.project.id > 0 && todo.target != null) {
             long projectId = todo.project.id;
             String pns = todo.project.pathWithNamespace != null ? todo.project.pathWithNamespace : "";
             int slash = pns.lastIndexOf('/');
@@ -206,7 +213,7 @@ public class NotificationListFragment extends LoadingListFragmentBase implements
                     ? android.net.Uri.parse(todo.targetUrl).getFragment() : null;
             com.gl4a.utils.IntentUtils.InitialCommentMarker initialComment =
                     com.gl4a.resolver.LinkParser.markerFromFragment(fragment);
-            if ("MergeRequest".equals(todo.type())) {
+            if (mergeRequest) {
                 // Pass PAGE_CONVERSATION so the conversation tab is always selected
                 // when navigating to a specific comment, avoiding the MR loading
                 // the default tab and missing the scroll target.
@@ -225,7 +232,8 @@ public class NotificationListFragment extends LoadingListFragmentBase implements
             return;
         }
 
-        // Fallback: the to-do's URL, in-app where LinkParser knows it. Some to-dos have none
+        // Everything else, epics included (LinkParser opens the epic screen): the to-do's URL,
+        // in-app where LinkParser knows it, else the browser. Some to-dos have none
         // (e.g. GitLab's "Duo Core access granted"): opening the empty URL crashed (#212)
         String url = todo.url();
         if (url != null && !url.trim().isEmpty()) {

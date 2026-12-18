@@ -63,7 +63,8 @@ public abstract class LoadingListFragmentBase extends LoadingFragmentBase implem
     }
 
     protected LinearLayoutManager createLayoutManager(android.content.Context context) {
-        return new LinearLayoutManager(context);
+        // A row that takes focus from a touch (selectable text) doesn't scroll the list (#378)
+        return new com.gl4a.widget.TouchFocusLayoutManager(context);
     }
 
     @Override

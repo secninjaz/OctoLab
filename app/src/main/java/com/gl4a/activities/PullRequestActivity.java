@@ -225,7 +225,7 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
             GitLabMergeRequest mergeRequest = mMergeRequest;
             if (com.gl4a.utils.Subscriptions.onMenuItemSelected(this, item,
                     mergeRequest.projectId, mergeRequest.number(), true, mergeRequest.subscribed,
-                    "MR #" + mergeRequest.number(), subscribed -> {
+                    "MR !" + mergeRequest.number(), subscribed -> {
                         mergeRequest.subscribed = subscribed;
                         supportInvalidateOptionsMenu();
                     })) {

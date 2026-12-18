@@ -36,3 +36,7 @@ This software includes components from the following open-source projects:
 - android-gif-drawable (MIT) — https://github.com/koral--/android-gif-drawable
 - GitLab Mono font (SIL Open Font License 1.1, see app/src/main/assets/fonts/OFL.txt,
   also in the app) — https://gitlab.com/gitlab-org/frontend/fonts
+- GitLab Sans font, based on Inter (SIL Open Font License 1.1, see
+  app/src/main/assets/fonts/GitLabSans-OFL.txt, also in the app); Copyright 2016 The Inter
+  Project Authors, Portions Copyright 2022 Gitlab B.V. —
+  https://gitlab.com/gitlab-org/frontend/fonts, https://github.com/rsms/inter

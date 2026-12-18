@@ -406,10 +406,12 @@ public class GitLabPickerDialogFragment extends DialogFragment {
         return kind == KIND_STATUS || kind == KIND_ITERATION || kind == KIND_PARENT;
     }
 
-    // The statuses GitLab allows for an issue in the project, its own lifecycle's (#348)
+    // The statuses GitLab allows for an issue in the project, its own lifecycle's (#348); of
+    // the project's types, the issue's, picked by its icon (WorkItemFeatures.issueTypeNode):
+    // GitLab deprecates asking for it by name: ISSUE (19.0, #377)
     private static final String STATUSES_QUERY =
-            "query($path: ID!) { project(fullPath: $path) { workItemTypes(name: ISSUE) {"
-            + " nodes { widgetDefinitions { type"
+            "query($path: ID!) { project(fullPath: $path) { workItemTypes {"
+            + " nodes { name iconName widgetDefinitions { type"
             + " ... on WorkItemWidgetDefinitionStatus { allowedStatuses { id name color } }"
             + " } } } } }";
 
@@ -442,31 +444,29 @@ public class GitLabPickerDialogFragment extends DialogFragment {
         if (kind == KIND_STATUS) {
             return WorkItemWidgets.graphQL(STATUSES_QUERY, variables).map(response -> {
                 List<Item> items = new ArrayList<>();
-                Object nodes = WorkItemWidgets.at(response,
-                        "data", "project", "workItemTypes", "nodes");
-                if (nodes instanceof List) {
-                    for (Object node : (List<?>) nodes) {
-                        Object definitions = node instanceof Map
-                                ? ((Map<String, Object>) node).get("widgetDefinitions") : null;
-                        if (!(definitions instanceof List)) continue;
-                        for (Object definition : (List<?>) definitions) {
-                            Object statuses = definition instanceof Map
-                                    ? ((Map<String, Object>) definition).get("allowedStatuses")
-                                    : null;
-                            if (!(statuses instanceof List)) continue;
-                            for (Object s : (List<?>) statuses) {
-                                if (!(s instanceof Map)) continue;
-                                Map<String, Object> status = (Map<String, Object>) s;
-                                String id = WorkItemWidgets.stringOf(status.get("id"));
-                                String name = WorkItemWidgets.stringOf(status.get("name"));
-                                if (id == null || name == null) continue;
-                                if (search != null && !name.toLowerCase(Locale.getDefault())
-                                        .contains(search.toLowerCase(Locale.getDefault()))) {
-                                    continue;
-                                }
-                                items.add(Item.ofStatus(id, name,
-                                        WorkItemWidgets.stringOf(status.get("color"))));
+                Map<String, Object> issueType = com.gl4a.utils.WorkItemFeatures.issueTypeNode(
+                        WorkItemWidgets.at(response, "data", "project", "workItemTypes",
+                                "nodes"));
+                Object definitions = issueType != null
+                        ? issueType.get("widgetDefinitions") : null;
+                if (definitions instanceof List) {
+                    for (Object definition : (List<?>) definitions) {
+                        Object statuses = definition instanceof Map
+                                ? ((Map<String, Object>) definition).get("allowedStatuses")
+                                : null;
+                        if (!(statuses instanceof List)) continue;
+                        for (Object s : (List<?>) statuses) {
+                            if (!(s instanceof Map)) continue;
+                            Map<String, Object> status = (Map<String, Object>) s;
+                            String id = WorkItemWidgets.stringOf(status.get("id"));
+                            String name = WorkItemWidgets.stringOf(status.get("name"));
+                            if (id == null || name == null) continue;
+                            if (search != null && !name.toLowerCase(Locale.getDefault())
+                                    .contains(search.toLowerCase(Locale.getDefault()))) {
+                                continue;
                             }
+                            items.add(Item.ofStatus(id, name,
+                                    WorkItemWidgets.stringOf(status.get("color"))));
                         }
                     }
                 }

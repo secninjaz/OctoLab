@@ -4,6 +4,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.webkit.JavascriptInterface;
+import android.widget.HorizontalScrollView;
 import android.webkit.WebView;
 
 import androidx.annotation.Nullable;
@@ -34,8 +35,50 @@ public final class SidewaysDrags {
             + "    }"
             + "   }"
             + "  }"
+            // A suggested change's whole card, while its code scrolls (#384)
+            + "  var cards = document.querySelectorAll('.suggestion');"
+            + "  for (var k = 0; k < cards.length; k++) {"
+            + "   if (!wide(cards[k])) continue;"
+            + "   var c = cards[k].getBoundingClientRect();"
+            + "   r.push(c.left + window.scrollX, c.top + window.scrollY,"
+            + "    c.right + window.scrollX, c.bottom + window.scrollY);"
+            + "  }"
             + "  OctoLabDrags.blocks(r.join(','), window.innerWidth);"
             + " }"
+            + " function wide(card) {"
+            + "  var p = card.querySelectorAll('pre');"
+            + "  for (var i = 0; i < p.length; i++) {"
+            + "   if (p[i].scrollWidth > p[i].clientWidth + 1) return true;"
+            + "  }"
+            + "  return false;"
+            + " }"
+            // A sideways drag on a suggested change's header or padding scrolls its code, as
+            // one on the code does (#384); decided by its first direction, so the page and the
+            // list still scroll up and down, and taps and links are left alone
+            + " var drag = null;"
+            + " document.addEventListener('touchstart', function(e) {"
+            + "  drag = null;"
+            + "  if (e.touches.length != 1 || !e.target.closest) return;"
+            + "  var card = e.target.closest('.suggestion');"
+            + "  if (!card || e.target.closest('pre') || !wide(card)) return;"
+            + "  var p = card.querySelectorAll('pre'), left = [];"
+            + "  for (var i = 0; i < p.length; i++) left.push(p[i].scrollLeft);"
+            + "  drag = { pre: p, left: left, x: e.touches[0].clientX,"
+            + "   y: e.touches[0].clientY, dir: 0 };"
+            + " }, { passive: true });"
+            + " document.addEventListener('touchmove', function(e) {"
+            + "  if (!drag || e.touches.length != 1) return;"
+            + "  var dx = e.touches[0].clientX - drag.x, dy = e.touches[0].clientY - drag.y;"
+            + "  if (!drag.dir) {"
+            + "   if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;"
+            + "   drag.dir = Math.abs(dx) > Math.abs(dy) ? 1 : 2;"
+            + "  }"
+            + "  if (drag.dir != 1) return;"
+            + "  for (var i = 0; i < drag.pre.length; i++) {"
+            + "   drag.pre[i].scrollLeft = drag.left[i] - dx;"
+            + "  }"
+            + " }, { passive: true });"
+            + " document.addEventListener('touchend', function() { drag = null; });"
             + " report();"
             + " window.addEventListener('load', report);"
             + " window.addEventListener('resize', report);"
@@ -67,6 +110,102 @@ public final class SidewaysDrags {
         Blocks blocks = new Blocks();
         webView.addJavascriptInterface(blocks, "OctoLabDrags");
         return attach(webView, blocks, null, false);
+    }
+
+    /**
+     * A sideways drag anywhere on {@code parts} (a code card and its title row, file name and
+     * padding) scrolls the card's {@code code} (#384): a card of one or two lines is a small
+     * target, and a swipe next to its code switched tabs. Decided by the drag's first
+     * direction past the touch slop, so the list still scrolls up and down; taps, long presses
+     * and links work as before. Only while the code is wider than its box.
+     */
+    public static void scrollCodeFromCard(HorizontalScrollView code, View... parts) {
+        final int touchSlop = ViewConfiguration.get(code.getContext()).getScaledTouchSlop();
+        for (View part : parts) {
+            if (part == null) continue;
+            final float[] down = new float[2];
+            // 0: not taking part, 1: undecided, 2: sideways (the code's), 3: up or down
+            final int[] state = new int[1];
+            part.setOnTouchListener((v, event) -> {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        boolean scrolls = code.getVisibility() == View.VISIBLE
+                                && (code.canScrollHorizontally(1)
+                                        || code.canScrollHorizontally(-1));
+                        state[0] = scrolls ? 1 : 0;
+                        down[0] = event.getRawX();
+                        down[1] = event.getRawY();
+                        if (!scrolls) return false;
+                        // The list and tabs keep out from the start, so even a fast flick
+                        // stays with the code, as on a web view's wide block (#353)
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        // The part's own taps and long presses, as without this
+                        v.onTouchEvent(event);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (state[0] == 1) {
+                            float dx = Math.abs(event.getRawX() - down[0]);
+                            float dy = Math.abs(event.getRawY() - down[1]);
+                            if (dx > touchSlop && dx > dy) {
+                                state[0] = 2;
+                                if (v.getParent() != null) {
+                                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                                }
+                                // No tap or long press on the part after a drag
+                                MotionEvent cancel = MotionEvent.obtain(event);
+                                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                                v.onTouchEvent(cancel);
+                                cancel.recycle();
+                                // From where the drag began, so the code moves with it at once
+                                forward(code, event, MotionEvent.ACTION_DOWN, down[0], down[1]);
+                            } else if (dy > touchSlop) {
+                                state[0] = 3;
+                                // Up or down after all: the list scrolls as usual
+                                if (v.getParent() != null) {
+                                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                                }
+                            }
+                        }
+                        if (state[0] == 2) {
+                            forward(code, event, MotionEvent.ACTION_MOVE, event.getRawX(),
+                                    event.getRawY());
+                            return true;
+                        }
+                        if (state[0] == 0) return false;
+                        v.onTouchEvent(event);
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        int was = state[0];
+                        state[0] = 0;
+                        if (was == 2) {
+                            // Ends the code's drag, with its fling
+                            forward(code, event, event.getActionMasked(), event.getRawX(),
+                                    event.getRawY());
+                            return true;
+                        }
+                        if (was == 0) return false;
+                        v.onTouchEvent(event);
+                        return true;
+                    default:
+                        return state[0] != 0 && v.onTouchEvent(event);
+                }
+            });
+        }
+    }
+
+    /** {@code event} as {@code action} at screen point rawX, rawY, on {@code code}. */
+    private static void forward(HorizontalScrollView code, MotionEvent event, int action,
+            float rawX, float rawY) {
+        int[] at = new int[2];
+        code.getLocationOnScreen(at);
+        MotionEvent copy = MotionEvent.obtain(event);
+        copy.setAction(action);
+        copy.setLocation(rawX - at[0], rawY - at[1]);
+        code.onTouchEvent(copy);
+        copy.recycle();
     }
 
     /** Where the page's sideways-scrolling blocks are, as the page last said. */

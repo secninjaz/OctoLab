@@ -202,6 +202,8 @@
     <string name="start_page">Start page</string>
     <string name="start_page_last_selected">Last selected</string>
     <string name="comment_editor_locked_hint">Comments are only available to collaborators</string>
+    <!-- GitLab's words where a work item doesn't let the user comment (#377) -->
+    <string name="work_item_comments_locked">Discussion is locked. Only members can comment.</string>
     <string name="user_type_bot">Bot</string>
     <string name="user_type_mannequin">Mannequin</string>
     <string name="user_type_org">Group</string>
@@ -282,6 +284,8 @@
     <string name="no_search_issues_found">No work items found matching the criteria.</string>
     <string name="no_search_pull_requests_found">No merge requests found matching the criteria.</string>
     <string name="no_events_found">No events found.</string>
+    <!-- At the end of a list that has stopped loading pages by itself (#377) -->
+    <string name="scroll_for_more">Scroll for more</string>
     <string name="no_pull_requests_found">No merge requests were opened so far.</string>
     <string name="no_repos_found">No repositories found.</string>
     <string name="no_search_repos_found">No repositories found matching the criteria.</string>
@@ -320,6 +324,24 @@
     <string name="event_issues_unassign_title">Unassigned issue [b]#%1$d[/b] – %2$s</string>
     <string name="event_issues_label_title">Added label [label] to issue [b]#%1$d[/b] – %2$s</string>
     <string name="event_issues_unlabel_title">Removed label [label] from issue [b]#%1$d[/b] – %2$s</string>
+    <!-- An issue sent as a work item, whose type GitLab doesn't give in activity (#376) -->
+    <string name="event_work_item_open_title">Opened issue [b]#%1$d[/b] – %2$s</string>
+    <string name="event_work_item_close_title">Closed issue [b]#%1$d[/b] – %2$s</string>
+    <string name="event_work_item_reopen_title">Reopened issue [b]#%1$d[/b] – %2$s</string>
+    <!-- A project's own events, as GitLab web's activity names them (#377) -->
+    <string name="event_project_create_title">Created project [b]%1$s[/b]</string>
+    <string name="event_project_import_title">Imported project [b]%1$s[/b]</string>
+    <string name="event_project_join_title">Joined project [b]%1$s[/b]</string>
+    <string name="event_project_leave_title">Left project [b]%1$s[/b]</string>
+    <string name="event_project_expire_title">Removed due to membership expiration from project [b]%1$s[/b]</string>
+    <string name="event_project_transfer_title">Transferred project [b]%1$s[/b]</string>
+    <!-- Designs and wiki pages, as GitLab web's activity (#377) -->
+    <string name="event_design_add_title">Added design [b]%1$s[/b]</string>
+    <string name="event_design_update_title">Updated design [b]%1$s[/b]</string>
+    <string name="event_design_remove_title">Removed design [b]%1$s[/b]</string>
+    <string name="event_wiki_create_title">Created wiki page [b]%1$s[/b]</string>
+    <string name="event_wiki_update_title">Updated wiki page [b]%1$s[/b]</string>
+    <string name="event_wiki_delete_title">Deleted wiki page [b]%1$s[/b]</string>
     <string name="event_delete_branch_title">Deleted branch [b]%1$s[/b] at [b]%2$s[/b]</string>
     <string name="event_delete_tag_title">Deleted tag [b]%1$s[/b] at [b]%2$s[/b]</string>
     <!-- A milestone's own events, with its title, as GitLab web's activity (#370) -->
@@ -330,6 +352,7 @@
     <string name="event_pr_open_title">Opened merge request [b]!%1$d[/b] – %2$s</string>
     <string name="event_pr_close_title">Closed merge request [b]!%1$d[/b] – %2$s</string>
     <string name="event_pr_merge_title">Merged merge request [b]!%1$d[/b] – %2$s</string>
+    <string name="event_pr_approve_title">Approved merge request [b]!%1$d[/b] – %2$s</string>
     <string name="event_pr_reopen_title">Reopened merge request [b]!%1$d[/b] – %2$s</string>
     <string name="event_pr_update_title">Updated merge request [b]!%1$d[/b] – %2$s</string>
     <string name="event_pr_assign_title">Assigned merge request [b]!%1$d[/b] – %2$s</string>
@@ -497,11 +520,33 @@
     <string name="release_title">Release</string>
     <string name="released_at">Released %1$s</string>
     <string name="release_details">Released by [b]%1$s[/b] %2$s</string>
-    <string name="release_tag">On tag %1$s</string>
+    <!-- An upcoming release, GitLab web's "Will be released", in the same relative form (#386) -->
+    <string name="release_details_upcoming">Will be released by [b]%1$s[/b] %2$s</string>
+    <!-- Read out for the release's tag, shown as its icon and name (#386) -->
+    <string name="release_tag">Tag %1$s</string>
     <string name="release_notes">Release notes</string>
-    <string name="release_type_final">Final release</string>
     <string name="release_type_draft">Draft</string>
-    <string name="release_type_prerelease">Pre-release</string>
+    <!-- GitLab's release badges, in its words (#386) -->
+    <string name="release_type_upcoming">Upcoming Release</string>
+    <string name="release_type_historical">Historical release</string>
+    <!-- A release's assets, in GitLab web's words (#386) -->
+    <string name="release_assets">Assets (%1$d)</string>
+    <string name="release_source_code">Source code (%1$s)</string>
+    <string name="release_links_images">Images</string>
+    <string name="release_links_packages">Packages</string>
+    <string name="release_links_runbooks">Runbooks</string>
+    <string name="release_links_other">Other</string>
+    <string name="release_link_external">This link points to external content</string>
+    <!-- A release's evidence, in GitLab web's words (#386) -->
+    <string name="release_evidence_collection">Evidence collection</string>
+    <string name="release_evidence_collected">Collected %1$s</string>
+    <string name="release_evidence_sha_copied">Evidence SHA copied</string>
+    <string name="release_commit_sha_copied">Commit SHA copied</string>
+    <!-- A release's milestones, GitLab web's heading (#386) -->
+    <plurals name="release_milestones">
+        <item quantity="one">Milestone</item>
+        <item quantity="other">Milestones</item>
+    </plurals>
     <string name="release_no_releasenotes">No release notes were given.</string>
 
     <string name="issues">Work items</string>
@@ -905,6 +950,9 @@
     <string name="share_epic_comment_subject">Comment in epic &amp;%1$d in %2$s</string>
     <string name="group_subgroups">Subgroups and projects</string>
     <string name="group_expand">Expand or collapse</string>
+    <!-- Read out for a list that opens and closes, e.g. a commit's branches (#386) -->
+    <string name="state_expanded">Expanded</string>
+    <string name="state_collapsed">Collapsed</string>
     <string name="groups">Groups</string>
     <string name="group_sort">Sort</string>
     <string name="group_sort_name">Name</string>
@@ -958,7 +1006,6 @@
     <string name="commit_show_more_files">Show more (%1$d of %2$d files left)</string>
     <!-- Commit details (#273) -->
     <string name="commit_parent">parent</string>
-    <string name="commit_parents">parents</string>
     <string name="commit_branches">Branches</string>
     <string name="commit_tags">Tags</string>
     <string name="commit_branches_containing">Branches containing commit</string>
@@ -1047,7 +1094,7 @@
     <string name="milestone_delete_failed">Failed to delete milestone %1$s</string>
     <string name="milestone_deleted">Milestone deleted.</string>
     <string name="milestone_section_title">%1$s \u00b7 %2$d</string>
-    <string name="milestone_first_items">From the first %1$d work items</string>
+    <string name="milestone_first_items">From the first %1$d of %2$d work items</string>
     <string name="milestone_burndown_chart">Burndown chart</string>
     <string name="milestone_burnup_chart">Burnup chart</string>
     <string name="milestone_chart_count">Count</string>
@@ -1058,7 +1105,6 @@
     <string name="milestone_chart_completed">Completed</string>
     <string name="milestone_burndown_description">%1$s: %2$d remaining</string>
     <string name="milestone_burnup_description">%1$s: %2$d total, %3$d completed</string>
-    <string name="milestone_load_more">Show more</string>
     <!-- Pipelines and jobs (#171): GitLab web's words -->
     <string name="ci_status_description">Status: %1$s</string>
     <string name="pipeline_title">Pipeline #%1$d</string>

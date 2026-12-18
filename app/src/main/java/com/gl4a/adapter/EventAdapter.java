@@ -17,6 +17,7 @@ package com.gl4a.adapter;
 
 import android.content.Context;
 import android.content.Intent;
+import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.recyclerview.widget.RecyclerView;
 import android.text.SpannableStringBuilder;
@@ -34,6 +35,8 @@ import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;
 import com.gl4a.utils.StringUtils;
+import com.gl4a.utils.EventActions;
+import com.gl4a.utils.TargetTypes;
 
 public class EventAdapter extends RootAdapter<GitLabEvent, EventAdapter.EventViewHolder> {
 
@@ -56,7 +59,7 @@ public class EventAdapter extends RootAdapter<GitLabEvent, EventAdapter.EventVie
         EventViewHolder holder = new EventViewHolder(v);
         holder.ivGravatar.setOnClickListener(this);
         // Links in the title (#140); the rest of the title still taps through to the item
-        holder.tvTitle.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        holder.tvTitle.setMovementMethod(com.gl4a.widget.RowLinkMovementMethod.getInstance());
         holder.tvTitle.setClickable(false);
         holder.tvTitle.setLongClickable(false);
         holder.tvTitle.setFocusable(false);
@@ -126,6 +129,8 @@ public class EventAdapter extends RootAdapter<GitLabEvent, EventAdapter.EventVie
     /**
      * Returns a human-readable title for the event, matching GitLab web's activity feed format.
      * GitLab events carry action_name + target_type; push events carry a push_data sub-object.
+     * Actions and types are read through EventActions and TargetTypes, which know GitLab's full
+     * lists; anything else still reads as words (#377).
      */
     private String formatTitle(GitLabEvent event) {
         String action = event.actionName != null ? event.actionName : "";
@@ -140,74 +145,172 @@ public class EventAdapter extends RootAdapter<GitLabEvent, EventAdapter.EventVie
             String ref = pd.ref != null ? pd.ref : "";
             // For push events targetTitle IS the project name — use path if available, else title.
             String proj = projectPath != null ? projectPath : projectOrTitle;
+            // GitLab's push_data.action is "removed" for a deleted branch or tag (#377)
             if ("tag".equalsIgnoreCase(pd.refType)) {
-                return "deleted".equals(pd.action)
+                return EventActions.isRefRemoved(pd.action)
                         ? mContext.getString(R.string.event_delete_tag_title, ref, proj)
                         : mContext.getString(R.string.event_create_tag_title, ref, proj);
             }
-            if ("deleted".equals(pd.action)) {
+            if (EventActions.isRefRemoved(pd.action)) {
                 return mContext.getString(R.string.event_delete_branch_title, ref, proj);
             }
-            if ("created".equals(pd.action)) {
+            if (EventActions.isRefCreated(pd.action)) {
                 return mContext.getString(R.string.event_create_branch_title, ref, proj);
             }
             return mContext.getString(R.string.event_push_title, ref, proj);
         }
 
+        EventActions.Kind kind = EventActions.kind(action);
+
+        // A project's own event: "Project" on newer GitLab, none on older (#377)
+        if (TargetTypes.isProject(targetType)
+                || targetType == null && isProjectAction(kind)) {
+            String title = formatProjectTitle(kind, action, event, projectPath);
+            if (title != null) return title;
+        }
+
         if (targetType == null) {
-            return toSentenceCase(action);
+            return EventActions.sentence(action);
         }
 
         int iid = event.targetIid != null ? event.targetIid.intValue() : 0;
 
-        switch (targetType) {
-            case "Issue":
-                switch (action) {
-                    case "closed":   return mContext.getString(R.string.event_issues_close_title, iid, projectOrTitle);
-                    case "reopened": return mContext.getString(R.string.event_issues_reopen_title, iid, projectOrTitle);
-                    default:         return mContext.getString(R.string.event_issues_open_title,  iid, projectOrTitle);
-                }
-            case "MergeRequest":
-                switch (action) {
-                    case "closed":   return mContext.getString(R.string.event_pr_close_title,  iid, projectOrTitle);
-                    case "merged":   return mContext.getString(R.string.event_pr_merge_title,  iid, projectOrTitle);
-                    case "reopened": return mContext.getString(R.string.event_pr_reopen_title, iid, projectOrTitle);
-                    default:         return mContext.getString(R.string.event_pr_open_title,   iid, projectOrTitle);
-                }
-            case "Note":
-            case "DiscussionNote":
-                return formatNoteTitle(action, event, projectPath);
-            case "Milestone":
-                // With its title, when GitLab gives it (#370)
-                if (!TextUtils.isEmpty(event.targetTitle)) {
-                    switch (action) {
-                        case "opened":    return mContext.getString(R.string.event_milestone_open_title, event.targetTitle);
-                        case "closed":    return mContext.getString(R.string.event_milestone_close_title, event.targetTitle);
-                        case "reopened":  return mContext.getString(R.string.event_milestone_reopen_title, event.targetTitle);
-                        case "destroyed":
-                        case "deleted":   return mContext.getString(R.string.event_milestone_delete_title, event.targetTitle);
-                    }
-                }
-                return toSentenceCase(action) + " " + targetType;
-            default:
-                return toSentenceCase(action) + " " + targetType;
+        if (TargetTypes.isNote(targetType)) {
+            // Any kind of comment, a line of a diff's too (DiffNote) (#377)
+            return formatNoteTitle(action, event, projectPath);
         }
+        if (TargetTypes.isWorkItem(targetType)) {
+            // An issue as newer GitLab sends it, without saying which type: with its
+            // number and title as an issue's, named "work item" as GitLab does (#376)
+            switch (kind) {
+                case CLOSED:   return mContext.getString(R.string.event_work_item_close_title,  iid, projectOrTitle);
+                case REOPENED: return mContext.getString(R.string.event_work_item_reopen_title, iid, projectOrTitle);
+                default:       return mContext.getString(R.string.event_work_item_open_title,   iid, projectOrTitle);
+            }
+        }
+        if (TargetTypes.isIssue(targetType)) {
+            switch (kind) {
+                case CLOSED:   return mContext.getString(R.string.event_issues_close_title, iid, projectOrTitle);
+                case REOPENED: return mContext.getString(R.string.event_issues_reopen_title, iid, projectOrTitle);
+                default:       return mContext.getString(R.string.event_issues_open_title,  iid, projectOrTitle);
+            }
+        }
+        if (TargetTypes.isMergeRequest(targetType)) {
+            // GitLab names a merge "accepted" (#377)
+            switch (kind) {
+                case CLOSED:   return mContext.getString(R.string.event_pr_close_title,  iid, projectOrTitle);
+                case MERGED:   return mContext.getString(R.string.event_pr_merge_title,  iid, projectOrTitle);
+                case REOPENED: return mContext.getString(R.string.event_pr_reopen_title, iid, projectOrTitle);
+                case APPROVED: return mContext.getString(R.string.event_pr_approve_title, iid, projectOrTitle);
+                default:       return mContext.getString(R.string.event_pr_open_title,   iid, projectOrTitle);
+            }
+        }
+        if (TargetTypes.isMilestone(targetType) && !TextUtils.isEmpty(event.targetTitle)) {
+            // With its title, when GitLab gives it (#370)
+            switch (kind) {
+                case OPENED:    return mContext.getString(R.string.event_milestone_open_title, event.targetTitle);
+                case CLOSED:    return mContext.getString(R.string.event_milestone_close_title, event.targetTitle);
+                case REOPENED:  return mContext.getString(R.string.event_milestone_reopen_title, event.targetTitle);
+                case DESTROYED: return mContext.getString(R.string.event_milestone_delete_title, event.targetTitle);
+                default: break;
+            }
+        }
+        if (TargetTypes.isDesign(targetType) && !TextUtils.isEmpty(event.targetTitle)) {
+            // GitLab's words for designs: added, updated, removed (#377)
+            switch (kind) {
+                case CREATED:   return mContext.getString(R.string.event_design_add_title, event.targetTitle);
+                case UPDATED:   return mContext.getString(R.string.event_design_update_title, event.targetTitle);
+                case DESTROYED: return mContext.getString(R.string.event_design_remove_title, event.targetTitle);
+                default: break;
+            }
+        }
+        if (TargetTypes.isWikiPage(targetType)) {
+            String page = wikiTitleOf(event);
+            if (page != null) {
+                switch (kind) {
+                    case CREATED:   return mContext.getString(R.string.event_wiki_create_title, page);
+                    case UPDATED:   return mContext.getString(R.string.event_wiki_update_title, page);
+                    case DESTROYED: return mContext.getString(R.string.event_wiki_delete_title, page);
+                    default: break;
+                }
+            }
+        }
+        // Any other (a snippet, a user, a milestone without its title, a type GitLab adds
+        // later): GitLab's action and type as 1.6.6 showed them, the title on the line below
+        return EventActions.sentence(action) + " " + targetType;
+    }
+
+    /** Actions GitLab gives a project itself, without a target type on older GitLab (#377). */
+    private static boolean isProjectAction(EventActions.Kind kind) {
+        switch (kind) {
+            case CREATED:
+            case IMPORTED:
+            case JOINED:
+            case LEFT:
+            case EXPIRED:
+            case TRANSFERRED:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * A project's own event, naming the project as GitLab web does ("Joined project X"): by its
+     * path once known (it then links), else the name GitLab gave (#377). Null for an action
+     * without its own wording.
+     */
+    @Nullable
+    private String formatProjectTitle(EventActions.Kind kind, String action, GitLabEvent event,
+            @Nullable String projectPath) {
+        String name = projectPath != null ? projectPath
+                : TargetTypes.isProject(event.targetType) && !TextUtils.isEmpty(event.targetTitle)
+                ? event.targetTitle : null;
+        int res;
+        switch (kind) {
+            case CREATED:     res = R.string.event_project_create_title; break;
+            case IMPORTED:    res = R.string.event_project_import_title; break;
+            case JOINED:      res = R.string.event_project_join_title; break;
+            case LEFT:        res = R.string.event_project_leave_title; break;
+            case EXPIRED:     res = R.string.event_project_expire_title; break;
+            case TRANSFERRED: res = R.string.event_project_transfer_title; break;
+            default:
+                // Anything else about a project: GitLab's action and "project"
+                return EventActions.sentence(action) + " project"
+                        + (name != null ? " [b]" + name + "[/b]" : "");
+        }
+        // Without a name yet (older GitLab sends none): "Joined project"
+        return name != null ? mContext.getString(res, name)
+                : mContext.getString(res, "").replace(" [b][/b]", "");
+    }
+
+    /** A wiki page's title, as GitLab gives it with the event. */
+    @Nullable
+    private static String wikiTitleOf(GitLabEvent event) {
+        if (!TextUtils.isEmpty(event.targetTitle)) return event.targetTitle;
+        if (event.wikiPage != null && !TextUtils.isEmpty(event.wikiPage.title)) {
+            return event.wikiPage.title;
+        }
+        return null;
     }
 
     private String formatNoteTitle(String action, GitLabEvent event, String projectPath) {
         com.gl4a.gitlab.model.GitLabComment note = event.note;
         if (note != null && note.noteableType != null && note.noteableIid > 0) {
-            // Determine the noteable type label ("issue", "merge request", "snippet", etc.)
-            String type;
-            switch (note.noteableType) {
-                case "Issue":        type = "issue";         break;
-                case "MergeRequest": type = "merge request"; break;
-                case "Snippet":      type = "snippet";       break;
-                default:             type = note.noteableType.toLowerCase(); break;
-            }
+            // What it's on, as GitLab web names it: "issue" (also when sent as a work item, as
+            // GitLab web and To-dos (#376)), "merge request", "snippet", "design"...
+            String type = TargetTypes.noun(note.noteableType);
+            // Its number as GitLab writes it: "!39" for a merge request, an epic's "&5"; none
+            // for a design or wiki page, whose iid isn't what GitLab web shows (#377)
+            String prefix = TargetTypes.referencePrefix(note.noteableType);
+            String reference = prefix != null ? prefix + note.noteableIid : null;
             // Build: "Commented on issue #33 – Issue title at testg/octolab"
-            StringBuilder sb = new StringBuilder(toSentenceCase(action))
-                    .append(" [b]").append(type).append(" #").append(note.noteableIid).append("[/b]");
+            StringBuilder sb = new StringBuilder(EventActions.sentence(action));
+            if (reference != null) {
+                sb.append(" [b]").append(type).append(" ").append(reference).append("[/b]");
+            } else {
+                sb.append(" ").append(type);
+            }
             if (!TextUtils.isEmpty(event.targetTitle)) {
                 sb.append(" – ").append(event.targetTitle);
             }
@@ -218,8 +321,8 @@ public class EventAdapter extends RootAdapter<GitLabEvent, EventAdapter.EventVie
         }
         // Fallback: no note detail available
         return TextUtils.isEmpty(event.targetTitle)
-                ? toSentenceCase(action) + " a comment"
-                : toSentenceCase(action) + ": " + event.targetTitle;
+                ? EventActions.sentence(action) + " a comment"
+                : EventActions.sentence(action) + ": " + event.targetTitle;
     }
 
     /**
@@ -238,17 +341,16 @@ public class EventAdapter extends RootAdapter<GitLabEvent, EventAdapter.EventVie
             return event.note.body;
         }
 
+        // A project's event names it in the title already (#377)
+        if (TargetTypes.isProject(event.targetType)) {
+            return null;
+        }
+
         if (!TextUtils.isEmpty(event.targetTitle)) {
             return event.targetTitle;
         }
 
         return null;
-    }
-
-    private static String toSentenceCase(String s) {
-        if (TextUtils.isEmpty(s)) return "";
-        String spaced = s.replace('_', ' ');
-        return Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1);
     }
 
     /**

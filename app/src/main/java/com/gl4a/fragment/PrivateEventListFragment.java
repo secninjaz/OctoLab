@@ -31,6 +31,12 @@ public class PrivateEventListFragment extends EventListFragment {
         mOrganization = getArguments().getString("org");
     }
 
+    /** Activity's Your activity tab: its type filter, Issues kept on the device (#377). */
+    @Override
+    protected boolean usesActivityFilter() {
+        return true;
+    }
+
     @Override
     protected Single<Response<GitLabPage<GitLabEvent>>> loadRawPage(int page, boolean bypassCache) {
         final GitLabUserService service = ServiceFactory.get(GitLabUserService.class, bypassCache);
@@ -42,7 +48,11 @@ public class PrivateEventListFragment extends EventListFragment {
                         return Response.<GitLabPage<GitLabEvent>>error(
                                 response.errorBody(), response.raw());
                     }
-                    return Response.success(ApiHelpers.toPage(response));
+                    // One request a page of 25 as 1.6.6; with Issues, those GitLab sent
+                    // either way ("Issue" or "WorkItem") are kept here, so a page may show
+                    // fewer, even none (#377)
+                    return Response.success(com.gl4a.utils.ActivityFeedOptions.keptPage(
+                            ApiHelpers.toPage(response)));
                 });
     }
 }

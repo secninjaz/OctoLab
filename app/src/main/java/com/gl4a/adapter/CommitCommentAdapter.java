@@ -122,6 +122,11 @@ public class CommitCommentAdapter extends RootAdapter<GitLabComment, RecyclerVie
         mActionCallback = actionCallback;
     }
 
+    /** The project GitLab formats the comments against (ApiHelpers.markdownProjectPath). */
+    public void setProjectPath(@androidx.annotation.Nullable String projectPath) {
+        mImageGetter.setProjectPath(projectPath);
+    }
+
     public void destroy() {
         mReactionDetailsCache.destroy();
         mImageGetter.destroy();
@@ -251,7 +256,7 @@ public class CommitCommentAdapter extends RootAdapter<GitLabComment, RecyclerVie
     public Single<List<GitLabReaction>> loadReactionDetails(ReactionBar.Item item, boolean bypassCache) {
         long noteId = ((ViewHolder) item).mBoundItem.id();
         Map<String, Object> body = new HashMap<>();
-        body.put("query", "query { note(id: \"" + noteGid(noteId) + "\") { awardEmoji { nodes { "
+        body.put("query", "query { note(id: \"" + com.gl4a.utils.GraphQLReactions.noteId(noteId) + "\") { awardEmoji { nodes { "
                 + "name user { id username name avatarUrl } } } } }");
 
         return ServiceFactory.getGraphQL(GitLabGraphQLService.class).queryNoteAwardEmoji(body)
@@ -279,77 +284,28 @@ public class CommitCommentAdapter extends RootAdapter<GitLabComment, RecyclerVie
     @Override
     public Single<GitLabReaction> addReaction(ReactionBar.Item item, String content) {
         long noteId = ((ViewHolder) item).mBoundItem.id();
-        String emojiName = mapContentToEmojiName(content);
-        Map<String, Object> body = new HashMap<>();
-        body.put("query", "mutation { result: awardEmojiAdd(input: { awardableId: \""
-                + noteGid(noteId) + "\", name: \"" + emojiName + "\" }) { errors awardEmoji { "
-                + "name user { id username name avatarUrl } } } }");
-
-        return ServiceFactory.getGraphQL(GitLabGraphQLService.class).awardEmojiAdd(body)
-                .map(ApiHelpers::throwOnFailure)
-                .map(response -> {
-                    throwOnGraphQLErrors(response.errors);
-                    throwOnUserErrors(response.userErrors());
-                    GitLabGraphQLAwardEmoji awardEmoji = response.awardEmoji();
-                    if (awardEmoji == null) {
-                        throw new IllegalStateException("awardEmojiAdd returned no award emoji");
-                    }
-                    GitLabReaction reaction = awardEmoji.toGitLabReaction();
-                    mAwardEmojiNames.put(reaction.id(), reaction.name);
-                    return reaction;
-                });
+        String emojiName = GitLabReaction.emojiNameOf(content);
+        // The shared add: one request, a reaction already there counts as added (#377)
+        return com.gl4a.utils.GraphQLReactions.add(com.gl4a.utils.GraphQLReactions.noteId(noteId), emojiName)
+                .doOnSuccess(reaction -> mAwardEmojiNames.put(reaction.id(), reaction.name));
     }
 
     @Override
     public Single<Boolean> deleteReaction(ReactionBar.Item item, long reactionId) {
         long noteId = ((ViewHolder) item).mBoundItem.id();
-        String emojiName = mAwardEmojiNames.remove(reactionId);
+        String emojiName = mAwardEmojiNames.get(reactionId);
         if (emojiName == null) {
             return Single.error(new IllegalStateException("Unknown reaction id " + reactionId));
         }
-        Map<String, Object> body = new HashMap<>();
-        body.put("query", "mutation { result: awardEmojiRemove(input: { awardableId: \""
-                + noteGid(noteId) + "\", name: \"" + emojiName + "\" }) { errors } }");
-
-        return ServiceFactory.getGraphQL(GitLabGraphQLService.class).awardEmojiRemove(body)
-                .map(ApiHelpers::throwOnFailure)
-                .map(response -> {
-                    throwOnGraphQLErrors(response.errors);
-                    throwOnUserErrors(response.userErrors());
-                    return true;
-                });
+        // The shared remove: one request, a reaction already gone counts as removed (#377)
+        return com.gl4a.utils.GraphQLReactions.remove(com.gl4a.utils.GraphQLReactions.noteId(noteId), emojiName)
+                .doOnSuccess(removed -> mAwardEmojiNames.remove(reactionId));
     }
 
-    private static String noteGid(long noteId) {
-        return "gid://gitlab/Note/" + noteId;
-    }
 
     private static void throwOnGraphQLErrors(List<GitLabGraphQLError> errors) {
         if (errors != null && !errors.isEmpty()) {
             throw new RuntimeException(errors.get(0).message);
-        }
-    }
-
-    private static void throwOnUserErrors(List<String> errors) {
-        if (errors != null && !errors.isEmpty()) {
-            throw new RuntimeException(errors.get(0));
-        }
-    }
-
-    /** Mirrors IssueFragmentBase#mapContentToEmojiName — duplicated locally since this
-     * adapter doesn't share a base class with the issue/MR reaction implementations. */
-    private static String mapContentToEmojiName(String content) {
-        if (content == null) return "thumbsup";
-        switch (content) {
-            case "+1":      return "thumbsup";
-            case "-1":      return "thumbsdown";
-            case "laugh":   return "laughing";
-            case "hooray":  return "tada";
-            case "heart":   return "heart";
-            case "confused":return "confused";
-            case "rocket":  return "rocket";
-            case "eyes":    return "eyes";
-            default:        return content;
         }
     }
 

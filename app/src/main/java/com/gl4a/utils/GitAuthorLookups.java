@@ -46,11 +46,14 @@ public final class GitAuthorLookups {
         final String email;
         final long projectId;
         final Listener listener;
+        // The account it's asked as: the one of the screen that asked (#378)
+        final String login;
 
-        Pending(String email, long projectId, Listener listener) {
+        Pending(String email, long projectId, Listener listener, String login) {
             this.email = email;
             this.projectId = projectId;
             this.listener = listener;
+            this.login = login;
         }
     }
 
@@ -61,24 +64,31 @@ public final class GitAuthorLookups {
     // GitLab links no account to these this session: not asked again until the app restarts
     private static final Set<String> sNoAccount =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private static final Map<Long, String> sProjectPaths = new ConcurrentHashMap<>();
+    // By server and project ID: IDs are per server (#378)
+    private static final Map<String, String> sProjectPaths = new ConcurrentHashMap<>();
     private static boolean sRunning;
     private static long sPausedUntil;
 
     private GitAuthorLookups() {
     }
 
-    private static String key(String email) {
-        return Gl4Application.get().getAuthLogin() + "|" + email.toLowerCase(Locale.ROOT).trim();
+    private static String key(String login, String email) {
+        return login + "|" + email.toLowerCase(Locale.ROOT).trim();
     }
 
-    /** Looks up {@code email}'s account in {@code projectId}, unless known or being asked. */
-    public static void request(String email, long projectId, Listener listener) {
+    /**
+     * Looks up {@code email}'s account in {@code projectId}, unless known or being asked; as
+     * {@code login}, the account of the screen that shows it (ScreenAccount.loginOf), as rows
+     * are bound on the main thread outside any load (#378).
+     */
+    public static void request(String email, long projectId, Listener listener,
+            @androidx.annotation.Nullable String login) {
         if (email == null || projectId <= 0 || GitAuthorLinks.get(email) != null) return;
-        String key = key(email);
+        if (login == null || AccountScope.isNone(login)) return;
+        String key = key(login, email);
         if (sNoAccount.contains(key)) return;
         synchronized (sPending) {
-            sPending.put(key, new Pending(email, projectId, listener));
+            sPending.put(key, new Pending(email, projectId, listener, login));
         }
         schedule();
     }
@@ -107,7 +117,10 @@ public final class GitAuthorLookups {
                     it.remove();
                     continue;
                 }
-                if (!batch.isEmpty() && batch.get(0).projectId != p.projectId) continue;
+                if (!batch.isEmpty() && (batch.get(0).projectId != p.projectId
+                        || !batch.get(0).login.equals(p.login))) {
+                    continue;
+                }
                 it.remove();
                 batch.add(p);
             }
@@ -116,53 +129,13 @@ public final class GitAuthorLookups {
     }
 
     private static void work() {
-        GitLabUserService users = ServiceFactory.get(GitLabUserService.class, false);
         while (true) {
             List<Pending> batch = takeBatch();
             if (batch.isEmpty()) break;
-            try {
-                String path = projectPath(batch.get(0).projectId);
-                if (path == null) continue;
-                // One of each author's commits, one request at a time
-                List<GitLabCommit> commits = new ArrayList<>();
-                List<Pending> asked = new ArrayList<>();
-                for (Pending p : batch) {
-                    List<GitLabCommit> found = AvatarHandler.bodyOf(users
-                            .getCommitsByAuthor(android.net.Uri.encode(path), p.email, 1)
-                            .blockingGet());
-                    if (found == null || found.isEmpty() || found.get(0).id == null) {
-                        sNoAccount.add(key(p.email));
-                        continue;
-                    }
-                    GitLabCommit commit = new GitLabCommit();
-                    commit.id = found.get(0).id;
-                    commit.authorEmail = p.email;
-                    commits.add(commit);
-                    asked.add(p);
-                }
-                // The accounts GitLab links them to, in one question
-                CommitAuthors.link(path, commits);
-                for (int i = 0; i < commits.size(); i++) {
-                    Pending p = asked.get(i);
-                    GitLabUser user = commits.get(i).authorUser;
-                    if (user != null && user.login() != null) {
-                        sMain.post(() -> p.listener.onFound(p.email, user));
-                    } else {
-                        sNoAccount.add(key(p.email));
-                    }
-                }
-            } catch (AvatarHandler.RateLimitedException e) {
-                // Back on the list, asked again once GitLab's wait is over
-                synchronized (sPending) {
-                    for (Pending p : batch) sPending.put(key(p.email), p);
-                    sPausedUntil = System.currentTimeMillis() + e.retryAfterMs;
-                }
-                Log.d(Gl4Application.LOG_TAG, "Git author lookups wait "
-                        + e.retryAfterMs / 1000 + " s: rate limited");
-                break;
-            } catch (Exception e) {
-                Log.d(Gl4Application.LOG_TAG, "Git author lookups failed", e);
-            }
+            // As the account that asked, on its server (#378)
+            boolean[] stop = new boolean[1];
+            AccountScope.run(batch.get(0).login, () -> stop[0] = !lookUp(batch));
+            if (stop[0]) break;
         }
         synchronized (sPending) {
             sRunning = false;
@@ -170,13 +143,63 @@ public final class GitAuthorLookups {
         sMain.post(GitAuthorLookups::schedule);
     }
 
+    /** One batch, as its account; false when GitLab asked to wait. */
+    private static boolean lookUp(List<Pending> batch) {
+        GitLabUserService users = ServiceFactory.get(GitLabUserService.class, false);
+        try {
+            String path = projectPath(batch.get(0).projectId);
+            if (path == null) return true;
+            // One of each author's commits, one request at a time
+            List<GitLabCommit> commits = new ArrayList<>();
+            List<Pending> asked = new ArrayList<>();
+            for (Pending p : batch) {
+                List<GitLabCommit> found = AvatarHandler.bodyOf(users
+                        .getCommitsByAuthor(android.net.Uri.encode(path), p.email, 1)
+                        .blockingGet());
+                if (found == null || found.isEmpty() || found.get(0).id == null) {
+                    sNoAccount.add(key(p.login, p.email));
+                    continue;
+                }
+                GitLabCommit commit = new GitLabCommit();
+                commit.id = found.get(0).id;
+                commit.authorEmail = p.email;
+                commits.add(commit);
+                asked.add(p);
+            }
+            // The accounts GitLab links them to, in one question
+            CommitAuthors.link(path, commits);
+            for (int i = 0; i < commits.size(); i++) {
+                Pending p = asked.get(i);
+                GitLabUser user = commits.get(i).authorUser;
+                if (user != null && user.login() != null) {
+                    sMain.post(() -> p.listener.onFound(p.email, user));
+                } else {
+                    sNoAccount.add(key(p.login, p.email));
+                }
+            }
+        } catch (AvatarHandler.RateLimitedException e) {
+            // Back on the list, asked again once GitLab's wait is over
+            synchronized (sPending) {
+                for (Pending p : batch) sPending.put(key(p.login, p.email), p);
+                sPausedUntil = System.currentTimeMillis() + e.retryAfterMs;
+            }
+            Log.d(Gl4Application.LOG_TAG, "Git author lookups wait "
+                    + e.retryAfterMs / 1000 + " s: rate limited");
+            return false;
+        } catch (Exception e) {
+            Log.d(Gl4Application.LOG_TAG, "Git author lookups failed", e);
+        }
+        return true;
+    }
+
     private static String projectPath(long projectId) {
-        String path = sProjectPaths.get(projectId);
+        String key = ServiceFactory.currentServer() + "|" + projectId;
+        String path = sProjectPaths.get(key);
         if (path != null) return path;
         GitLabProject project = AvatarHandler.bodyOf(ServiceFactory
                 .get(GitLabProjectService.class, false).getProject(projectId).blockingGet());
         if (project == null || project.pathWithNamespace == null) return null;
-        sProjectPaths.put(projectId, project.pathWithNamespace);
+        sProjectPaths.put(key, project.pathWithNamespace);
         return project.pathWithNamespace;
     }
 }

@@ -199,7 +199,8 @@ public class ContentListFragment extends ListDataBaseFragment<GitLabTreeItem> im
                 // login and failed for private projects (#245)
                 String ref = mRef != null ? mRef : mRepository.defaultBranch();
                 DownloadUtils.enqueueAuthenticatedDownload(getBaseActivity(),
-                        DownloadUtils.repositoryFileUrl(mRepository.id(), treeItem.path(), ref),
+                        DownloadUtils.repositoryFileUrl(getBaseActivity().screenLogin(),
+                                mRepository.id(), treeItem.path(), ref),
                         treeItem.name(), FileUtils.getMimeTypeFor(treeItem.name()), null);
                 return true;
             }

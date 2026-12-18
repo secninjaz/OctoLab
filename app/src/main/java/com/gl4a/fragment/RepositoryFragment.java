@@ -55,12 +55,14 @@ import com.gl4a.gitlab.service.GitLabProjectService;
 import com.gl4a.gitlab.service.GitLabRepositoryService;
 import com.gl4a.gitlab.service.GitLabMergeRequestService;
 import com.gl4a.utils.ApiHelpers;
+import com.gl4a.utils.AppFonts;
 import com.gl4a.utils.HtmlUtils;
 import com.gl4a.utils.HttpImageGetter;
 import com.gl4a.utils.IntentUtils;
 import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.StringUtils;
 import com.gl4a.utils.UiUtils;
+import com.gl4a.utils.VisibilityLevels;
 import com.gl4a.widget.OverviewRow;
 
 import java.net.HttpURLConnection;
@@ -312,7 +314,11 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         // bar and its link below, and the back arrow goes to its group or user (#293)
         TextView tvRepoName = mContentView.findViewById(R.id.tv_repo_name);
         String displayName = mRepository.name();
-        tvRepoName.setText(displayName != null && !displayName.isEmpty() ? displayName : name);
+        // The visibility's icon right after the name's last word, as GitLab web, from the one
+        // shared helper (#383)
+        VisibilityLevels.bindAfterName(tvRepoName,
+                displayName != null && !displayName.isEmpty() ? displayName : name,
+                mRepository.visibility);
         // The one shared project logo, as in every project list (#235)
         com.gl4a.utils.AvatarHandler.assignProjectLogo(
                 mContentView.findViewById(R.id.iv_repo_logo), mRepository);
@@ -330,31 +336,11 @@ public class RepositoryFragment extends LoadingFragmentBase implements
             forkParentRow.setVisibility(View.GONE);
         }
 
-        OverviewRow privateRow = mContentView.findViewById(R.id.private_row);
-        if ("internal".equals(mRepository.visibility)) {
-            privateRow.setVisibility(View.VISIBLE);
-            privateRow.setText(getString(R.string.repo_type_internal));
-            // Same icons as GitLab: shield for internal, globe for public, lock for private.
-            privateRow.setIcon(androidx.core.content.ContextCompat.getDrawable(
-                    getContext(), R.drawable.icon_internal));
-        } else if ("public".equals(mRepository.visibility)) {
-            privateRow.setVisibility(View.VISIBLE);
-            privateRow.setText(getString(R.string.repo_type_public));
-            privateRow.setIcon(androidx.core.content.ContextCompat.getDrawable(
-                    getContext(), R.drawable.icon_public));
-        } else {
-            privateRow.setVisibility(mRepository.isPrivate() ? View.VISIBLE : View.GONE);
-            privateRow.setText(getString(R.string.repo_type_private));
-            privateRow.setIcon(androidx.core.content.ContextCompat.getDrawable(
-                    getContext(), R.drawable.icon_private));
-        }
-
         OverviewRow languageRow = mContentView.findViewById(R.id.language_row);
         // GitLab API does not surface language on project list; hide the row
         languageRow.setVisibility(View.GONE);
 
-        boolean showOverviewRowDivider = forkParentRow.getVisibility() == View.VISIBLE
-                || privateRow.getVisibility() == View.VISIBLE;
+        boolean showOverviewRowDivider = forkParentRow.getVisibility() == View.VISIBLE;
         mContentView.findViewById(R.id.repository_overview_row_divider)
                 .setVisibility(showOverviewRowDivider ? View.VISIBLE : View.GONE);
 
@@ -564,8 +550,10 @@ public class RepositoryFragment extends LoadingFragmentBase implements
                                 android.util.Base64.DEFAULT);
                         String html = com.gl4a.activities.WebViewerActivity
                                 .generateReadmeHtml(getContext(), base64, repoOwner, repoName, ref, "");
-                        mReadmeView.loadDataWithBaseURL(
-                                "file:///android_asset/", html, "text/html", "utf-8", null);
+                        // A new README (pull to refresh): its pictures get their own asking
+                        // again (#378)
+                        com.gl4a.utils.WebViewImages.loadPage(mReadmeView,
+                                "file:///android_asset/", html, "text/html");
                     } else {
                         mReadmeView.loadData(
                                 "<p><i>" + getString(R.string.repo_no_readme) + "</i></p>",
@@ -898,7 +886,8 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         float density = context.getResources().getDisplayMetrics().density;
         TextView pill = new TextView(context);
         pill.setText(label);
-        pill.setTextAppearance(android.R.style.TextAppearance_Small);
+        // In GitLab Sans, as the rest of the app (#379)
+        AppFonts.setTextAppearance(pill, android.R.style.TextAppearance_Small);
         pill.setTextColor(UiUtils.resolveColor(context, android.R.attr.textColorPrimary));
         pill.setBackgroundResource(R.drawable.shortcut_pill);
         pill.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -1000,6 +989,11 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         // A sideways drag on a wide code block or table scrolls it, not the project's tabs;
         // elsewhere a swipe still switches tabs (#353)
         com.gl4a.utils.SidewaysDrags.keepOnScrollingBlocks(mReadmeView);
+        // As tall as its content in the About tab: its "#x" links bring their heading on
+        // screen there (HeadingAnchors, #378)
+        com.gl4a.utils.WebViewAnchors.attach(mReadmeView);
+        // The screen's account, taken once (#378)
+        final String readmeLogin = com.gl4a.utils.ScreenAccount.loginOf(getActivity());
         mReadmeView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -1009,26 +1003,16 @@ public class RepositoryFragment extends LoadingFragmentBase implements
             }
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                // GitLab's text font, GitLab Sans, as on GitLab web (#379)
+                WebResourceResponse font = com.gl4a.utils.MarkdownStyle.fontResponse(
+                        view.getContext(), req.getUrl());
+                if (font != null) {
+                    return font;
+                }
                 // Auth proxy for GitLab instance resources (belt-and-suspenders alongside
-                // pre-embedding; covers any non-relative image URLs).
-                android.net.Uri uri = req.getUrl();
-                String instanceHost = android.net.Uri.parse(
-                        Gl4Application.get().getInstanceUrl()).getHost();
-                if (uri.getHost() == null || !uri.getHost().equalsIgnoreCase(instanceHost))
-                    return null;
-                try {
-                    // The image client adds the account's token, in the header its kind needs (#70)
-                    okhttp3.OkHttpClient client = ServiceFactory.getImageHttpClient();
-                    okhttp3.Response resp = client.newCall(new okhttp3.Request.Builder()
-                            .url(uri.toString())
-                            .build()).execute();
-                    if (!resp.isSuccessful() || resp.body() == null) return null;
-                    byte[] bytes = resp.body().bytes();
-                    String ct = resp.header("Content-Type", "application/octet-stream");
-                    if (ct != null && ct.contains(";")) ct = ct.substring(0, ct.indexOf(';')).trim();
-                    return new WebResourceResponse(ct, null,
-                            new java.io.ByteArrayInputStream(bytes));
-                } catch (Exception e) { return null; }
+                // pre-embedding; covers any non-relative image URLs): the shared one, only on
+                // the screen's account's server (WebViewImages, #378)
+                return com.gl4a.utils.WebViewImages.intercept(view, req, readmeLogin);
             }
         });
         com.gl4a.activities.WebViewerActivity.addCommonJsInterfaces(mReadmeView, getActivity());
@@ -1036,8 +1020,10 @@ public class RepositoryFragment extends LoadingFragmentBase implements
 
     /** Pre-embed relative images in the markdown as base64 data URIs (IO thread). */
     private static String embedReadmeImages(String markdown, String owner, String repo, String ref) {
-        String instanceUrl = Gl4Application.get().getInstanceUrl();
-        String tok = Gl4Application.get().getAuthToken();
+        // The account of the load it's part of, its screen's (AccountScope, #378)
+        String login = com.gl4a.utils.AccountScope.current();
+        String instanceUrl = login != null ? com.gl4a.utils.ScreenAccount.serverFor(login) : null;
+        if (instanceUrl == null) return markdown;
 
         java.util.regex.Pattern[] patterns = {
             // Markdown: ![alt](path)
@@ -1055,7 +1041,7 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         while (m.find()) {
             String alt = m.group(1), url = m.group(2).trim();
             if (!url.startsWith("http") && !url.startsWith("data:") && !url.startsWith("#")) {
-                String data = fetchAsDataUri(buildUrl(instanceUrl, owner, repo, url, ref), tok);
+                String data = fetchAsDataUri(buildUrl(instanceUrl, owner, repo, url, ref), login);
                 if (data != null) {
                     // Keeping its file's address, to open it on tap (#281)
                     m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(
@@ -1075,7 +1061,7 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         while (m2.find()) {
             String before = m2.group(1), url = m2.group(2).trim(), after = m2.group(3);
             if (!url.startsWith("http") && !url.startsWith("data:") && !url.startsWith("#")) {
-                String data = fetchAsDataUri(buildUrl(instanceUrl, owner, repo, url, ref), tok);
+                String data = fetchAsDataUri(buildUrl(instanceUrl, owner, repo, url, ref), login);
                 if (data != null) {
                     m2.appendReplacement(sb2, java.util.regex.Matcher.quoteReplacement(
                             before + "\"" + data + "\""
@@ -1101,9 +1087,9 @@ public class RepositoryFragment extends LoadingFragmentBase implements
                 + "/raw?ref=" + android.net.Uri.encode(ref);
     }
 
-    private static String fetchAsDataUri(String urlStr, String tok) {
+    private static String fetchAsDataUri(String urlStr, String login) {
         try {
-            okhttp3.OkHttpClient client = ServiceFactory.getImageHttpClient();
+            okhttp3.OkHttpClient client = ServiceFactory.getImageHttpClient(login);
             try (okhttp3.Response resp = client.newCall(new okhttp3.Request.Builder()
                     .url(urlStr) // the image client adds the account's token (#70)
                     .build()).execute()) {

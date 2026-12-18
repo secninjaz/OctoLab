@@ -38,24 +38,29 @@
                 android:contentDescription="@string/repository_owner_avatar"
                 tools:src="@drawable/default_avatar" />
 
-            <TextView
-                android:id="@+id/tv_title"
-                style="@style/HeaderLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="?selectableItemBackground"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingBottom="8dp"
-                android:paddingTop="8dp"
-                android:textAllCaps="false"
-                tools:text="owner/repository" />
-
-            <!-- The rest of the bar: expands and collapses the group -->
-            <Space
+            <!-- The name as wide as it is, ending in "…" when it's longer than the room, so
+                 the buttons keep their place at the right (#385); the rest of the bar,
+                 after the name, expands and collapses the group -->
+            <FrameLayout
                 android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
+                <TextView
+                    android:id="@+id/tv_title"
+                    style="@style/HeaderLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical"
+                    android:background="?selectableItemBackground"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:paddingBottom="8dp"
+                    android:paddingTop="8dp"
+                    android:textAllCaps="false"
+                    tools:text="owner/repository" />
+
+            </FrameLayout>
 
             <com.gl4a.widget.FixedSizeImageView
                 android:id="@+id/iv_action"

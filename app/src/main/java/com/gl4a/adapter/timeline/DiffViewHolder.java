@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -23,6 +22,7 @@ import android.widget.TextView;
 import com.gl4a.R;
 import com.gl4a.fragment.SettingsFragment;
 import com.gl4a.model.TimelineItem;
+import com.gl4a.utils.AppFonts;
 import com.gl4a.utils.IntentUtils;
 import com.gl4a.utils.StringUtils;
 import com.gl4a.utils.UiUtils;
@@ -99,7 +99,7 @@ class DiffViewHolder extends TimelineItemAdapter.TimelineItemViewHolder<Timeline
             mDiffHunkTextView.setVisibility(View.GONE);
         } else {
             mDiffHunkTextView.setVisibility(View.VISIBLE);
-            mDiffHunkTextView.setTypeface(Typeface.MONOSPACE);
+            AppFonts.setMonospace(mDiffHunkTextView);
             mDiffHunkTextView.setText(buildFormattedDiffText(item, diffHunk));
             mDiffHunkTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                     mInitialDiffTextSize * getDiffSizeMultiplier());

@@ -60,6 +60,9 @@ public class CommentViewHolder
      * drawn again (#355).
      */
     private List<?> mShownSnippet;
+    // The shared reactions of the timeline's comments, by comment (ReactionBar)
+    @androidx.annotation.Nullable
+    private final ReactionBar.ReactionDetailsCache mReactionDetailsCache;
     private final View mCard;
     private final ImageView mReplyAvatar;
     private final View mThreadToggle;
@@ -77,6 +80,10 @@ public class CommentViewHolder
 
     public interface Callback {
         boolean canAddReaction();
+        /** Whether the user's own comments offer Edit and Delete (#377). */
+        default boolean canEditComments() {
+            return true;
+        }
         boolean canQuote();
         void quoteText(CharSequence text);
         void addText(CharSequence text);
@@ -126,6 +133,10 @@ public class CommentViewHolder
         });
         mSnippetScroll = view.findViewById(R.id.sv_diff_snippet);
         mSnippet = view.findViewById(R.id.tv_diff_snippet);
+        // A sideways drag anywhere on the card scrolls its code lines, not the tabs (#384)
+        com.gl4a.utils.SidewaysDrags.scrollCodeFromCard(
+                (android.widget.HorizontalScrollView) mSnippetScroll, mCard, mDiffFile,
+                mThreadContext);
         mImageGetter = imageGetter;
         mCallback = callback;
         mRepoOwner = repoOwner;
@@ -141,6 +152,7 @@ public class CommentViewHolder
         reactions = view.findViewById(R.id.reactions);
         reactions.setCallback(this, this);
         reactions.setDetailsCache(reactionDetailsCache);
+        mReactionDetailsCache = reactionDetailsCache;
         ivMenu = view.findViewById(R.id.iv_menu);
         ivMenu.setOnClickListener(this);
 
@@ -260,9 +272,12 @@ public class CommentViewHolder
         ivMenu.setTag(item);
 
         java.util.Set<String> viewerReacted = item.comment().viewerReactedContents();
+        boolean loadReactions = item.comment().reactions() == null;
         // Reaction details (with IDs, needed to remove a reaction) are only fetched when the
         // user opens the menu, unless the timeline load could not provide reactions (#162).
-        if (mReactionMenuHelper != null && viewerReacted == null) {
+        // When the row loads them itself (below), that one request serves the menu too: both
+        // asked for each comment within half a second (#378)
+        if (mReactionMenuHelper != null && viewerReacted == null && !loadReactions) {
             mReactionMenuHelper.startLoadingIfNeeded();
         }
         // Show reactions from the comment's own data, loaded with the timeline via GraphQL,
@@ -272,16 +287,32 @@ public class CommentViewHolder
         reactions.setReactions(item.comment().reactions());
         // A details-cache entry is newer (set after add/remove), so it overrides the loaded state.
         reactions.refreshViewerStateFromCache();
-        if (item.comment().reactions() == null) {
+        if (loadReactions) {
             // REST fallback for servers without GraphQL. Store the result on the comment it
             // was requested for; only update this row if it still shows that comment.
             final GitLabComment requested = item.comment();
+            final Object key = requested.id();
+            final int generation = mReactionDetailsCache != null
+                    ? mReactionDetailsCache.generation() : 0;
             mCallback.loadReactionDetails(item, false)
                     .subscribe(details -> {
-                        requested.withReactionDetails(details,
+                        List<GitLabReaction> current = details;
+                        // Kept for the comment's reaction menu, which reads them from here; not
+                        // over a newer entry, e.g. a reaction added meanwhile, which the
+                        // comment's counts and own reactions then come from too (#378)
+                        if (mReactionDetailsCache != null) {
+                            ReactionBar.keepIfAbsent(mReactionDetailsCache, generation, key,
+                                    this, details);
+                            List<GitLabReaction> kept = mReactionDetailsCache.getReactions(key);
+                            if (kept != null) current = kept;
+                        }
+                        requested.withReactionDetails(current,
                                 com.gl4a.utils.Accounts.myUsername());
                         if (mBoundItem != item) {
                             return;
+                        }
+                        if (mReactionMenuHelper != null) {
+                            mReactionMenuHelper.startLoadingIfNeeded();
                         }
                         reactions.setViewerReactedContents(requested.viewerReactedContents());
                         updateReactions(requested.reactions());
@@ -289,13 +320,20 @@ public class CommentViewHolder
         }
 
         String ourLogin = com.gl4a.utils.Accounts.myUsername();
-        boolean canEdit = ApiHelpers.loginEquals(user, ourLogin)
-                || ApiHelpers.loginEquals(mRepoOwner, ourLogin);
+        // GitLab's own word where it gave it (a group's work item, #377), else the author's
+        Boolean canAdmin = item.comment().userCanAdmin;
+        boolean canEdit = mCallback.canEditComments()
+                && (canAdmin != null ? canAdmin : (ApiHelpers.loginEquals(user, ourLogin)
+                || ApiHelpers.loginEquals(mRepoOwner, ourLogin)));
 
         int position = item.getReviewComment() != null && item.getReviewComment().position() != null
                 ? item.getReviewComment().position() : -1;
 
         Menu menu = mPopupMenu.getMenu();
+        // Reactions only where GitLab's data allows them now, e.g. not on a locked epic (#378)
+        menu.findItem(R.id.react).setVisible(mReactionMenuHelper != null
+                && mCallback.canAddReaction());
+        reactions.refreshReactButton();
         menu.findItem(R.id.edit).setVisible(canEdit);
         menu.findItem(R.id.delete).setVisible(canEdit);
         menu.findItem(R.id.view_in_file).setVisible(item.hasFilePatch() && position != -1);

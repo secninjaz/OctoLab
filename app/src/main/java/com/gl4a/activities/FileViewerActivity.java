@@ -246,7 +246,8 @@ public class FileViewerActivity extends WebViewerActivity
                 com.gl4a.utils.SingleFactory.getProjectId(mRepoOwner, mRepoName)
                         .compose(com.gl4a.utils.RxUtils::doInBackground)
                         .subscribe(projectId -> DownloadUtils.enqueueAuthenticatedDownload(this,
-                                DownloadUtils.repositoryFileUrl(projectId, mPath, mRef),
+                                DownloadUtils.repositoryFileUrl(screenLogin(), projectId,
+                                        mPath, mRef),
                                 FileUtils.getFileName(mPath), FileUtils.getMimeTypeFor(mPath),
                                 null), error -> handleLoadFailure(error));
                 return true;
@@ -335,13 +336,16 @@ public class FileViewerActivity extends WebViewerActivity
         com.gl4a.utils.SingleFactory.getProjectId(mRepoOwner, mRepoName)
                 .map(projectId -> {
                     // The image client adds the account's token (#70)
+                    String fileUrl = com.gl4a.utils.DownloadUtils.repositoryFileUrl(
+                            screenLogin(), projectId, mPath, mRef);
+                    // None while it closes for a gone account (#378)
+                    if (fileUrl == null) throw new java.io.IOException("No account");
                     okhttp3.Request head = new okhttp3.Request.Builder()
-                            .url(com.gl4a.utils.DownloadUtils.repositoryFileUrl(
-                                    projectId, mPath, mRef))
+                            .url(fileUrl)
                             .head()
                             .build();
-                    try (okhttp3.Response resp = com.gl4a.ServiceFactory.getImageHttpClient()
-                            .newCall(head).execute()) {
+                    try (okhttp3.Response resp = com.gl4a.ServiceFactory
+                            .getImageHttpClient(screenLogin()).newCall(head).execute()) {
                         String type = resp.header("Content-Type", "");
                         return type.startsWith("text/") || type.contains("xml")
                                 || type.contains("json");
@@ -362,8 +366,11 @@ public class FileViewerActivity extends WebViewerActivity
         com.gl4a.utils.SingleFactory.getProjectId(mRepoOwner, mRepoName)
                 .compose(com.gl4a.utils.RxUtils::doInBackground)
                 .subscribe(projectId -> {
-                    Uri uri = Uri.parse(com.gl4a.utils.DownloadUtils.repositoryFileUrl(
-                            projectId, mPath, mRef));
+                    String fileUrl = com.gl4a.utils.DownloadUtils.repositoryFileUrl(
+                            screenLogin(), projectId, mPath, mRef);
+                    // None while it closes for a gone account (#378)
+                    if (fileUrl == null) return;
+                    Uri uri = Uri.parse(fileUrl);
                     startActivity(AttachmentViewerActivity.makeIntent(this, uri, fileName));
                     finish();
                 }, error -> {
@@ -435,7 +442,6 @@ public class FileViewerActivity extends WebViewerActivity
      */
     private String embedMarkdownImages(String markdown) {
         if (markdown == null) return "";
-        String tok = com.gl4a.Gl4Application.get().getAuthToken();
         String ref = mRef != null ? mRef : "main";
 
         // Pass 1: markdown image syntax ![alt](relative/path)
@@ -446,7 +452,7 @@ public class FileViewerActivity extends WebViewerActivity
             String alt = m.group(1);
             String url = m.group(2).trim();
             if (!url.startsWith("http") && !url.startsWith("data:") && !url.startsWith("#")) {
-                String dataUri = fetchDataUri(buildApiUrl(url, ref), tok);
+                String dataUri = fetchDataUri(buildApiUrl(url, ref));
                 if (dataUri != null) {
                     // Keeping its file's address, to open it on tap (#281)
                     m.appendReplacement(sb, Matcher.quoteReplacement(
@@ -473,7 +479,7 @@ public class FileViewerActivity extends WebViewerActivity
             String url = m2.group(2).trim();
             String after = m2.group(3);
             if (!url.startsWith("http") && !url.startsWith("data:") && !url.startsWith("#")) {
-                String dataUri = fetchDataUri(buildApiUrl(url, ref), tok);
+                String dataUri = fetchDataUri(buildApiUrl(url, ref));
                 if (dataUri != null) {
                     m2.appendReplacement(sb2, Matcher.quoteReplacement(
                             before + "\"" + dataUri + "\""
@@ -491,7 +497,10 @@ public class FileViewerActivity extends WebViewerActivity
     }
 
     private String buildApiUrl(String relativePath, String ref) {
-        String instanceUrl = com.gl4a.Gl4Application.get().getInstanceUrl();
+        // On the screen's account's server, whichever account is active by now (#378)
+        String instanceUrl = screenServer();
+        // None while it closes for a gone account: nothing is asked (#378)
+        if (instanceUrl == null) return null;
         // Strip leading ./
         if (relativePath.startsWith("./")) relativePath = relativePath.substring(2);
         // Strip a leading / (root-relative src, e.g. src="/logo.svg") — GitLab's repository
@@ -506,9 +515,11 @@ public class FileViewerActivity extends WebViewerActivity
                 + "/raw?ref=" + android.net.Uri.encode(ref);
     }
 
-    private String fetchDataUri(String urlStr, String tok) {
+    private String fetchDataUri(String urlStr) {
+        if (urlStr == null) return null;
         try {
-            okhttp3.OkHttpClient client = com.gl4a.ServiceFactory.getImageHttpClient();
+            okhttp3.OkHttpClient client =
+                    com.gl4a.ServiceFactory.getImageHttpClient(screenLogin());
             okhttp3.Request req = new okhttp3.Request.Builder()
                     .url(urlStr) // the image client adds the account's token (#70)
                     .build();

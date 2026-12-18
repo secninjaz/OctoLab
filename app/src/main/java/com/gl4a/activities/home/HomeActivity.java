@@ -240,6 +240,12 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
                 com.gl4a.Gl4Application.get().setActiveLogin(notifAccount);
             }
         }
+        // Re-created (not by its own account switch): the account it had is active again
+        // before it's read here, as for every screen (#378)
+        if (savedInstanceState != null
+                && !savedInstanceState.getBoolean(STATE_KEY_ACCOUNT_SWITCH)) {
+            com.gl4a.utils.ScreenAccount.of(savedInstanceState).hold();
+        }
         mUserLogin = Gl4Application.get().getAuthLogin();
         if (TextUtils.isEmpty(mUserLogin)) {
             startActivity(new Intent(this, GitLabLoginActivity.class));
@@ -540,6 +546,8 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
                     getPager().getCurrentItem()).apply();
         }
         Gl4Application.get().setActiveLogin(login);
+        // The screen's own account from now on, so showing it again keeps this one (#378)
+        adoptActiveAccount();
         mUserLogin = login;
         closeDrawers();
         // The header and to-do count for the new account, started now: the restart takes
@@ -619,6 +627,16 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
     @Override
     protected boolean closesOnRefusal() {
         return false;
+    }
+
+    /**
+     * Its account was removed meanwhile (#378): the home screen opens again for the active
+     * account, as after signing out, rather than closing the app.
+     */
+    @Override
+    protected void onScreenAccountGone() {
+        goToToplevelActivity();
+        finish();
     }
 
     /** GitLab's count of pending to-dos; -1 if not known (yet). */
@@ -768,9 +786,10 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
     }
 
     @Override
-    public void onLoginFinished(String token, GitLabUser user) {
-        // By its key: the username, or with the server when that's taken elsewhere (#318)
-        switchActiveUser(Gl4Application.get().addAccount(user, token));
+    public void onLoginFinished(String token, GitLabUser user, String server) {
+        // By its key: the username, or with the server when that's taken elsewhere (#318); on
+        // the server the token was checked against (#378)
+        switchActiveUser(Gl4Application.get().addAccount(user, token, server));
     }
 
     @Override

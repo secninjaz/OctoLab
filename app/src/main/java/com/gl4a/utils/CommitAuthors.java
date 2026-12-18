@@ -23,7 +23,14 @@ import retrofit2.Response;
  * commits GitLab links to no account keep their email-only author.
  */
 public final class CommitAuthors {
-    private static final int BATCH = 50;
+    /**
+     * What one commit's author costs of GitLab's query complexity, and the rest of the query,
+     * measured on gitlab.com: 50 commits a query (404) were refused whole beyond 30 commits
+     * signed in (24 signed out), e.g. a comparison of many commits, or a page of 30 signed
+     * out, and those commits showed no linked account (#378).
+     */
+    private static final int AUTHOR_COST = 8;
+    private static final int AUTHOR_BASE = 4;
 
     private CommitAuthors() {}
 
@@ -38,8 +45,11 @@ public final class CommitAuthors {
             }
         }
         if (path == null) return commits;
-        for (int start = 0; start < commits.size(); start += BATCH) {
-            attachBatch(path, commits.subList(start, Math.min(start + BATCH, commits.size())));
+        // As many as GitLab takes in one query (#378)
+        int perQuery = GraphQLLimits.aliasesPerQuery(AUTHOR_COST, AUTHOR_BASE);
+        for (int start = 0; start < commits.size(); start += perQuery) {
+            attachBatch(path, commits.subList(start, Math.min(start + perQuery,
+                    commits.size())));
         }
         return commits;
     }
@@ -53,7 +63,7 @@ public final class CommitAuthors {
     }
 
     /**
-     * Sets the linked account on each of {@code commits} (one GraphQL query, up to 50), and
+     * Sets the linked account on each of {@code commits} (one GraphQL query), and
      * remembers it for their emails. Throws {@link AvatarHandler.RateLimitedException} when
      * GitLab says too many requests, so callers that look up many can wait (#322).
      */

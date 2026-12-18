@@ -100,8 +100,8 @@ public final class UserPermissions {
             java.util.concurrent.Callable<T> load, T none) {
         Gl4Application app = Gl4Application.get();
         if (!app.isAuthorized()) return Single.just(none);
-        String key = app.getInstanceUrl() + "|" + app.getAuthLogin() + "|"
-                + what.toLowerCase(Locale.ROOT);
+        // The account and server its request is made as (#378)
+        String key = com.gl4a.ServiceFactory.scopeKey() + "|" + what.toLowerCase(Locale.ROOT);
         long now = SystemClock.elapsedRealtime();
         Entry entry = sEntries.get(key);
         if (!force && entry != null && now - entry.at < KEEP_MS) {

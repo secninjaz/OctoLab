@@ -24,7 +24,6 @@ public class GitLabSnippet {
     public String createdAt() { return createdAt; }
     public String updatedAt() { return updatedAt; }
     public String htmlUrl() { return webUrl; }
-    public boolean isPublic() { return "public".equals(visibility); }
 
     public Map<String, SnippetFile> files() {
         if (files == null) return null;

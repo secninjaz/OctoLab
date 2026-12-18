@@ -24,7 +24,8 @@ import okhttp3.Response;
 /**
  * THE way a request carries an account's token (#70): a token entered by hand goes in the
  * PRIVATE-TOKEN header, one from signing in with OAuth as "Authorization: Bearer". Every client
- * and every hand-built request uses it, so both kinds of account work everywhere.
+ * and every hand-built request uses it, so both kinds of account work everywhere. The app's
+ * own clients use {@link #grant}, so the token only ever goes to the account's server (#378).
  *
  * An OAuth access token lasts two hours. On a background thread, {@link #accessToken} renews it
  * shortly before then with its refresh token, and {@link #refreshAfterRejection} renews it when
@@ -46,10 +47,15 @@ public final class AccountAuth {
                 Gl4Application.get().getTokenTypeForLogin(login));
     }
 
+    /** THE header a personal or project access token goes in. */
+    public static final String TOKEN_HEADER = "PRIVATE-TOKEN";
+    /** THE header an OAuth token goes in ("Bearer …"). */
+    public static final String OAUTH_HEADER = "Authorization";
+
     /** The header a token goes in, by its kind. */
     public static String headerName(String tokenType) {
         return Gl4Application.TOKEN_TYPE_OAUTH.equals(tokenType)
-                ? "Authorization" : "PRIVATE-TOKEN";
+                ? OAUTH_HEADER : TOKEN_HEADER;
     }
 
     public static String headerValue(String token, String tokenType) {
@@ -66,6 +72,17 @@ public final class AccountAuth {
     }
 
     /**
+     * {@code token}'s header for a request through the app's clients, sent only to
+     * {@code server}, the account's own GitLab server (#378): added hop by hop by
+     * {@link TokenScope#PER_HOP}, never on a redirect elsewhere.
+     */
+    public static Request.Builder grant(Request.Builder builder, @Nullable String server,
+            @Nullable String token, String tokenType) {
+        return TokenScope.grant(builder, server, headerName(tokenType),
+                token != null ? headerValue(token, tokenType) : null);
+    }
+
+    /**
      * Sets the account's header with its stored token, as it is, for requests built on the main
      * thread or outside OkHttp (web views, media players, downloads). Interceptors use
      * {@link #applyFresh}, which renews it first.
@@ -76,16 +93,10 @@ public final class AccountAuth {
         return apply(builder, app.getTokenForLogin(login), app.getTokenTypeForLogin(login));
     }
 
-    /** {@link #applyStored} for the active account. */
-    public static Request.Builder applyStored(Request.Builder builder) {
-        return applyStored(builder, Gl4Application.get().getAuthLogin());
-    }
-
-    /** The active account's header as a map, for players and web views that take one. */
-    public static Map<String, String> storedHeaders() {
+    /** {@code login}'s header as a map, for players and downloads that take one (#378). */
+    public static Map<String, String> storedHeaders(@Nullable String login) {
         Map<String, String> headers = new HashMap<>();
         Gl4Application app = Gl4Application.get();
-        String login = app.getAuthLogin();
         String token = login != null ? app.getTokenForLogin(login) : null;
         if (token != null) {
             String type = app.getTokenTypeForLogin(login);
@@ -255,6 +266,9 @@ public final class AccountAuth {
             sClient = ServiceFactory.getHttpClientBuilder().cache(null)
                     .callTimeout(ServiceFactory.CALL_TIMEOUT_SECONDS,
                             java.util.concurrent.TimeUnit.SECONDS)
+                    // Tokens are only posted to the server itself, never on to another (#378)
+                    .followRedirects(false)
+                    .followSslRedirects(false)
                     .build();
         }
         return sClient;

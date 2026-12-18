@@ -282,15 +282,14 @@ public class CommitStatusBox extends LinearLayoutCompat implements View.OnClickL
     }
 
     private boolean isMergeRequestPipeline() {
-        return mPipeline != null && "merge_request_event".equals(mPipeline.source);
+        return mPipeline != null
+                && com.gl4a.utils.PipelineSources.isMergeRequestEvent(mPipeline.source);
     }
 
     /** GitLab's status says some job failed: the failed jobs' line will likely be there. */
     private static boolean mayHaveFailedJobs(GitLabMergeRequest.HeadPipeline pipeline) {
-        GitLabMergeRequest.DetailedStatus s = pipeline.detailedStatus;
-        return "failed".equals(pipeline.status)
-                || (s != null && ("status_warning".equals(s.icon)
-                        || "success-with-warnings".equals(s.group)));
+        CiStatus.Status s = status(pipeline.detailedStatus);
+        return CiStatus.isFailed(pipeline.status) || (s != null && s.hasWarnings());
     }
 
     /** A failed job in the pipeline page's job row: name, "stage · GitLab's label". */

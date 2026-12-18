@@ -18,7 +18,6 @@ import com.gl4a.gitlab.model.GitLabIssue;
 
 import android.content.Context;
 
-import com.gl4a.R;
 
 public class RepositoryIssueAdapter extends IssueAdapter {
     // Rows from here don't say where they're from (a group's own epics, #312)
@@ -32,10 +31,9 @@ public class RepositoryIssueAdapter extends IssueAdapter {
         mHomePath = path;
     }
 
+    /** Where the item is from, unless it's this list's own group or project (#312, #382). */
     @Override
-    public void onBindViewHolder(ViewHolder holder, GitLabIssue issue) {
-        super.onBindViewHolder(holder, issue);
-
+    protected String fromOf(GitLabIssue issue) {
         // GitLab webUrl: https://host/namespace/project/-/issues/{iid}
         //                https://host/namespace/project/-/merge_requests/{iid}
         //                https://host/groups/group/subgroup/-/epics/{iid}
@@ -45,40 +43,18 @@ public class RepositoryIssueAdapter extends IssueAdapter {
             if (group != null) repoDisplay = group;
         } else if (issue.webUrl != null) {
             try {
-                java.util.List<String> segs =
-                        android.net.Uri.parse(issue.webUrl).getPathSegments();
-                // segs: [namespace, project, -, issues/merge_requests, iid]
-                if (segs.size() >= 2) repoDisplay = segs.get(0) + "/" + segs.get(1);
+                // The project's whole path, a nested one's too (#378)
+                String[] project = com.gl4a.utils.ApiHelpers.projectFromWebUrl(issue.webUrl);
+                if (project != null) {
+                    repoDisplay = project[0] + "/" + project[1];
+                } else {
+                    java.util.List<String> segs =
+                            android.net.Uri.parse(issue.webUrl).getPathSegments();
+                    // segs: [namespace, project, -, issues/merge_requests, iid]
+                    if (segs.size() >= 2) repoDisplay = segs.get(0) + "/" + segs.get(1);
+                }
             } catch (Exception ignored) {}
         }
-        if (repoDisplay.equals(mHomePath)) repoDisplay = "";
-        android.text.SpannableStringBuilder number = new android.text.SpannableStringBuilder(
-                issue.referencePrefix() + issue.number()
-                + (repoDisplay.isEmpty() ? "" : " on " + repoDisplay));
-        if (issue.isEpic()) {
-            // An epic's dates on its number's line, as GitLab web lists them (#312): the
-            // milestone's slot on the right is too narrow for a range
-            String dates = com.gl4a.utils.StringUtils.formatShortDateRange(mContext,
-                    issue.startDate, issue.dueDate);
-            if (dates != null) {
-                number.append(" \u00b7 ");
-                android.graphics.drawable.Drawable clock =
-                        androidx.core.content.ContextCompat.getDrawable(mContext,
-                                R.drawable.due_small);
-                if (clock != null) {
-                    int at = number.length();
-                    number.append("\u2009 ");
-                    number.setSpan(new com.gl4a.widget.CenteredIconSpan(clock), at, at + 1, 0);
-                }
-                number.append(dates);
-            }
-            // One line; a long one loses its end, never the number
-            holder.tvNumber.setMaxLines(1);
-            holder.tvNumber.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        } else {
-            holder.tvNumber.setMaxLines(Integer.MAX_VALUE);
-            holder.tvNumber.setEllipsize(null);
-        }
-        holder.tvNumber.setText(number);
+        return repoDisplay.equals(mHomePath) ? null : repoDisplay;
     }
 }

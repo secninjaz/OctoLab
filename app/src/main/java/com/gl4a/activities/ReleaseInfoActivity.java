@@ -47,7 +47,6 @@ import com.google.android.material.snackbar.Snackbar;
 import java.util.List;
 
 import androidx.annotation.Nullable;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 public class ReleaseInfoActivity extends BaseActivity implements
@@ -81,6 +80,9 @@ public class ReleaseInfoActivity extends BaseActivity implements
 
         mRootView = findViewById(R.id.root);
         mImageGetter = new HttpImageGetter(this);
+        // The release's project, never another screen's (#378)
+        mImageGetter.setProjectPath(com.gl4a.utils.ApiHelpers.markdownProjectPath(null,
+                mRepoOwner, mRepoName));
         setChildScrollDelegate(this);
 
         setContentShown(false);
@@ -188,59 +190,220 @@ public class ReleaseInfoActivity extends BaseActivity implements
             gravatar.setOnClickListener(null);
         }
 
+        // Who, and when, relative as GitLab web shows it; an upcoming release in GitLab's
+        // "Will be released" (#386)
         TextView details = findViewById(R.id.tv_releaseinfo);
-        String detailsText = getString(R.string.release_details,
+        String detailsText = getString(mRelease.upcomingRelease
+                        ? R.string.release_details_upcoming : R.string.release_details,
                 ApiHelpers.getUserDisplayName(this, mRelease.author()),
                 StringUtils.formatRelativeTime(this, mRelease.publishedAt(), true));
         StringUtils.applyBoldTagsAndSetText(details, detailsText);
 
+        // GitLab's words: Upcoming Release, Historical release; none for any other (#386)
         TextView releaseType = findViewById(R.id.tv_releasetype);
-        if (mRelease.isPrerelease()) {
-            releaseType.setText(R.string.release_type_prerelease);
+        int type = com.gl4a.utils.ReleaseDetails.typeOf(mRelease);
+        if (type != 0) {
+            releaseType.setText(type);
+            releaseType.setVisibility(View.VISIBLE);
         } else {
-            releaseType.setText(R.string.release_type_final);
+            releaseType.setVisibility(View.GONE);
+        }
+
+        // Its commit, opened in the app as GitLab web links it (#386); not tappable without
+        // an address
+        TextView commit = findViewById(R.id.tv_releasecommit);
+        if (mRelease.commit != null && mRelease.commit.shortId != null) {
+            commit.setText(mRelease.commit.shortId);
+            com.gl4a.utils.AppFonts.setMonospace(commit);
+            commit.setVisibility(View.VISIBLE);
+            // Read as "Commit 5babdc6d"; a long tap copies its SHA, as the evidence's (#386)
+            commit.setContentDescription(getString(R.string.commit) + " "
+                    + mRelease.commit.shortId);
+            final String sha = mRelease.commit.id != null
+                    ? mRelease.commit.id : mRelease.commit.shortId;
+            commit.setOnLongClickListener(v -> {
+                IntentUtils.copyToClipboard(this, "Commit SHA", sha);
+                Snackbar.make(getRootLayout(), R.string.release_commit_sha_copied,
+                        Snackbar.LENGTH_SHORT).show();
+                return true;
+            });
+            if (commitUrl() != null) {
+                commit.setOnClickListener(this);
+            } else {
+                commit.setOnClickListener(null);
+                commit.setBackground(null);
+                commit.setTextColor(UiUtils.resolveColor(this,
+                        android.R.attr.textColorSecondary));
+            }
+        } else {
+            commit.setVisibility(View.GONE);
         }
 
         TextView tag = findViewById(R.id.tv_releasetag);
-        tag.setText(getString(R.string.release_tag, mRelease.tagName()));
+        // GitLab's tag icon and the tag's name, as GitLab web; read as "Tag v1.0" (#386)
+        tag.setText(mRelease.tagName());
+        tag.setContentDescription(getString(R.string.release_tag, mRelease.tagName()));
         tag.setOnClickListener(this);
 
         TextView body = findViewById(R.id.tv_release_notes);
         String releaseMarkdown = mRelease.body();
         if (!TextUtils.isEmpty(releaseMarkdown)) {
-            mImageGetter.bindMarkdown(body, releaseMarkdown, mRelease.tagName().hashCode());
+            // GitLab's stored rendering, as GitLab web shows it: no markdown API requests, of
+            // which gitlab.com refused the first (#386); rendered as before without it
+            mImageGetter.bindMarkdown(body, releaseMarkdown, mRelease.tagName().hashCode(),
+                    TextUtils.isEmpty(mRelease.descriptionHtml) ? null : mRelease.descriptionHtml);
         } else {
             body.setText(R.string.release_no_releasenotes);
         }
 
-        // GitLab releases: custom links take priority; source archives (zip/tar.gz) as fallback
-        List<GitLabRelease.Asset> customAssets = mRelease.assets();
-        List<GitLabRelease.Source> sources = mRelease.sourceAssets();
-        boolean hasAssets = (customAssets != null && !customAssets.isEmpty())
-                || (sources != null && !sources.isEmpty());
+        fillMilestones();
 
-        if (hasAssets) {
-            RecyclerView downloadsList = findViewById(R.id.download_list);
-            ReleaseAssetAdapter adapter = new ReleaseAssetAdapter(this);
-            if (customAssets != null && !customAssets.isEmpty()) {
-                adapter.addAll(customAssets);
-            } else if (sources != null) {
-                // Convert sources to Asset-compatible display items
-                for (GitLabRelease.Source s : sources) {
-                    GitLabRelease.Asset a = new GitLabRelease.Asset();
-                    a.name = s.name() + " archive";
-                    a.url = s.browserDownloadUrl();
-                    adapter.add(a);
-                }
-            }
-            adapter.setOnItemClickListener(this);
-            adapter.setOnItemLongClickListener(this);
-            downloadsList.setLayoutManager(new LinearLayoutManager(this));
-            downloadsList.setNestedScrollingEnabled(false);
-            downloadsList.setAdapter(adapter);
-        } else {
-            findViewById(R.id.downloads).setVisibility(View.GONE);
+        fillAssets();
+        fillEvidence();
+    }
+
+    /**
+     * The evidence GitLab collected, as GitLab web's Evidence collection (#386): its JSON
+     * file, opened as a link; its SHA, short, copied with a long tap; when it was collected.
+     */
+    private void fillEvidence() {
+        View card = findViewById(R.id.release_evidence);
+        android.widget.LinearLayout list = findViewById(R.id.release_evidence_list);
+        list.removeAllViews();
+        List<GitLabRelease.Evidence> evidences = mRelease.evidences;
+        if (evidences == null || evidences.isEmpty()) {
+            card.setVisibility(View.GONE);
+            return;
         }
+        for (GitLabRelease.Evidence evidence : evidences) {
+            View row = getLayoutInflater().inflate(R.layout.row_release_evidence, list, false);
+            // The name in the text font, only the SHA fixed-width, as GitLab web
+            ((TextView) row.findViewById(R.id.tv_evidence)).setText(
+                    com.gl4a.utils.ReleaseDetails.evidenceTitle(evidence.filepath));
+            TextView sha = row.findViewById(R.id.tv_evidence_sha);
+            sha.setText(com.gl4a.utils.ReleaseDetails.shortSha(evidence.sha));
+            com.gl4a.utils.AppFonts.setMonospace(sha);
+            sha.setVisibility(evidence.sha != null ? View.VISIBLE : View.GONE);
+            TextView collected = row.findViewById(R.id.tv_evidence_collected);
+            if (evidence.collectedAt != null) {
+                collected.setText(getString(R.string.release_evidence_collected,
+                        StringUtils.formatRelativeTime(this, evidence.collectedAt, true)));
+            } else {
+                collected.setVisibility(View.GONE);
+            }
+            // Only the file's name is a link, as on GitLab web; it opens the JSON itself
+            row.findViewById(R.id.tv_evidence).setOnClickListener(v -> openEvidence(evidence));
+            sha.setOnLongClickListener(v -> {
+                if (evidence.sha == null) return false;
+                IntentUtils.copyToClipboard(this, "Evidence SHA", evidence.sha);
+                Snackbar.make(getRootLayout(), R.string.release_evidence_sha_copied,
+                        Snackbar.LENGTH_SHORT).show();
+                return true;
+            });
+            list.addView(row);
+        }
+        card.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * The release's assets as GitLab web lists them (#386): its source code archives always,
+     * then its links in GitLab's sections (Images, Packages, Runbooks, Other), each with
+     * GitLab's icon for its kind and its mark for a link off the server. A tap downloads it
+     * as before (DownloadUtils), a long tap copies its address.
+     */
+    private void fillAssets() {
+        android.widget.LinearLayout list = findViewById(R.id.download_list);
+        list.removeAllViews();
+        List<GitLabRelease.Asset> links = mRelease.assets();
+        List<GitLabRelease.Source> sources = mRelease.sourceAssets();
+        boolean hasAssets = (links != null && !links.isEmpty())
+                || (sources != null && !sources.isEmpty());
+        View card = findViewById(R.id.downloads);
+        if (!hasAssets) {
+            card.setVisibility(View.GONE);
+            return;
+        }
+        card.setVisibility(View.VISIBLE);
+        TextView title = findViewById(R.id.downloads_title);
+        // GitLab's count; counted here when it isn't sent
+        int count = mRelease.assets.count > 0 ? mRelease.assets.count
+                : (links != null ? links.size() : 0) + (sources != null ? sources.size() : 0);
+        title.setText(getString(R.string.release_assets, count));
+
+        ReleaseAssetAdapter adapter = new ReleaseAssetAdapter(this);
+        if (sources != null) {
+            for (GitLabRelease.Source s : sources) {
+                GitLabRelease.Asset a = new GitLabRelease.Asset();
+                a.name = getString(R.string.release_source_code, s.name());
+                a.url = s.browserDownloadUrl();
+                a.source = true;
+                addAssetRow(list, adapter, a);
+            }
+        }
+        for (String section : com.gl4a.utils.ReleaseDetails.LINK_SECTIONS) {
+            List<GitLabRelease.Asset> inSection =
+                    com.gl4a.utils.ReleaseDetails.linksIn(links, section);
+            if (inSection.isEmpty()) continue;
+            // GitLab's section heading, as the app's section headers
+            View header = getLayoutInflater().inflate(R.layout.row_search_section, list, false);
+            ((TextView) header.findViewById(R.id.tv_title)).setText(
+                    com.gl4a.utils.ReleaseDetails.titleOf(section));
+            header.findViewById(R.id.tv_show_all).setVisibility(View.GONE);
+            header.setBackground(null);
+            list.addView(header);
+            for (GitLabRelease.Asset link : inSection) addAssetRow(list, adapter, link);
+        }
+    }
+
+    private void addAssetRow(android.widget.LinearLayout list, ReleaseAssetAdapter adapter,
+            GitLabRelease.Asset asset) {
+        adapter.add(asset);
+        int position = adapter.getCount() - 1;
+        RecyclerView.ViewHolder holder =
+                adapter.onCreateViewHolder(list, adapter.getItemViewType(position));
+        adapter.onBindViewHolder(holder, position);
+        holder.itemView.setOnClickListener(v -> onItemClick(asset));
+        holder.itemView.setOnLongClickListener(v -> onItemLongClick(asset));
+        list.addView(holder.itemView);
+    }
+
+    /**
+     * The release's milestones, as GitLab web's release page: each as the app's milestone rows
+     * (dates, status, progress, work item count), from the counts GitLab sends with the
+     * release, so no request; a tap opens the milestone's page (#386).
+     */
+    private void fillMilestones() {
+        View card = findViewById(R.id.release_milestones);
+        android.widget.LinearLayout list = findViewById(R.id.release_milestone_list);
+        list.removeAllViews();
+        List<com.gl4a.gitlab.model.GitLabMilestone> milestones = mRelease.milestones;
+        if (milestones == null || milestones.isEmpty()) {
+            card.setVisibility(View.GONE);
+            return;
+        }
+        TextView title = findViewById(R.id.release_milestones_title);
+        title.setText(getResources().getQuantityText(R.plurals.release_milestones,
+                milestones.size()));
+        com.gl4a.adapter.MilestoneAdapter adapter =
+                new com.gl4a.adapter.MilestoneAdapter(this, false);
+        for (com.gl4a.gitlab.model.GitLabMilestone milestone : milestones) {
+            if (milestone.issueStats != null) {
+                milestone.totalIssuesCount = milestone.issueStats.total;
+                milestone.closedIssuesCount = milestone.issueStats.closed;
+            }
+            adapter.add(milestone);
+        }
+        for (int i = 0; i < adapter.getCount(); i++) {
+            RecyclerView.ViewHolder holder =
+                    adapter.onCreateViewHolder(list, adapter.getItemViewType(i));
+            adapter.onBindViewHolder(holder, i);
+            final com.gl4a.gitlab.model.GitLabMilestone milestone = adapter.getItem(i);
+            // The shared way to open a milestone (#370)
+            holder.itemView.setOnClickListener(
+                    v -> com.gl4a.utils.Milestones.open(this, milestone, null));
+            list.addView(holder.itemView);
+        }
+        card.setVisibility(View.VISIBLE);
     }
 
     @Override
@@ -261,6 +424,9 @@ public class ReleaseInfoActivity extends BaseActivity implements
         Intent intent = null;
 
         switch (v.getId()) {
+            case R.id.tv_releasecommit:
+                openOnServer(commitUrl());
+                return;
             case R.id.tv_releasetag:
                 intent = RepositoryActivity.makeIntent(this,
                         mRepoOwner, mRepoName, mRelease.tagName());
@@ -277,12 +443,64 @@ public class ReleaseInfoActivity extends BaseActivity implements
         }
     }
 
+    /**
+     * The release's commit's address: GitLab's own web_url, right on servers installed under
+     * a path too; else its commit_path on the server's scheme, host and port (#386); null
+     * with neither.
+     */
+    @Nullable
+    private String commitUrl() {
+        if (mRelease.commit == null) return null;
+        if (!TextUtils.isEmpty(mRelease.commit.webUrl)) return mRelease.commit.webUrl;
+        return onServer(mRelease.commitPath);
+    }
+
+    /**
+     * A path GitLab sends ("/group/project/-/commit/…"), which already holds any path the
+     * server is installed under: on the server's scheme, host and port only; an address as
+     * it is; null without either.
+     */
+    @Nullable
+    private String onServer(@Nullable String path) {
+        if (TextUtils.isEmpty(path)) return null;
+        if (!path.startsWith("/")) return path;
+        // The screen's own account's server (#378)
+        String serverUrl = screenServer();
+        if (serverUrl == null) return null;
+        Uri server = Uri.parse(serverUrl);
+        if (server.getScheme() == null || server.getEncodedAuthority() == null) return null;
+        return new Uri.Builder().scheme(server.getScheme())
+                .encodedAuthority(server.getEncodedAuthority())
+                .encodedPath(path).build().toString();
+    }
+
+    /**
+     * An evidence's JSON file, shown in the app's file viewer, as text, with the account's
+     * sign-in on its own server only (#378). Not through LinkParser, which reads its address
+     * (…/releases/v1.0/evidences/7.json) as the release's page and came back here (#386).
+     */
+    private void openEvidence(GitLabRelease.Evidence evidence) {
+        String address = onServer(evidence.filepath);
+        if (address == null) return;
+        Uri uri = Uri.parse(address);
+        String name = com.gl4a.utils.ReleaseDetails.evidenceTitle(evidence.filepath);
+        startActivity(com.gl4a.activities.AttachmentViewerActivity.makeIntent(this, uri,
+                name != null ? name : uri.getLastPathSegment()));
+    }
+
+    /** An address opened as a link: in the app where it has a screen (LinkParser) (#386). */
+    private void openOnServer(@Nullable String url) {
+        String address = onServer(url);
+        if (address == null) return;
+        IntentUtils.openLinkInternallyOrExternally(this, Uri.parse(address));
+    }
+
     private void loadRelease(boolean force) {
         SingleFactory.getProjectId(mRepoOwner, mRepoName)
                 .flatMap(projectId -> {
                     GitLabReleaseService service =
                             ServiceFactory.get(GitLabReleaseService.class, force);
-                    return service.getRelease(projectId, mTagName)
+                    return service.getRelease(projectId, mTagName, true)
                             .map(ApiHelpers::throwOnFailure);
                 })
                 .compose(makeLoaderSingle(ID_LOADER_RELEASE, force))

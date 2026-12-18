@@ -346,8 +346,8 @@ class EventViewHolder
         String sourceRepoName = sourceRepoOwnerAndName.second;
         boolean isSourceInDifferentRepo = !mRepoOwner.equals(sourceRepoOwner) || !mRepoName.equals(sourceRepoName);
         String sourceLabel = isSourceInDifferentRepo
-                ? sourceRepoOwner + "/" + sourceRepoName + "#" + source.number()
-                : "#" + source.number();
+                ? sourceRepoOwner + "/" + sourceRepoName + source.referencePrefix() + source.number()
+                : source.referencePrefix() + source.number();
         text.replace(pos, pos + 8, sourceLabel);
         text.setSpan(new IntentSpan(mContext, context ->
                 source.pullRequest() != null

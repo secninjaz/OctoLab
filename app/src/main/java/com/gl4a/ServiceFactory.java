@@ -206,7 +206,23 @@ public class ServiceFactory {
 
     private static OkHttpClient sApiHttpClient;
     private static OkHttpClient sImageHttpClient;
+    private static OkHttpClient sPictureHttpClient;
+    /** The image client's store of pictures and files kept on the phone (#378). */
+    static final long IMAGE_CACHE_BYTES = 100L * 1024 * 1024;
     private static final HashMap<String, Object> sCache = new HashMap<>();
+
+    /**
+     * A service made as {@code login}'s, on its server, whatever is active (#378): for work
+     * that keeps its screen's account, such as formatting a comment or a Markdown preview.
+     */
+    public static <S> S getAs(Class<S> serviceClass, boolean bypassCache,
+            @androidx.annotation.Nullable String login) {
+        Object[] service = new Object[1];
+        com.gl4a.utils.AccountScope.run(login,
+                () -> service[0] = get(serviceClass, bypassCache));
+        @SuppressWarnings("unchecked") S s = (S) service[0];
+        return s;
+    }
 
     public static <S> S get(Class<S> serviceClass, boolean bypassCache) {
         return get(serviceClass, bypassCache, null, null, null);
@@ -220,34 +236,37 @@ public class ServiceFactory {
         return get(serviceClass, bypassCache, MAX_PER_PAGE);
     }
 
-    public static <S> S get(Class<S> serviceClass, boolean bypassCache, String ignored,
-            String token, Integer pageSize) {
-        String key = String.format(Locale.US, "%s-%d-%s-%d",
+    public static synchronized <S> S get(Class<S> serviceClass, boolean bypassCache,
+            String ignored, String token, Integer pageSize) {
+        // Per account too: a service is bound to the account of the work it's made for, the
+        // one that work began as (AccountScope), not whichever is active by then (#378)
+        String login = token == null ? com.gl4a.utils.AccountScope.current() : null;
+        String key = String.format(Locale.US, "%s-%d-%s-%d-%s",
                 serviceClass.getSimpleName(), bypassCache ? 1 : 0,
-                token != null ? token : "", pageSize != null ? pageSize : 0);
+                token != null ? token : "", pageSize != null ? pageSize : 0,
+                login != null ? login : "");
         S service = (S) sCache.get(key);
         if (service == null) {
-            service = createService(serviceClass, bypassCache, token, pageSize);
+            service = createService(serviceClass, bypassCache, token, pageSize, login);
             sCache.put(key, service);
         }
         return service;
     }
 
-    public static <S> S getOAuthService(Class<S> serviceClass) {
-        String baseUrl = Gl4Application.get().getInstanceBaseUrl();
-        return new Retrofit.Builder()
-                .baseUrl(baseUrl)
-                .addCallAdapterFactory(RxJava2CallAdapterFactory.create())
-                .addConverterFactory(MoshiConverterFactory.create(MOSHI))
-                .client(sApiHttpClient)
-                .build()
-                .create(serviceClass);
-    }
-
     private static <S> S createService(Class<S> serviceClass, boolean bypassCache,
-            String token, Integer pageSize) {
+            String token, Integer pageSize, String forLogin) {
         int perPage = pageSize != null ? pageSize : DEFAULT_PER_PAGE;
-        final String createdForBase = Gl4Application.get().getApiBaseUrl();
+        // The account, with its server, for every request of this service (#378). A screen's
+        // work is made as its account (AccountScope, ScreenAccount), so its requests stay on its
+        // server, also when sent after another account became active. They used to follow the
+        // active account at sending: a screen of one server sent its project's path and ids to
+        // another account's server. Its token goes with it, so a request made before a switch
+        // no longer gets 401 (#260). A token being checked at login is the server set for it.
+        final String login = token == null ? forLogin : null;
+        // A token being checked at sign-in: the server typed there (#378)
+        final String server = login != null ? serverOf(login)
+                : Gl4Application.get().getSignInInstanceUrl();
+        final String createdForBase = server + "/api/v4/";
         OkHttpClient.Builder cb = sApiHttpClient.newBuilder()
                 .addInterceptor(new GitLabPaginationInterceptor(perPage))
                 .addNetworkInterceptor(CACHE_MAX_AGE_INTERCEPTOR)
@@ -255,28 +274,26 @@ public class ServiceFactory {
                     Request original = chain.request();
                     Request.Builder rb = original.newBuilder()
                             .method(original.method(), original.body());
-                    if (token == null) {
-                        // The active account's server, chosen now together with its token: a
-                        // request set up before an account switch and sent after it went to the
-                        // previous account's server with the new token, and got 401 (#260)
-                        String currentBase = Gl4Application.get().getApiBaseUrl();
-                        String url = original.url().toString();
-                        if (!currentBase.equals(createdForBase) && url.startsWith(createdForBase)) {
-                            rb.url(currentBase + url.substring(createdForBase.length()));
-                        }
+                    if (com.gl4a.utils.AccountScope.isNone(login)) {
+                        // A screen whose account is gone: nothing is sent for it (#378)
+                        throw new java.io.IOException("The screen's account was removed");
                     }
                     if (token != null) {
-                        // A token being checked at login, not yet an account's
-                        com.gl4a.utils.AccountAuth.apply(rb, token, inferTokenType(token));
+                        // A token being checked at login, not yet an account's: only to the
+                        // server being signed in to, the whole of it as for an account
+                        // (#378); the service's own base, as the server set since may differ
+                        com.gl4a.utils.AccountAuth.grant(rb,
+                                com.gl4a.utils.TokenScope.serverOfApiBase(createdForBase), token,
+                                inferTokenType(token));
                         return chain.proceed(rb.build());
                     }
-                    return proceedAsAccount(chain, rb, Gl4Application.get().getAuthLogin());
+                    return proceedAsAccount(chain, rb, login, server);
                 });
         if (BuildConfig.DEBUG) cb.addInterceptor(LOGGING_INTERCEPTOR);
         cb.addInterceptor(new com.gl4a.utils.DebugLoggingInterceptor());
         if (bypassCache) cb.addInterceptor(CACHE_BYPASS_INTERCEPTOR);
         return new Retrofit.Builder()
-                .baseUrl(Gl4Application.get().getApiBaseUrl())
+                .baseUrl(createdForBase)
                 .addCallAdapterFactory(RxJava2CallAdapterFactory.create())
                 .addConverterFactory(MoshiConverterFactory.create(MOSHI))
                 .client(cb.build())
@@ -302,20 +319,27 @@ public class ServiceFactory {
 
     /**
      * Sends a request as {@code login}, its token renewed first if it's an OAuth one about to
-     * run out, and once more after a renewal if GitLab rejected it as expired (#70).
+     * run out, and once more after a renewal if GitLab rejected it as expired (#70). The token
+     * only goes to {@code server}, the account's own (#378).
      */
     private static okhttp3.Response proceedAsAccount(okhttp3.Interceptor.Chain chain,
-            Request.Builder rb, String login) throws java.io.IOException {
+            Request.Builder rb, String login, String server) throws java.io.IOException {
+        if (com.gl4a.utils.AccountScope.isNone(login)) {
+            // A screen whose account is gone: nothing is sent for it (#378)
+            throw new java.io.IOException("The screen's account was removed");
+        }
         if (login == null) return chain.proceed(rb.build());
         String tok = com.gl4a.utils.AccountAuth.accessToken(login);
         String type = Gl4Application.get().getTokenTypeForLogin(login);
-        com.gl4a.utils.AccountAuth.apply(rb, tok, type);
+        com.gl4a.utils.AccountAuth.grant(rb, server, tok, type);
         okhttp3.Response response = chain.proceed(rb.build());
-        if (response.code() == 401 && tok != null) {
+        // Renewed only when the account's own server refused it, not another site (#378)
+        if (response.code() == 401 && tok != null
+                && com.gl4a.utils.TokenScope.isOnServer(response.request().url(), server)) {
             String renewed = com.gl4a.utils.AccountAuth.refreshAfterRejection(login, tok);
             if (renewed != null) {
                 response.close();
-                com.gl4a.utils.AccountAuth.apply(rb, renewed, type);
+                com.gl4a.utils.AccountAuth.grant(rb, server, renewed, type);
                 return chain.proceed(rb.build());
             }
         }
@@ -334,7 +358,7 @@ public class ServiceFactory {
                 // without end on a network that went away (#325)
                 .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .addInterceptor(chain -> proceedAsAccount(chain,
-                        chain.request().newBuilder(), login))
+                        chain.request().newBuilder(), login, apiBaseUrl))
                 // Background checks in the debug log too (#277)
                 .addInterceptor(new com.gl4a.utils.DebugLoggingInterceptor())
                 .build();
@@ -352,20 +376,36 @@ public class ServiceFactory {
      * current account. Used only where the REST API has no equivalent (see GitLabGraphQLService).
      */
     public static <S> S getGraphQL(Class<S> serviceClass) {
-        return getForAccount(serviceClass, Gl4Application.get().getInstanceUrl() + "/api/",
-                Gl4Application.get().getAuthLogin());
+        // The account of the work it's made for, as for REST services (#378)
+        String login = com.gl4a.utils.AccountScope.current();
+        if (com.gl4a.utils.AccountScope.isNone(login)) {
+            return getForAccount(serviceClass, Gl4Application.get().getInstanceUrl() + "/api/",
+                    login);
+        }
+        String server = login != null ? serverOf(login) : Gl4Application.get().getInstanceUrl();
+        return getForAccount(serviceClass, server + "/api/", login);
     }
 
     /**
      * An uncached service sending {@code token} of the given kind, for a token that isn't an
      * account's yet: asking who signed in with OAuth (#70).
      */
+    /**
+     * An uncached service checking {@code token} at sign-in, on {@code server}, the one typed
+     * for it, and only there (#378).
+     */
+    public static <S> S getForTokenCheck(Class<S> serviceClass, String server, String token) {
+        return getForToken(serviceClass, server + "/api/v4/", token, inferTokenType(token));
+    }
+
     public static <S> S getForToken(Class<S> serviceClass, String apiBaseUrl, String token,
             String tokenType) {
+        // The whole server signed in to, as for an account (#378)
+        String server = com.gl4a.utils.TokenScope.serverOfApiBase(apiBaseUrl);
         OkHttpClient client = sApiHttpClient.newBuilder()
                 .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                .addInterceptor(chain -> chain.proceed(com.gl4a.utils.AccountAuth.apply(
-                        chain.request().newBuilder(), token, tokenType).build()))
+                .addInterceptor(chain -> chain.proceed(com.gl4a.utils.AccountAuth.grant(
+                        chain.request().newBuilder(), server, token, tokenType).build()))
                 .addInterceptor(new com.gl4a.utils.DebugLoggingInterceptor())
                 .build();
         return new Retrofit.Builder()
@@ -385,7 +425,35 @@ public class ServiceFactory {
 
     /** The most a request sent as an account, or a token request, may take in all (#325). */
     public static final int CALL_TIMEOUT_SECONDS = 60;
-    public static OkHttpClient getImageHttpClient() { return sImageHttpClient; }
+    // The image client per account it's made as (#378)
+    private static final HashMap<String, OkHttpClient> sImageClients = new HashMap<>();
+
+    /**
+     * THE image client of a screen or loader, made once with its account (#378): every request
+     * it sends that names no other account (ViewingAccount) is made as {@code login}'s, signed
+     * in on that account's server only; {@code login} null → no sign-in at all, and
+     * AccountScope.NONE → nothing sent. Take the account from the screen
+     * (ScreenAccount.loginOf / screenLogin), or AccountScope.current() where there's none.
+     */
+    public static synchronized OkHttpClient getImageHttpClient(
+            @androidx.annotation.Nullable String login) {
+        if (login == null) return sImageHttpClient;
+        OkHttpClient client = sImageClients.get(login);
+        if (client == null) {
+            OkHttpClient.Builder builder = sImageHttpClient.newBuilder();
+            // First, so every later step (the gate, the API address) sees the account
+            builder.interceptors().add(0, com.gl4a.utils.ViewingAccount.naming(login));
+            client = builder.build();
+            sImageClients.put(login, client);
+        }
+        return client;
+    }
+
+    /**
+     * The image client without its store, for AvatarHandler's own (#378); its requests name
+     * their account themselves.
+     */
+    public static OkHttpClient getPictureHttpClient() { return sPictureHttpClient; }
 
     static void initClient(Context context) {
         int twentyMB = 20 * 1024 * 1024;
@@ -393,48 +461,84 @@ public class ServiceFactory {
                 .cache(new Cache(new File(context.getCacheDir(), "api-http"), twentyMB))
                 .connectTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
+                // The account's header added hop by hop, only on its own server, for every
+                // client made from this one (#378)
+                .addNetworkInterceptor(com.gl4a.utils.TokenScope.PER_HOP)
                 .build();
-        // A new folder (#356): the old one could hold refusals kept for good; it's removed in
-        // the background, so no request at start-up can still be answered from it
-        Cache imageCache = new Cache(new File(context.getCacheDir(), "image-http-2"), twentyMB);
+        // A new folder (#356, #378): the old ones could hold refusals kept for good, or copies
+        // not stamped with the account they were asked for (PictureRequestGate), which can't
+        // be told apart; they're removed in the background, so no request at start-up can
+        // still be answered from them. Pictures download again once
+        // 100 MB: one issue with many large GIFs (70 MB) pushed every other kept picture out of
+        // 20 MB, so a wiki page had none to show while GitLab asked to wait (#378)
+        Cache imageCache = new Cache(new File(context.getCacheDir(), "image-http-3"),
+                IMAGE_CACHE_BYTES);
         sImageHttpClient = sApiHttpClient.newBuilder()
                 .cache(imageCache)
                 // Before anything else: no request to a server still asking to wait, nor for
                 // a picture just refused to the same account (#356)
                 .addInterceptor(new com.gl4a.utils.PictureRequestGate(
-                        ServiceFactory::imageAccountFor))
+                        ServiceFactory::imageAccountFor, ServiceFactory::imageStampFor))
+                // A picture or attachment on its server asked for at its API address,
+                // which takes the token (#378)
+                .addInterceptor(com.gl4a.utils.PictureAddresses.interceptor(
+                        ServiceFactory::imageServerFor))
                 .addInterceptor(chain -> {
                     okhttp3.Request req = chain.request();
                     String login = imageAccountFor(req);
+                    if (com.gl4a.utils.AccountScope.isNone(login)) {
+                        // A screen whose account is gone: nothing is sent for it (#378)
+                        throw new java.io.IOException("The screen's account was removed");
+                    }
                     if (login != null) {
-                        return proceedAsAccount(chain, req.newBuilder(), login);
+                        return proceedAsAccount(chain, req.newBuilder(), login,
+                                serverOf(login));
                     }
                     return chain.proceed(req);
                 })
                 // Pictures and logos in the debug log too, with GitLab's answer: their
                 // downloads were missing from it, so a failing one couldn't be told apart
                 .addInterceptor(new com.gl4a.utils.DebugLoggingInterceptor())
+                // A few at a time per host, per hop, after the phone's store: THE queue of
+                // every picture and file the app shows (#378)
+                .addNetworkInterceptor(com.gl4a.utils.PictureRequestGate.TURNS)
                 // Only pictures are kept, never a refusal or an error (#356): the store is by
                 // address, whichever account asked, and GitLab answers "not changed" (304) to
                 // a later check by the file's date, so a 404 kept once was shown for good,
                 // to every account, though the logo was readable
                 .addNetworkInterceptor(chain -> {
                     okhttp3.Response response = chain.proceed(chain.request());
-                    if (response.isSuccessful() || response.code() == 304) return response;
+                    // A versioned logo kept on the phone for a week (#378)
+                    if (response.isSuccessful() || response.code() == 304) {
+                        // Kept so that it can still be shown while GitLab asks to wait
+                        // (PictureRequestGate.keptAnswer), stamped with the account
+                        // it was asked for with, so only that account is shown it (#378)
+                        return com.gl4a.utils.PictureAddresses.keepVersionedLogo(
+                                com.gl4a.utils.PictureRequestGate.keptAnswer(response,
+                                        chain.request(), imageStampFor(chain.request())));
+                    }
                     return response.newBuilder()
                             .header("Cache-Control", "no-store")
                             .removeHeader("Expires")
                             .build();
                 })
                 .build();
+        // Profile pictures and logos: the image client's steps without its store; they're
+        // kept in AvatarHandler's own store (PictureStore), so they don't push pictures in
+        // items out of this one, nor are kept twice (#378)
+        sPictureHttpClient = sImageHttpClient.newBuilder().cache(null).build();
         removeOldImageAnswers(context);
     }
 
-    /** Removes the image client's previous answers folder, if still there (#356). */
+    /** Removes the image client's previous answers folders, if still there (#356, #378). */
     private static void removeOldImageAnswers(Context context) {
-        File old = new File(context.getCacheDir(), "image-http");
-        if (!old.exists()) return;
-        new Thread(() -> deleteTree(old), "ImageCacheClear").start();
+        File[] old = {
+                new File(context.getCacheDir(), "image-http"),
+                new File(context.getCacheDir(), "image-http-2") };
+        if (!old[0].exists() && !old[1].exists()) return;
+        new Thread(() -> {
+            for (File folder : old) deleteTree(folder);
+        }, "ImageCacheClear").start();
     }
 
     private static void deleteTree(File file) {
@@ -447,21 +551,73 @@ public class ServiceFactory {
     }
 
     /**
-     * The account a picture request goes as: the active one on its server, else the first
-     * account on that server, since the drawer shows every account's picture; null when none.
+     * The key of the account the work on this thread is made as, with its server, for what's
+     * kept per account (#378): the same account its services are made as (AccountScope), not
+     * whichever is active by then.
+     */
+    public static String scopeKey() {
+        return currentServer() + "|" + com.gl4a.utils.AccountScope.current();
+    }
+
+    /** The server the work on this thread is made for: its account's (#378). */
+    public static String currentServer() {
+        String login = com.gl4a.utils.AccountScope.current();
+        return login != null && !com.gl4a.utils.AccountScope.isNone(login)
+                ? serverOf(login) : Gl4Application.get().getInstanceUrl();
+    }
+
+    /**
+     * The server of {@code login}: always its own setting, never the sign-in screen's, which
+     * may hold a server being typed for a new account (#378).
+     */
+    public static String serverOf(String login) {
+        return Gl4Application.get().getInstanceUrlForLogin(login);
+    }
+
+    /** The server of the account a picture request goes as, or null when none (#378). */
+    static String imageServerFor(okhttp3.Request req) {
+        String login = imageAccountFor(req);
+        return login != null && !com.gl4a.utils.AccountScope.isNone(login)
+                ? serverOf(login) : null;
+    }
+
+    /**
+     * The stamp of the account a picture request goes as (PictureRequestGate.accountStamp:
+     * a hash of its key and server), or null when none (#378).
+     */
+    @androidx.annotation.Nullable
+    static String imageStampFor(okhttp3.Request req) {
+        String login = imageAccountFor(req);
+        if (login == null || com.gl4a.utils.AccountScope.isNone(login)) return null;
+        return com.gl4a.utils.PictureRequestGate.accountStamp(login, serverOf(login));
+    }
+
+    /**
+     * Removes every picture and file the image client kept on the phone, in the background:
+     * an account was removed, and none of its pictures may be shown to another (#378).
+     */
+    public static void clearImageCache() {
+        okhttp3.Cache cache = sImageHttpClient != null ? sImageHttpClient.cache() : null;
+        if (cache == null) return;
+        new Thread(() -> {
+            try {
+                cache.evictAll();
+            } catch (java.io.IOException e) {
+                // Kept until next time; never shown to another account during a wait anyway
+            }
+        }, "ImageCacheClear").start();
+    }
+
+    /**
+     * The account a picture, file or video request goes as: the one named on it
+     * (ViewingAccount), its screen's or its work's, taken when the screen's image client or
+     * the picture's load was made; null when none, then it goes without sign-in. Its token
+     * only goes to that account's server, so content on another server, another account's
+     * too, loads without sign-in (#378). It was the first account on the address's host, then
+     * the active one at sending: a picture on another account's server went with that
+     * account's token, and a logo queued before an account switch went as the new account.
      */
     static String imageAccountFor(okhttp3.Request req) {
-        String host = req.url().host();
-        String activeInstanceHost = android.net.Uri.parse(
-                Gl4Application.get().getInstanceUrl()).getHost();
-        if (host == null) return null;
-        if (host.equals(activeInstanceHost)) {
-            return Gl4Application.get().getAuthLogin();
-        }
-        // Image requests aren't only for the active account — the drawer
-        // shows avatars for every logged-in account, which may be on a
-        // different instance than whichever one is currently active.
-        java.util.List<String> matches = Gl4Application.get().getLoginsForInstanceHost(host);
-        return matches.isEmpty() ? null : matches.get(0);
+        return com.gl4a.utils.ViewingAccount.of(req);
     }
 }

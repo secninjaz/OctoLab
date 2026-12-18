@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- THE app's text font, GitLab's UI font GitLab Sans (based on Inter, SIL Open Font License
+     1.1, assets/fonts/GitLabSans-OFL.txt), as on GitLab web (#379). Regular, italic, and bold
+     as GitLab's bold (600), real faces, not drawn bolder or slanted by Android. app: for
+     Android 7.1 and older (AppCompat), android: for the rest. Its medium weight, for what
+     Android shows in medium (buttons, tabs, titles), is gitlab_sans_medium. -->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedAttribute">
+    <font
+        android:font="@font/gitlab_sans_w400"
+        android:fontStyle="normal"
+        android:fontWeight="400"
+        app:font="@font/gitlab_sans_w400"
+        app:fontStyle="normal"
+        app:fontWeight="400" />
+    <font
+        android:font="@font/gitlab_sans_w400_italic"
+        android:fontStyle="italic"
+        android:fontWeight="400"
+        app:font="@font/gitlab_sans_w400_italic"
+        app:fontStyle="italic"
+        app:fontWeight="400" />
+    <font
+        android:font="@font/gitlab_sans_w600"
+        android:fontStyle="normal"
+        android:fontWeight="600"
+        app:font="@font/gitlab_sans_w600"
+        app:fontStyle="normal"
+        app:fontWeight="600" />
+    <font
+        android:font="@font/gitlab_sans_w600_italic"
+        android:fontStyle="italic"
+        android:fontWeight="600"
+        app:font="@font/gitlab_sans_w600_italic"
+        app:fontStyle="italic"
+        app:fontWeight="600" />
+</font-family>

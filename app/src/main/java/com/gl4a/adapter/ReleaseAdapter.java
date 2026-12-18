@@ -30,7 +30,14 @@ public class ReleaseAdapter extends RootAdapter<GitLabRelease, ReleaseAdapter.Vi
             name = release.tagName();
         }
         holder.tvTitle.setText(name);
-        holder.tvType.setText(formatReleaseType(release));
+        // GitLab's words, as the release's page; none for a release GitLab gives no label (#386)
+        int type = com.gl4a.utils.ReleaseDetails.typeOf(release);
+        if (type != 0) {
+            holder.tvType.setText(type);
+            holder.tvType.setVisibility(View.VISIBLE);
+        } else {
+            holder.tvType.setVisibility(View.GONE);
+        }
         holder.tvCreatedAt.setText(formatReleaseDate(release));
     }
 
@@ -46,16 +53,6 @@ public class ReleaseAdapter extends RootAdapter<GitLabRelease, ReleaseAdapter.Vi
         }
         return mContext.getString(dateStringResId,
                 StringUtils.formatRelativeTime(mContext, dateToShow, true));
-    }
-
-    private String formatReleaseType(GitLabRelease release) {
-        if (release.isDraft()) {
-            return mContext.getString(R.string.release_type_draft);
-        }
-        if (release.isPrerelease()) {
-            return mContext.getString(R.string.release_type_prerelease);
-        }
-        return mContext.getString(R.string.release_type_final);
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {

@@ -24,7 +24,8 @@ public final class FeedItemActions {
     }
 
     private static boolean isIssue(GitLabTodo todo) {
-        return "Issue".equals(todo.targetType);
+        // Also as newer GitLab sends some: a work item (#376); an epic is told apart first
+        return TargetTypes.isIssue(todo.targetType);
     }
 
     private static boolean isMergeRequest(GitLabTodo todo) {
@@ -42,9 +43,14 @@ public final class FeedItemActions {
                 && todo.target.iid > 0 && projectId(todo) > 0;
     }
 
-    /** "Issue #243" or "MR #12", as the row names it. */
+    /**
+     * "Issue #243", "Task #7" or "MR !12": the to-do's own type and reference, as the To-dos
+     * list names them (#378).
+     */
     private static String reference(GitLabTodo todo) {
-        return (isMergeRequest(todo) ? "MR" : "Issue") + " #" + todo.target.iid;
+        if (isMergeRequest(todo)) return "MR " + todo.reference();
+        String label = todo.typeLabel();
+        return (label != null ? label : "Issue") + " " + todo.reference();
     }
 
     /**

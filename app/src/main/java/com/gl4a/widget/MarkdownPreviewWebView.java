@@ -55,11 +55,55 @@ public class MarkdownPreviewWebView extends WebView implements NestedScrollingCh
     private String mText = "";
     private boolean mStale;
     private io.reactivex.disposables.Disposable mRendering;
+    // The account of the screen it's on, taken once (#378)
+    private String mAccount;
+    private boolean mAccountTaken;
+    // The project GitLab formats the text against, from its screen (#378)
+    @androidx.annotation.Nullable
+    private String mProjectPath;
+
+    /**
+     * Sets the project of what's being written, so GitLab links #N, !N and commit references
+     * against it, as HttpImageGetter does for the posted text (ApiHelpers.markdownProjectPath);
+     * null for a group's item. Never another screen's project (#378).
+     */
+    public void setProjectPath(@androidx.annotation.Nullable String projectPath) {
+        mProjectPath = projectPath;
+    }
+
+    /**
+     * The account of the screen the preview is on, taken the first time it's needed: it's
+     * formatted, its links completed and its pictures loaded as that account, on its server,
+     * whichever account is active later (#378).
+     */
+    private String account() {
+        if (!mAccountTaken) {
+            mAccount = com.gl4a.utils.ScreenAccount.loginOf(getContext());
+            mAccountTaken = true;
+        }
+        return mAccount;
+    }
+
+    /** The server of {@link #account()}; the active one's without a screen's account. */
+    @androidx.annotation.Nullable
+    private String server() {
+        // Null for a screen whose account is gone: nothing is shown or asked (#378)
+        return com.gl4a.utils.ScreenAccount.serverFor(account());
+    }
     private final Runnable mRenderIfShown = this::renderIfShown;
     /** Typing pause after which the preview is rendered again. */
     private static final long RENDER_DELAY_MS = 600;
-    /** The preview's own margin around the content (the shared page has none). */
-    private static final String PREVIEW_CSS = "body{padding:16px}";
+    /**
+     * The preview's own margin around the content (the shared page has none), and its page
+     * scrolling up and down (#378): the shared page's body{overflow:hidden}, which keeps a
+     * note's web view in a list from panning sideways, is carried over to the whole page by
+     * the browser when html doesn't set its own overflow, so the preview, the one web view of
+     * that page shorter than its content, couldn't be scrolled (its scroll bar still showed;
+     * as in 1.6.6). With html's own overflow the body's stays on the body: the page scrolls
+     * vertically, never sideways, and wide code blocks and tables still scroll in their boxes.
+     */
+    private static final String PREVIEW_CSS =
+            "html{overflow-x:hidden;overflow-y:auto}body{padding:16px}";
 
     public MarkdownPreviewWebView(Context context) {
         this(context, null);
@@ -93,6 +137,7 @@ public class MarkdownPreviewWebView extends WebView implements NestedScrollingCh
     }
 
     private WebViewClient getUrlHandlingClient() {
+        final String login = account();
         return new WebViewClient() {
             @Override
             @TargetApi(24)
@@ -110,8 +155,13 @@ public class MarkdownPreviewWebView extends WebView implements NestedScrollingCh
             @Override
             public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view,
                     WebResourceRequest request) {
-                // GitLab's code font for code, as on GitLab web (#365)
-                return MarkdownStyle.codeFontResponse(getContext(), request.getUrl());
+                // GitLab's code font for code, as on GitLab web (#365), and its text font,
+                // GitLab Sans (#379)
+                android.webkit.WebResourceResponse font =
+                        MarkdownStyle.fontResponse(getContext(), request.getUrl());
+                // Pictures on the GitLab server go as the account, like all others (#378)
+                return font != null
+                        ? font : com.gl4a.utils.WebViewImages.intercept(view, request, login);
             }
         };
     }
@@ -265,12 +315,12 @@ public class MarkdownPreviewWebView extends WebView implements NestedScrollingCh
         java.util.Map<String, Object> body = new java.util.HashMap<>();
         body.put("text", text);
         body.put("gfm", true);
-        String project = com.gl4a.Gl4Application.get().getCurrentProjectPath();
-        if (project != null) {
-            body.put("project", project);
+        // The project of what's being written, from its screen; none for a group's item (#378)
+        if (mProjectPath != null) {
+            body.put("project", mProjectPath);
         }
-        mRendering = com.gl4a.ServiceFactory.get(
-                com.gl4a.gitlab.service.GitLabMarkdownService.class, false)
+        mRendering = com.gl4a.ServiceFactory.getAs(
+                com.gl4a.gitlab.service.GitLabMarkdownService.class, false, account())
                 .render(body)
                 .map(response -> {
                     com.gl4a.gitlab.model.GitLabMarkdownResult result = response.body();
@@ -295,9 +345,22 @@ public class MarkdownPreviewWebView extends WebView implements NestedScrollingCh
 
     /** Shows GitLab's HTML in the shared page. */
     private void showPage(String html) {
-        String base = com.gl4a.Gl4Application.get().getInstanceUrl() + "/";
-        loadDataWithBaseURL(base, MarkdownStyle.webViewPage(getContext(), html, PREVIEW_CSS),
-                "text/html", "utf-8", null);
+        // Links and pictures completed with the preview's account's server (#378)
+        String server = server();
+        if (server == null) return;
+        String base = server + "/";
+        // Its pictures at their own addresses, as a posted comment's (#378): GitLab sends
+        // them on a blank placeholder. Those on the server go through WebViewImages, signed
+        // in; others the web view loads itself, without sign-in
+        // Relative addresses made absolute in the shared step, so its videos show as tiles
+        // too (HtmlAddresses, #378)
+        // Both lazy, loaded as they come near the view: the preview scrolls itself
+        // A new rendering: its pictures get their own asking again (#378)
+        com.gl4a.utils.WebViewImages.loadPage(this, base, MarkdownStyle.webViewPage(getContext(),
+                        com.gl4a.utils.HtmlAddresses.absolute(
+                                com.gl4a.utils.HtmlAddresses.withImageSources(html, true), base),
+                        PREVIEW_CSS, server),
+                "text/html");
     }
 
     /** The text rendered in the app (showdown.js), when GitLab's rendering isn't available. */
@@ -312,12 +375,14 @@ public class MarkdownPreviewWebView extends WebView implements NestedScrollingCh
                         + "document.getElementById('content').innerHTML ="
                         + " converter.makeHtml(text);</script>",
                 PREVIEW_CSS);
-        loadDataWithBaseURL("file:///android_asset/", page, "text/html", "utf-8", null);
+        com.gl4a.utils.WebViewImages.loadPage(this, "file:///android_asset/", page, "text/html");
     }
 
     @Override
     protected void onDetachedFromWindow() {
         removeCallbacks(mRenderIfShown);
+        // Its pictures' pending asking again after a wait goes with it (#378)
+        com.gl4a.utils.WebViewImages.release(this);
         if (mRendering != null) {
             mRendering.dispose();
         }

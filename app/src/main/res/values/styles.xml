@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:android="http://schemas.android.com/apk/res/android">
+<resources xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Unread count badges (#280) -->
     <style name="CountBadge">
         <item name="android:layout_width">wrap_content</item>
@@ -24,17 +25,35 @@
         <item name="android:textColor">@android:color/black</item>
     </style>
 
+    <!-- The titles that were in Roboto Condensed up to 1.6.6 (list titles, page and item
+         header titles, section headings) are a little narrower than other text, as then
+         (#379). Android takes textScaleX from a view's style, not from its text appearance:
+         views use these as their style, and AppFonts.setTextAppearance carries it over -->
     <style name="TextAppearance.ItemTitle" parent="TextAppearance.AppCompat.Medium">
         <item name="android:textColor">?android:attr/textColorPrimary</item>
-        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+        <item name="android:textScaleX">0.92</item>
     </style>
 
     <style name="TextAppearance.HeaderTitle" parent="TextAppearance.AppCompat.Large">
-        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+        <item name="android:textScaleX">0.92</item>
+    </style>
+
+    <!-- The title in an item's header line (issue_header, ci_header), in Title's size -->
+    <style name="TextAppearance.ItemHeaderTitle" parent="TextAppearance.AppCompat.Title">
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+        <item name="android:textScaleX">0.92</item>
     </style>
 
     <style name="TextAppearance.CountHeaderItem" parent="TextAppearance.AppCompat.Large">
-        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+        <item name="android:textScaleX">0.92</item>
     </style>
 
     <style name="TextAppearance.Header" parent="TextAppearance.AppCompat.Body1">
@@ -67,6 +86,8 @@
         <item name="android:textSize">@dimen/abc_text_size_button_material</item>
         <!-- As written, as GitLab does (#292) -->
         <item name="android:textAllCaps">false</item>
+        <!-- Not a title: its full width, as before (#379) -->
+        <item name="android:textScaleX">1.0</item>
     </style>
 
     <style name="SelectableItem">
@@ -81,6 +102,8 @@
         <item name="android:paddingTop">6dp</item>
         <item name="android:paddingBottom">6dp</item>
         <item name="android:textAppearance">@style/TextAppearance.ItemTitle</item>
+        <!-- As its text appearance's title (#379) -->
+        <item name="android:textScaleX">0.92</item>
     </style>
 
     <style name="HeaderLabel">
@@ -90,7 +113,9 @@
         <item name="android:paddingRight">@dimen/content_padding</item>
         <item name="android:minHeight">48dp</item>
         <item name="android:gravity">center_vertical</item>
-        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+        <item name="android:textScaleX">0.92</item>
         <item name="android:textStyle">bold</item>
         <!-- Section names as written, in sentence case as GitLab writes them (#292) -->
         <item name="android:textAllCaps">false</item>
@@ -143,6 +168,9 @@
     <style name="OctoLab.TextButton" parent="Widget.MaterialComponents.Button.TextButton">
         <item name="android:textColor">@color/accent</item>
         <item name="iconTint">@color/accent</item>
+        <!-- In medium, as before, in GitLab Sans (#379) -->
+        <item name="android:fontFamily">@font/gitlab_sans_medium</item>
+        <item name="fontFamily">@font/gitlab_sans_medium</item>
     </style>
 
     <!-- Popup/overflow menu overlay — light mode uses light (white bg, dark text).
@@ -165,6 +193,15 @@
         <item name="colorControlHighlight">@color/theme_text_primary</item>
         <item name="actionMenuTextColor">@color/theme_text_primary</item>
         <item name="android:actionMenuTextColor">@color/theme_text_primary</item>
+    </style>
+
+    <!-- The app's toolbar (AppToolbar, #379): a title and a subtitle under it have the whole
+         height of the bar, with no margin above and below them, and the bar grows when they
+         need more, its buttons centred in it; at the usual sizes all is as before -->
+    <style name="Widget.OctoLab.Toolbar" parent="Widget.MaterialComponents.Toolbar">
+        <item name="titleMarginTop">0dp</item>
+        <item name="titleMarginBottom">0dp</item>
+        <item name="buttonGravity">center_vertical</item>
     </style>
 
     <style name="CardContainer">
@@ -195,6 +232,9 @@
     <style name="TabText" parent="TextAppearance.Design.Tab">
         <item name="android:textAllCaps">false</item>
         <item name="textAllCaps">false</item>
+        <!-- In medium, as before, in GitLab Sans (#379) -->
+        <item name="android:fontFamily">@font/gitlab_sans_medium</item>
+        <item name="fontFamily">@font/gitlab_sans_medium</item>
     </style>
 
     <!-- THE outlined badge: roles (#233) and the branch picker's default / protected (#298) -->
@@ -221,5 +261,83 @@
         <item name="android:gravity">center_vertical</item>
         <item name="android:paddingLeft">6dp</item>
         <item name="android:paddingRight">6dp</item>
+    </style>
+
+    <!-- GitLab Sans, GitLab's text font, in Material's type scale (#379): what Android styles
+         itself from these (the toolbar's title and subtitle, menus, the drawer, field hints)
+         in GitLab Sans, in medium where it was; sizes and spacing as before -->
+    <style name="TextAppearance.OctoLab.Headline6" parent="TextAppearance.MaterialComponents.Headline6">
+        <item name="android:fontFamily">@font/gitlab_sans_medium</item>
+        <item name="fontFamily">@font/gitlab_sans_medium</item>
+    </style>
+
+    <style name="TextAppearance.OctoLab.Subtitle1" parent="TextAppearance.MaterialComponents.Subtitle1">
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+    </style>
+
+    <style name="TextAppearance.OctoLab.Subtitle2" parent="TextAppearance.MaterialComponents.Subtitle2">
+        <item name="android:fontFamily">@font/gitlab_sans_medium</item>
+        <item name="fontFamily">@font/gitlab_sans_medium</item>
+    </style>
+
+    <style name="TextAppearance.OctoLab.Body1" parent="TextAppearance.MaterialComponents.Body1">
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+    </style>
+
+    <style name="TextAppearance.OctoLab.Body2" parent="TextAppearance.MaterialComponents.Body2">
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+    </style>
+
+    <style name="TextAppearance.OctoLab.Button" parent="TextAppearance.MaterialComponents.Button">
+        <item name="android:fontFamily">@font/gitlab_sans_medium</item>
+        <item name="fontFamily">@font/gitlab_sans_medium</item>
+    </style>
+
+    <style name="TextAppearance.OctoLab.Caption" parent="TextAppearance.MaterialComponents.Caption">
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+    </style>
+
+    <style name="TextAppearance.OctoLab.Overline" parent="TextAppearance.MaterialComponents.Overline">
+        <item name="android:fontFamily">@font/gitlab_sans</item>
+        <item name="fontFamily">@font/gitlab_sans</item>
+    </style>
+
+    <!-- The drawers' section names (Sort, Filter…), in medium as before, in GitLab Sans (#379):
+         Material sets a drawer's subheader appearance in code, which put the theme's regular
+         font back; only the font, so their size and colour stay as before -->
+    <style name="TextAppearance.OctoLab.DrawerSubheader" parent="">
+        <item name="android:fontFamily">@font/gitlab_sans_medium</item>
+        <item name="fontFamily">@font/gitlab_sans_medium</item>
+    </style>
+
+    <!-- Dialogs as before, their titles in medium as before, in GitLab Sans (#379) -->
+    <style name="OctoLab.AlertDialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+        <item name="android:windowTitleStyle">@style/OctoLab.DialogWindowTitle</item>
+    </style>
+
+    <style name="OctoLab.DialogWindowTitle" parent="RtlOverlay.DialogWindowTitle.AppCompat"
+        tools:ignore="PrivateResource">
+        <item name="android:fontFamily">@font/gitlab_sans_medium</item>
+        <item name="fontFamily">@font/gitlab_sans_medium</item>
+    </style>
+
+    <!-- A snackbar's action as before, in medium as before, in GitLab Sans (#379) -->
+    <style name="OctoLab.SnackbarButton" parent="Widget.MaterialComponents.Button.TextButton.Snackbar">
+        <item name="android:fontFamily">@font/gitlab_sans_medium</item>
+        <item name="fontFamily">@font/gitlab_sans_medium</item>
+    </style>
+
+    <!-- Settings' section titles, in medium as before, in GitLab Sans (#379): overrides
+         AndroidX Preference's style of that name, which its category layout names directly;
+         the same items as there, plus the font -->
+    <style name="PreferenceCategoryTitleTextStyle" tools:ignore="PrivateResource">
+        <item name="android:textAppearance">?attr/preferenceCategoryTitleTextAppearance</item>
+        <item name="android:textColor">?attr/preferenceCategoryTitleTextColor</item>
+        <item name="android:fontFamily">@font/gitlab_sans_medium</item>
+        <item name="fontFamily">@font/gitlab_sans_medium</item>
     </style>
 </resources>

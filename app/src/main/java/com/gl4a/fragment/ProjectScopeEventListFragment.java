@@ -46,6 +46,15 @@ public class ProjectScopeEventListFragment extends EventListFragment {
         mScope = getArguments().getString("scope", SCOPE_MEMBER);
     }
 
+    /**
+     * Activity's Your projects and Starred tabs: the type filter, Issues kept on the device
+     * (#377).
+     */
+    @Override
+    protected boolean usesActivityFilter() {
+        return true;
+    }
+
     // Starred's merged activity, built on its first page and paged from for the next (#315)
     private volatile List<GitLabEvent> mStarredEvents;
     private static final int PER_PAGE = 25;
@@ -104,11 +113,17 @@ public class ProjectScopeEventListFragment extends EventListFragment {
                         return page == 1 ? Single.just(Response.success(own))
                                 : loadFromMemberProjects(feed, page, bypassCache);
                     }
+                    // All GitLab sent counts as gone past, so your projects' events don't
+                    // repeat it; with Issues only those GitLab sent either way are shown, so a
+                    // page may show fewer, even none (#339, #377)
                     feed.shown(items);
-                    if (feed.ownNextPage > 0) return Single.just(Response.success(own));
+                    if (feed.ownNextPage > 0) {
+                        return Single.just(Response.success(ActivityFeedOptions.keptPage(own)));
+                    }
+                    List<GitLabEvent> kept = ActivityFeedOptions.kept(items);
                     // GitLab gives no more (20 at most): more from your projects on scroll (#339)
                     return Single.just(Response.success(new GitLabPage<GitLabEvent>(
-                            new ArrayList<>(items), page, page + 1, page + 1, items.size())));
+                            kept, page, page + 1, page + 1, kept.size())));
                 });
     }
 
@@ -232,6 +247,8 @@ public class ProjectScopeEventListFragment extends EventListFragment {
         // Pages in a row that found nothing to show
         int emptyPages;
         final Set<Long> waitingIds = new HashSet<>();
+        // A filter kept on the device (Issues, #377)
+        final boolean filtered = ActivityFeedOptions.filtersOnDevice();
 
         MemberFeed(boolean oldest) {
             this.oldest = oldest;
@@ -274,6 +291,8 @@ public class ProjectScopeEventListFragment extends EventListFragment {
                     source.bound = e.createdAt;
                 }
                 if (shownIds.contains(e.id) || waitingIds.contains(e.id)) continue;
+                // Only those the filter keeps; the others still move the project on (#377)
+                if (filtered && !ActivityFeedOptions.keeps(e)) continue;
                 // Only after the last one shown, so the list stays in order
                 if (last != null && e.createdAt != null && order(e.createdAt, last) < 0) continue;
                 waiting.add(e);
@@ -352,7 +371,10 @@ public class ProjectScopeEventListFragment extends EventListFragment {
                         List<GitLabEvent> merged = new ArrayList<>();
                         for (Object r : results) {
                             //noinspection unchecked
-                            merged.addAll((List<GitLabEvent>) r);
+                            // Only those a filter kept on the device keeps: each project's
+                            // 10 latest events of any kind, as GitLab can't filter issues sent
+                            // as work items (#377)
+                            merged.addAll(ActivityFeedOptions.kept((List<GitLabEvent>) r));
                         }
                         // Newest first, or oldest first as chosen (#336)
                         boolean oldest = ActivityFeedOptions.isOldestFirst();

@@ -2,7 +2,6 @@ package com.gl4a.gitlab.service;
 
 import com.gl4a.gitlab.model.GitLabDescriptionEditResponse;
 import com.gl4a.gitlab.model.GitLabDescriptionHtmlResponse;
-import com.gl4a.gitlab.model.GitLabGraphQLAwardEmojiMutationResponse;
 import com.gl4a.gitlab.model.GitLabGraphQLNoteAwardEmojiResponse;
 import com.gl4a.gitlab.model.GitLabGroupActivityResponse;
 import com.gl4a.gitlab.model.GitLabMergeRequestRefsResponse;
@@ -71,13 +70,5 @@ public interface GitLabGraphQLService {
 
     @POST("graphql")
     Single<Response<GitLabGraphQLNoteAwardEmojiResponse>> queryNoteAwardEmoji(
-            @Body Map<String, Object> body);
-
-    @POST("graphql")
-    Single<Response<GitLabGraphQLAwardEmojiMutationResponse>> awardEmojiAdd(
-            @Body Map<String, Object> body);
-
-    @POST("graphql")
-    Single<Response<GitLabGraphQLAwardEmojiMutationResponse>> awardEmojiRemove(
             @Body Map<String, Object> body);
 }

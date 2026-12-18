@@ -25,6 +25,13 @@ public final class LabelColors {
     // GitLab's query complexity limit (250 signed in) allows about 22 items: 25 failed whole,
     // so a full search page stayed grey
     private static final int BATCH = 20;
+    /**
+     * What one item's labels cost of GitLab's query complexity (an issue's 11, a merge
+     * request's 10), and the rest of the query, measured on gitlab.com: 20 issues (222) were
+     * refused whole signed out (200), and those labels stayed without colours (#378).
+     */
+    private static final int LABELS_COST = 11;
+    private static final int LABELS_BASE = 2;
 
     private LabelColors() {}
 
@@ -34,9 +41,11 @@ public final class LabelColors {
         for (GitLabIssue item : items) {
             if (item != null && item.id > 0 && lacksColours(item)) missing.add(item);
         }
-        for (int start = 0; start < missing.size(); start += BATCH) {
+        // As before signed in; fewer signed out, as GitLab takes (#378)
+        int perQuery = Math.min(BATCH, GraphQLLimits.aliasesPerQuery(LABELS_COST, LABELS_BASE));
+        for (int start = 0; start < missing.size(); start += perQuery) {
             try {
-                colour(missing.subList(start, Math.min(start + BATCH, missing.size())));
+                colour(missing.subList(start, Math.min(start + perQuery, missing.size())));
             } catch (Exception e) {
                 Log.d(Gl4Application.LOG_TAG, "Label colours unavailable", e);
             }

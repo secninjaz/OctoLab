@@ -259,9 +259,18 @@ public class NotificationAdapter extends
      * and, when not grouped by project, " · group/project" linking to it (#287).
      */
     private CharSequence actionLine(GitLabTodo todo) {
-        android.text.SpannableStringBuilder line =
-                new android.text.SpannableStringBuilder(formatActionText(todo, false).trim());
-        String reference = referenceText(todo);
+        // 1.6.6's wording for the actions it handled, GitLab's for the others (TodoActions,
+        // #377); the author has their own line in the feed row (#287)
+        android.text.SpannableStringBuilder line = new android.text.SpannableStringBuilder(
+                todo.listLine(com.gl4a.utils.Accounts.isMe(todo.author)).trim());
+        // The target in the line ("Issue #34", "MR !3"), or its reference alone where
+        // GitLab's sentence already says what it is ("approved your merge request !3")
+        String reference = todo.listTargetText();
+        if (reference.isEmpty() || line.toString().lastIndexOf(reference) < 0) {
+            String ref = todo.isCommit() || todo.target == null || todo.target.iid <= 0
+                    ? null : todo.reference();
+            reference = ref != null && !ref.isEmpty() ? ref : "";
+        }
         String targetUrl = todo.target != null && todo.target.webUrl != null
                 ? todo.target.webUrl
                 : todo.targetUrl != null ? todo.targetUrl.replaceFirst("#.*$", "") : null;
@@ -282,74 +291,6 @@ public class NotificationAdapter extends
             }
         }
         return line;
-    }
-
-    /** "Issue #243", "MR #12", or a commit's short SHA, as the action line names the target. */
-    private static String referenceText(GitLabTodo todo) {
-        String typeLabel = todo.isEpic() ? "Epic" : typeLabel(todo.targetType);
-        if (todo.isCommit() && todo.commitSha != null) {
-            return typeLabel + " " + todo.commitSha.substring(0, Math.min(8,
-                    todo.commitSha.length()));
-        }
-        return typeLabel.isEmpty() || todo.target == null || todo.target.iid <= 0 ? ""
-                : typeLabel + " " + todo.reference();
-    }
-
-    private static String typeLabel(String targetType) {
-        if ("Issue".equals(targetType) || "WorkItem".equals(targetType)) return "Issue";
-        if ("MergeRequest".equals(targetType)) return "MR";
-        if ("Commit".equals(targetType)) return "Commit";
-        if ("Epic".equals(targetType)) return "Epic";
-        return "";
-    }
-
-    /** Formats the action line matching GitLab web: "Jay mentioned you in Issue #34" */
-    private String formatActionText(com.gl4a.gitlab.model.GitLabTodo todo, boolean withAuthor) {
-        // The author has their own line in the feed row (#287)
-        String authorName = withAuthor && todo.author != null
-                ? com.gl4a.utils.ApiHelpers.getUserDisplayName(mContext, todo.author) : "";
-
-        String targetType = todo.targetType;
-        // Only a known target is named; GitLab's own to-dos (e.g. Duo access) have none and
-        // were labelled "Issue" (#212)
-        String typeLabel = "";
-        if ("Issue".equals(targetType) || "WorkItem".equals(targetType)) typeLabel = "Issue";
-        else if ("MergeRequest".equals(targetType)) typeLabel = "MR";
-        else if ("Commit".equals(targetType)) typeLabel = "Commit";
-        else if ("Epic".equals(targetType)) typeLabel = "Epic";
-        // An epic as a group's work item reads as one too (#312)
-        if (todo.isEpic()) typeLabel = "Epic";
-
-        // As GitLab writes it: "#12", "!3", "&5" (#312)
-        String iidPart = (todo.target != null && todo.target.iid > 0)
-                ? " " + todo.reference() : "";
-        if (todo.isCommit() && todo.commitSha != null) {
-            iidPart = " " + todo.commitSha.substring(0, Math.min(8, todo.commitSha.length()));
-        }
-
-        String action = todo.actionName != null ? todo.actionName : "";
-        String verb;
-        switch (action) {
-            case "mentioned":           verb = "mentioned you in";       break;
-            case "directly_addressed":  verb = "mentioned you in";       break;
-            case "assigned":            verb = "assigned you to";        break;
-            case "review_requested":    verb = "requested your review on"; break;
-            // A participating comment (#267, #280); GitLab's to-dos have no such action
-            case "commented":           verb = "commented on";           break;
-            case "approval_required":   verb = "requested your approval on"; break;
-            case "build_failed":
-                return "Build failed on " + typeLabel + iidPart;
-            case "unmergeable":
-                return typeLabel + iidPart + " cannot be merged";
-            case "marked":
-                return authorName + " marked " + typeLabel + iidPart + " as a to-do";
-            case "merge_train_removed":
-                return typeLabel + iidPart + " was removed from the merge train";
-            default:
-                verb = action.replace('_', ' ');
-        }
-        String target = typeLabel.isEmpty() ? "" : " " + typeLabel + iidPart;
-        return (authorName + " " + verb + target).trim();
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder implements View.OnClickListener,
@@ -385,7 +326,7 @@ public class NotificationAdapter extends
             if (ivGravatar != null) {
                 ivGravatar.setOnClickListener(this);
                 // Links in the action line; the rest of the row still opens the item
-                tvTitle.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+                tvTitle.setMovementMethod(com.gl4a.widget.RowLinkMovementMethod.getInstance());
                 tvTitle.setClickable(false);
                 tvTitle.setLongClickable(false);
                 tvTitle.setFocusable(false);

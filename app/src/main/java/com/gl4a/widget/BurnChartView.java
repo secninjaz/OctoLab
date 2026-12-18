@@ -81,6 +81,8 @@ public class BurnChartView extends View {
         mAxisPaint.setAlpha(96);
         mTextPaint.setColor(secondary);
         mTextPaint.setTextSize(11 * context.getResources().getDisplayMetrics().scaledDensity);
+        // In GitLab Sans, as the app's text (#379)
+        mTextPaint.setTypeface(com.gl4a.utils.AppFonts.text(context));
     }
 
     /** GitLab's burnup data for a milestone from {@code start} to {@code due} ("yyyy-MM-dd"). */

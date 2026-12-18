@@ -325,6 +325,9 @@ public class IssueEditActivity extends BasePagerActivity implements
 
         MarkdownPreviewWebView preview = findViewById(R.id.preview);
         preview.setEditText(mDescView);
+        // Formatted against the issue's project, never another screen's (#378)
+        preview.setProjectPath(com.gl4a.utils.ApiHelpers.markdownProjectPath(null, mRepoOwner,
+                mRepoName));
 
         findViewById(R.id.milestone_container).setOnClickListener(this);
         findViewById(R.id.assignee_container).setOnClickListener(this);

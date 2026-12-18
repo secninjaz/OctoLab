@@ -45,7 +45,9 @@ public class ContributorAdapter extends RootAdapter<GitLabContributor, Contribut
             synchronized (mShownEmails) {
                 mShownEmails.add(email);
             }
-            com.gl4a.utils.GitAuthorLookups.request(email, mProjectId, this);
+            // As the account of the screen it's shown on, bound on the main thread (#378)
+            com.gl4a.utils.GitAuthorLookups.request(email, mProjectId, this,
+                    com.gl4a.utils.ScreenAccount.loginOf(mContext));
         }
         holder.tvTitle.setText(contributor.name() != null ? contributor.name() : "");
         int contributions = contributor.commits();

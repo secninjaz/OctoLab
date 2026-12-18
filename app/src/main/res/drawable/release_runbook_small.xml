@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "book" icon from gitlab-org/gitlab-svgs (MIT), as on GitLab web's release assets (Runbooks) (#386) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- A margin around GitLab's 16-unit icon, as milestone and comments -->
+    <group
+        android:translateX="2"
+        android:translateY="2">
+        <path
+            android:fillColor="#99343434"
+            android:fillType="evenOdd"
+            android:pathData="M 2.25 2 a 2 2 0 0 1 2 -2 H 13 a 0.75 0.75 0 0 1 0.75 0.75 v 10.5 A 0.75 0.75 0 0 1 13 12 H 7.5 v 1.5 H 13 a 0.75 0.75 0 0 1 0 1.5 H 7.5 v 1 H 6 v -1 H 4.5 a 2.25 2.25 0 0 1 -2.25 -2.25 V 2 Z M 6 13.5 V 12 H 4.5 a 0.75 0.75 0 0 0 0 1.5 H 6 Z m 6.25 -12 v 9 H 4.5 c -0.263 0 -0.515 0.045 -0.75 0.128 V 2 a 0.5 0.5 0 0 1 0.5 -0.5 h 8 Z" />
+    </group>
+</vector>

@@ -18,7 +18,8 @@ public final class ProjectPaths {
     }
 
     private static String key(long projectId) {
-        return Gl4Application.get().getInstanceUrl() + "|" + projectId;
+        // The server its lookups are made on (#378)
+        return com.gl4a.ServiceFactory.currentServer() + "|" + projectId;
     }
 
     @Nullable

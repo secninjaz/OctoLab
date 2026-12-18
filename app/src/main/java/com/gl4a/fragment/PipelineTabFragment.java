@@ -21,6 +21,7 @@ import com.gl4a.activities.PipelineActivity;
 import com.gl4a.activities.UserActivity;
 import com.gl4a.resolver.CiLinks;
 import com.gl4a.utils.ApiHelpers;
+import com.gl4a.utils.AppFonts;
 import com.gl4a.utils.AvatarHandler;
 import com.gl4a.utils.CiStatus;
 import com.gl4a.utils.IntentUtils;
@@ -482,7 +483,8 @@ public class PipelineTabFragment extends LoadingListFragmentBase {
     private void bindBadges(View view, Pipelines.Pipeline p) {
         LinearLayout badges = view.findViewById(R.id.badges);
         badges.removeAllViews();
-        addBadge(badges, "schedule".equals(p.source), R.string.pipeline_badge_scheduled,
+        addBadge(badges, com.gl4a.utils.PipelineSources.isSchedule(p.source),
+                R.string.pipeline_badge_scheduled,
                 CiStatus.Variant.INFO);
         addBadge(badges, p.trigger, R.string.pipeline_badge_trigger, CiStatus.Variant.INFO);
         addBadge(badges, p.child, R.string.pipeline_badge_child, CiStatus.Variant.INFO);
@@ -512,7 +514,8 @@ public class PipelineTabFragment extends LoadingListFragmentBase {
             CiStatus.Variant variant) {
         if (!shown) return;
         TextView badge = new TextView(badges.getContext());
-        badge.setTextAppearance(R.style.TextAppearance_VerySmall);
+        // In GitLab Sans, as the rest of the app (#379)
+        AppFonts.setTextAppearance(badge, R.style.TextAppearance_VerySmall);
         CiStatus.bindBadge(badge, getString(text), variant);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

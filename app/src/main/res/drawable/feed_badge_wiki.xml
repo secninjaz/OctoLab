@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "book" icon from gitlab-org/gitlab-svgs (MIT), GitLab's wiki icon, for a wiki page
+     (#377): on the feed's type badge, tinted by it, with the margin the others have. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <group
+        android:translateX="2"
+        android:translateY="2">
+    <path
+        android:fillColor="#99343434"
+        android:fillType="evenOdd"
+        android:pathData="M2.25 2 a2 2 0 0 1 2 -2 H13 a0.75 0.75 0 0 1 0.75 0.75 v10.5 A0.75 0.75 0 0 1 13 12 H7.5 v1.5 H13 a0.75 0.75 0 0 1 0 1.5 H7.5 v1 H6 v-1 H4.5 a2.25 2.25 0 0 1 -2.25 -2.25 V2 ZM6 13.5 V12 H4.5 a0.75 0.75 0 0 0 0 1.5 H6 Zm6.25 -12 v9 H4.5 c-0.263 0 -0.515 0.045 -0.75 0.128 V2 a0.5 0.5 0 0 1 0.5 -0.5 h8 Z" />
+    </group>
+</vector>

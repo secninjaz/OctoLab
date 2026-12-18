@@ -336,7 +336,8 @@ public final class Participation {
                 }
                 newest = Math.max(newest, event.id);
                 if (event.note == null || event.note.noteableIid <= 0) continue;
-                if ("Issue".equals(event.note.noteableType)) {
+                // Also a work item, as GitLab may name an issue (#376)
+                if (TargetTypes.isIssue(event.note.noteableType)) {
                     refs.add("issue:" + event.projectId + ":" + event.note.noteableIid);
                 } else if ("MergeRequest".equals(event.note.noteableType)) {
                     refs.add("mr:" + event.projectId + ":" + event.note.noteableIid);

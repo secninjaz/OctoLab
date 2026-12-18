@@ -28,6 +28,7 @@ import com.gl4a.gitlab.model.GitLabSnippet;
 import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.StringUtils;
+import com.gl4a.utils.VisibilityLevels;
 
 import java.util.Map;
 
@@ -69,7 +70,8 @@ public class GistAdapter extends RootAdapter<GitLabSnippet, GistAdapter.ViewHold
 
         Map<?, ?> files = snippet.files();
         holder.tvFiles.setText(String.valueOf(files != null ? files.size() : 1));
-        holder.tvPrivate.setVisibility(snippet.isPublic() ? View.GONE : View.VISIBLE);
+        // Internal or private, with GitLab's icon, from the one shared helper (#383)
+        VisibilityLevels.bindLabel(holder.tvPrivate, snippet.visibility, false);
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {

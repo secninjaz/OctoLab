@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-
+<!-- A release's asset (#386): as compact as the app's other list rows, at least a touch
+     target tall; a long name wraps -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
-    android:minHeight="72dp"
+    android:minHeight="?attr/listPreferredItemHeightSmall"
     android:orientation="horizontal"
-    android:padding="@dimen/content_padding">
+    android:paddingBottom="8dp"
+    android:paddingLeft="@dimen/content_padding"
+    android:paddingRight="@dimen/content_padding"
+    android:paddingTop="8dp">
 
     <LinearLayout
         android:layout_width="0dp"
@@ -17,12 +21,31 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tv_title"
+        <!-- GitLab's icon for its kind, with the name's first line when the name wraps, as
+             the app's milestone rows -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textAppearance="@style/TextAppearance.ItemTitle"
-            tools:text="filename" />
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/iv_kind"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:layout_marginRight="8dp"
+                android:importantForAccessibility="no"
+                tools:src="@drawable/release_package_small" />
+
+            <TextView
+                android:id="@+id/tv_title"
+                style="@style/TextAppearance.ItemTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                tools:text="filename" />
+
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tv_desc"

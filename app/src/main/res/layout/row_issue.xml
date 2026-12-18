@@ -17,21 +17,8 @@
         android:layout_marginLeft="8dp"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tv_milestone"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="4dp"
-            android:drawableLeft="@drawable/milestone_small"
-            android:drawablePadding="4dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:maxWidth="80dp"
-            android:textAppearance="@style/TextAppearance.VerySmall"
-            android:visibility="gone"
-            tools:text="v2.10.3"
-            tools:visibility="visible" />
-
+        <!-- Only counts here; the milestone and due date are on the number's line, as
+             GitLab web's lists (#382) -->
         <!-- A project's merge request's pipeline status (#351), before the comment count, as
              GitLab's list; no taller than the count's line -->
         <LinearLayout
@@ -109,6 +96,7 @@
 
     <TextView
         android:id="@+id/tv_desc"
+        style="@style/TextAppearance.ItemTitle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_below="@id/username_and_date"
@@ -116,7 +104,6 @@
         android:layout_toRightOf="@id/iv_gravatar"
         android:ellipsize="end"
         android:maxLines="2"
-        android:textAppearance="@style/TextAppearance.ItemTitle"
         tools:text="Long issue title that is supposed to wrap in the layout preview." />
 
     <TextView

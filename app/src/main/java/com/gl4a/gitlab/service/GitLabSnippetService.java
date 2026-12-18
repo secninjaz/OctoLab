@@ -79,10 +79,4 @@ public interface GitLabSnippetService {
     @DELETE("snippets/{id}")
     Single<Response<Void>> deleteSnippet(@Path("id") long snippetId);
 
-    @GET("users/{userId}/snippets")
-    Single<Response<List<GitLabSnippet>>> getUserSnippets(
-            @Path("userId") long userId,
-            @Query("page") int page,
-            @Query("per_page") int perPage
-    );
 }

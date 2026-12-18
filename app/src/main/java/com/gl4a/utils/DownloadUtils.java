@@ -34,7 +34,10 @@ public class DownloadUtils {
         // Asset URLs (GitLab Generic Packages registry) support PRIVATE-TOKEN directly.
         // The packages API URL returns the file with Content-Length in one request — no redirect.
         // DownloadManager with PRIVATE-TOKEN header handles this correctly.
-        String url = asset.browserDownloadUrl();
+        // A link to another site is downloaded from there, without the token: its GitLab
+        // permalink (direct_asset_url) only sends on to it (#378)
+        String url = asset.url != null && !TokenScope.isOnServer(asset.url, activity.screenServer())
+                ? asset.url : asset.browserDownloadUrl();
         if (url == null) return;
         handleDownloadPermissionCheck(activity, () ->
             enqueueDownload(activity, android.net.Uri.parse(url),
@@ -56,6 +59,8 @@ public class DownloadUtils {
     public static void enqueueAuthenticatedDownload(final BaseActivity activity,
             final String url, final String fileName, final String mimeType,
             @androidx.annotation.Nullable final Runnable afterEnqueue) {
+        // No address while a screen closes for a gone account: nothing is downloaded (#378)
+        if (url == null) return;
         handleDownloadPermissionCheck(activity, () -> {
             enqueueDownload(activity, Uri.parse(url), fileName, null, mimeType, null, false,
                     true /* addAuthHeader */);
@@ -66,11 +71,29 @@ public class DownloadUtils {
         });
     }
 
-    /** The API link to a repository file's content, which works with the account token. */
-    public static String repositoryFileUrl(long projectId, String path, String ref) {
-        return Gl4Application.get().getApiBaseUrl() + "projects/" + projectId
+    /**
+     * The API link to a repository file's content, which works with the account token, on the
+     * server of {@code login}, the screen's account (#378): the project id is that server's.
+     * Null for a screen whose account is gone: nothing is built on another account's server
+     * (ScreenAccount.serverFor).
+     */
+    @androidx.annotation.Nullable
+    public static String repositoryFileUrl(@androidx.annotation.Nullable String login,
+            long projectId, String path, String ref) {
+        String server = com.gl4a.utils.ScreenAccount.serverFor(login);
+        if (server == null) return null;
+        return server + "/api/v4/projects/" + projectId
                 + "/repository/files/" + Uri.encode(path) + "/raw?ref="
                 + Uri.encode(ref != null ? ref : "HEAD");
+    }
+
+    /**
+     * The server a download is signed in on: {@code login}'s (ScreenAccount.serverFor); none
+     * without an account, as there's no sign-in to send (#378).
+     */
+    @androidx.annotation.Nullable
+    private static String serverOf(@androidx.annotation.Nullable String login) {
+        return login != null ? ScreenAccount.serverFor(login) : null;
     }
 
     private static void handleDownloadPermissionCheck(final BaseActivity activity, Runnable func) {
@@ -93,6 +116,33 @@ public class DownloadUtils {
     private static void enqueueDownload(Context context, Uri uri, String fileName,
             String description, String mimeType, String mediaType,
             boolean wifiOnly, boolean addAuthHeader) {
+        // As the account of the screen it's started on, taken now (#378)
+        final String login = ScreenAccount.loginOf(context);
+        // A screen whose account is gone sends nothing
+        if (AccountScope.isNone(login)) return;
+        if (!addAuthHeader || !TokenScope.isOnServer(uri.toString(), serverOf(login))) {
+            enqueueResolved(context, uri, fileName, description, mimeType, mediaType, wifiOnly,
+                    false, null);
+            return;
+        }
+        // The download manager sends its headers on every redirect: GitLab's redirects are
+        // followed first, and the token only goes with an address on the server (#378)
+        final Context app = context.getApplicationContext();
+        io.reactivex.Single.fromCallable(() -> DownloadAddress.resolve(uri.toString(), login))
+                .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+                .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                .subscribe(resolved -> enqueueResolved(app, Uri.parse(resolved.url), fileName,
+                                description, mimeType, mediaType, wifiOnly, resolved.onServer,
+                                login),
+                        // Never without the token from the server: it could only fail later
+                        error -> android.widget.Toast.makeText(app,
+                                R.string.load_failure_explanation,
+                                android.widget.Toast.LENGTH_LONG).show());
+    }
+
+    private static void enqueueResolved(Context context, Uri uri, String fileName,
+            String description, String mimeType, String mediaType,
+            boolean wifiOnly, boolean addAuthHeader, @androidx.annotation.Nullable String login) {
         final DownloadManager dm = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
         DownloadManager.Request request = new DownloadManager.Request(uri)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
@@ -103,12 +153,13 @@ public class DownloadUtils {
         if (mediaType != null) {
             request.addRequestHeader("Accept", mediaType);
         }
-        final String token = Gl4Application.get().getAuthToken();
-        if (addAuthHeader && token != null) {
-            // The token in the header its kind needs (#70)
-            String tokenType = Gl4Application.get().getAuthTokenType();
-            request.addRequestHeader(AccountAuth.headerName(tokenType),
-                    AccountAuth.headerValue(token, tokenType));
+        // Only the screen's account's, and only to its own server: a release's link can be on
+        // another site (#378); in the header its kind needs (#70)
+        if (addAuthHeader && TokenScope.isOnServer(uri.toString(), serverOf(login))) {
+            for (java.util.Map.Entry<String, String> header
+                    : AccountAuth.storedHeaders(login).entrySet()) {
+                request.addRequestHeader(header.getKey(), header.getValue());
+            }
         }
         if (mimeType != null) {
             request.setMimeType(mimeType);
@@ -137,9 +188,13 @@ public class DownloadUtils {
         final Request.Builder requestBuilder = new Request.Builder()
                 .url(asset.browserDownloadUrl())
                 .header("Accept", "application/octet-stream");
-        final String token = Gl4Application.get().getAuthToken();
-        if (token != null) {
-            AccountAuth.apply(requestBuilder, token, Gl4Application.get().getAuthTokenType());
+        // The screen's account's, only to its own server (#378)
+        final String login = ScreenAccount.loginOf(context);
+        final String server = serverOf(login);
+        if (server != null) {
+            AccountAuth.grant(requestBuilder, server,
+                    Gl4Application.get().getTokenForLogin(login),
+                    Gl4Application.get().getTokenTypeForLogin(login));
         }
 
         final Handler handler = new Handler(Looper.getMainLooper());

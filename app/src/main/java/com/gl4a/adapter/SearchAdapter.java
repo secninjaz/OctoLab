@@ -6,7 +6,6 @@ import com.gl4a.gitlab.model.GitLabSearchResult;
 import com.gl4a.gitlab.model.GitLabUser;
 
 import android.content.Context;
-import android.graphics.Typeface;
 import androidx.recyclerview.widget.RecyclerView;
 import android.text.SpannableStringBuilder;
 import android.text.style.StyleSpan;
@@ -20,6 +19,7 @@ import androidx.annotation.StringRes;
 import com.gl4a.R;
 import com.gl4a.fragment.SearchFragment;
 import com.gl4a.utils.ApiHelpers;
+import com.gl4a.utils.AppFonts;
 
 import java.util.List;
 
@@ -196,7 +196,7 @@ public class SearchAdapter extends RootAdapter<Object, RecyclerView.ViewHolder> 
                     tvMatch.setText(builder);
                     tvMatch.setTag(result);
                     tvMatch.setTag(R.id.search_match_index, i);
-                    tvMatch.setTypeface(Typeface.MONOSPACE);
+                    AppFonts.setMonospace(tvMatch);
                     row.setVisibility(View.VISIBLE);
                 }
                 for (int i = matches.size(); i < holder.matchesContainer.getChildCount(); i++) {

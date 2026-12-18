@@ -95,7 +95,24 @@ public final class TimelineEvents {
      */
     private static void addMergeRequests(Map<Long, List<GitLabComment.EventInfo>> byId) {
         if (byId.isEmpty()) return;
-        List<Long> ids = new ArrayList<>(byId.keySet());
+        List<Long> all = new ArrayList<>(byId.keySet());
+        // As many as GitLab takes in one query: all of them, but for an item closed by more
+        // than 41 merge requests (33 signed out), which GitLab would refuse whole (#378)
+        int perQuery = GraphQLLimits.aliasesPerQuery(MERGE_REQUEST_COST, MERGE_REQUEST_BASE);
+        for (int start = 0; start < all.size(); start += perQuery) {
+            addMergeRequests(byId, all.subList(start, Math.min(start + perQuery, all.size())));
+        }
+    }
+
+    /**
+     * What one merge request costs of GitLab's query complexity, and the rest of the query,
+     * measured on gitlab.com.
+     */
+    private static final int MERGE_REQUEST_COST = 6;
+    private static final int MERGE_REQUEST_BASE = 2;
+
+    private static void addMergeRequests(Map<Long, List<GitLabComment.EventInfo>> byId,
+            List<Long> ids) {
         StringBuilder query = new StringBuilder("query {");
         for (int i = 0; i < ids.size(); i++) {
             query.append(" m").append(i).append(": mergeRequest(id: \"gid://gitlab/MergeRequest/")

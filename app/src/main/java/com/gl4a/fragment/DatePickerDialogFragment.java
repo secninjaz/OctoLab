@@ -83,15 +83,19 @@ public class DatePickerDialogFragment extends DialogFragment
         super.onStart();
         // The platform's date picker doesn't take the app's dialog button style: its OK,
         // Cancel and Unset were near-white on the light theme. In the app's accent, as the
-        // app's text buttons (OctoLab.TextButton) (#360)
+        // app's text buttons (OctoLab.TextButton) (#360), and in their medium font (#379)
         if (getDialog() instanceof android.app.AlertDialog) {
             android.app.AlertDialog dialog = (android.app.AlertDialog) getDialog();
             int accent = androidx.core.content.ContextCompat.getColor(requireContext(),
                     R.color.accent);
+            android.graphics.Typeface medium = com.gl4a.utils.AppFonts.medium(requireContext());
             for (int which : new int[] { DialogInterface.BUTTON_POSITIVE,
                     DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_NEUTRAL }) {
                 android.widget.Button button = dialog.getButton(which);
-                if (button != null) button.setTextColor(accent);
+                if (button != null) {
+                    button.setTextColor(accent);
+                    button.setTypeface(medium);
+                }
             }
         }
     }

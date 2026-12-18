@@ -230,6 +230,12 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
         mReactButton.setOnClickListener(callback != null ? this : null);
     }
 
+    /** Shows or hides the add-reaction button as the callback now allows (#378). */
+    public void refreshReactButton() {
+        mReactButton.setVisibility(Gl4Application.get().isAuthorized() && mCallback != null
+                && mCallback.canAddReaction() ? View.VISIBLE : View.GONE);
+    }
+
     public void setAddReactionPopupMenu(@MenuRes int menuResId) {
         mAddReactionMenuResId = menuResId;
     }
@@ -286,8 +292,7 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
             toggleReaction(view == mPlusOneView ? GitLabReaction.CONTENT_PLUS_ONE
                             : GitLabReaction.CONTENT_MINUS_ONE, null,
                     new ArrayList<>(details), mCallback, mReferenceItem, mDetailsCache)
-                    .subscribe(result -> { }, error -> Log.d(Gl4Application.LOG_TAG,
-                            "Adding reaction failed", error));
+                    .subscribe(result -> { }, error -> showFailure(error, true));
             return;
         }
         for (int i = 0; i < REACTION_VIEW_IDS.length; i++) {
@@ -377,7 +382,7 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
             Long id = currentReaction != null ? currentReaction.id() : null;
             toggleReaction(mContent, id, mLastKnownDetails, mCallback, mItem, mDetailsCache)
                     .subscribe(result -> dismiss(), error -> {
-                        Log.d(Gl4Application.LOG_TAG, "Toggling reaction failed", error);
+                        showFailure(error, id == null);
                         dismiss();
                     });
         }
@@ -526,16 +531,34 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
         final Object key = item.getCacheKey();
         return callback.loadReactionDetails(item, false)
                 .compose(RxUtils::doInBackground)
-                .compose(RxUtils.sortList((lhs, rhs) -> {
-                    int result = lhs.content().compareTo(rhs.content());
-                    if (result == 0) {
-                        // createdAt() is nullable — guard before comparing
-                        java.util.Date l = lhs.createdAt(), r = rhs.createdAt();
-                        if (l != null && r != null) result = r.compareTo(l);
-                    }
-                    return result;
-                }))
+                .compose(RxUtils.sortList(DETAILS_ORDER))
                 .doOnSuccess(reactions -> cache.putReactions(key, item, reactions));
+    }
+
+    /** The order the cache keeps who reacted in: by reaction, newest first. */
+    private static final java.util.Comparator<GitLabReaction> DETAILS_ORDER = (lhs, rhs) -> {
+        int result = lhs.content().compareTo(rhs.content());
+        if (result == 0) {
+            // createdAt() is nullable — guard before comparing
+            java.util.Date l = lhs.createdAt(), r = rhs.createdAt();
+            if (l != null && r != null) result = r.compareTo(l);
+        }
+        return result;
+    };
+
+    /**
+     * Keeps {@code reactions} loaded elsewhere (a comment row's own request) for {@code key},
+     * in the cache's order, unless the cache has an entry already, which is as new or newer,
+     * e.g. after a reaction was added meanwhile, or when the cache was cleared since it was
+     * asked ({@code askedInGeneration}, {@link ReactionDetailsCache#generation}) (#378).
+     */
+    public static void keepIfAbsent(ReactionDetailsCache cache, int askedInGeneration,
+            Object key, Item item, List<GitLabReaction> reactions) {
+        // Asked before the cache was cleared (a reload): older than what comes now (#378)
+        if (askedInGeneration != cache.generation() || cache.hasEntryFor(key)) return;
+        List<GitLabReaction> sorted = new ArrayList<>(reactions);
+        java.util.Collections.sort(sorted, DETAILS_ORDER);
+        cache.putReactions(key, item, sorted);
     }
 
     private static Single<Optional<GitLabReaction>> toggleReaction(String content, Long id,
@@ -684,8 +707,24 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
                         } else {
                             mUserOwnReactions.remove(content);
                         }
-                    }, error -> Log.d(Gl4Application.LOG_TAG, "Changing reaction failed", error));
+                    }, error -> showFailure(error, id == null));
         }
+    }
+
+    /**
+     * A reaction GitLab didn't add or remove: said so, with GitLab's reason where it gave one,
+     * instead of nothing happening (#378). A second tap on one under way isn't a failure.
+     */
+    static void showFailure(Throwable error, boolean adding) {
+        Log.d(Gl4Application.LOG_TAG, "Changing reaction failed", error);
+        if (error instanceof com.gl4a.utils.GraphQLReactions.AlreadySent) return;
+        Context context = Gl4Application.get();
+        String what = context.getString(adding ? R.string.add_reaction_error
+                : R.string.remove_reaction_error);
+        String reason = error instanceof com.gl4a.ApiRequestException
+                ? ((com.gl4a.ApiRequestException) error).getGitLabReason() : null;
+        android.widget.Toast.makeText(context, reason != null ? what + ": " + reason : what,
+                android.widget.Toast.LENGTH_LONG).show();
     }
 
     public static class ReactionDetailsCache {
@@ -708,10 +747,27 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
 
         public void clear() {
             mMap.clear();
+            mGeneration++;
+        }
+
+        // Bumped by each clear (a reload), so an answer asked before it isn't kept after it
+        private int mGeneration;
+
+        /** Which clearing of the cache an answer was asked in (#378). */
+        public int generation() {
+            return mGeneration;
         }
 
         public boolean hasEntryFor(Item item) {
             return mMap.containsKey(item.getCacheKey());
+        }
+
+        public boolean hasEntryFor(Object key) {
+            return mMap.containsKey(key);
+        }
+
+        public List<GitLabReaction> getReactions(Object key) {
+            return mMap.get(key);
         }
 
         public List<GitLabReaction> getReactions(Item item) {

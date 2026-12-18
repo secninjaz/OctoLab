@@ -424,12 +424,16 @@ public final class Milestones {
                 if (message != null) {
                     raw.append(message).append('\n');
                     if (messages.length() > 0) messages.append("; ");
-                    // GitLab's words, without the names it quotes (paths, titles)
-                    messages.append(String.valueOf(message)
-                            .replaceAll("\"[^\"]*\"|'[^']*'", "\u2026"));
+                    // GitLab's words, without the names it quotes (paths, titles), as every
+                    // GraphQL error is logged (#378)
+                    messages.append(GraphQLErrors.loggable(String.valueOf(message)));
                 }
             }
-            DebugLogger.get().log(Gl4Application.LOG_TAG, what + ": GitLab answered " + messages);
+            // Debug builds log every GraphQL error already (DebugLoggingInterceptor): once
+            if (!com.gl4a.BuildConfig.DEBUG) {
+                DebugLogger.get().log(Gl4Application.LOG_TAG,
+                        what + ": GitLab answered " + messages);
+            }
         }
         Object data = payload != null ? payload.get("data") : null;
         if (!response.isSuccessful() || !(data instanceof Map)) {
@@ -485,10 +489,14 @@ public final class Milestones {
         public final GitLabMilestone milestone;
         /** The sections' first pages by key ({@link #SECTION_KEYS}). */
         public final Map<String, ItemsPage> sections;
-        /** The first {@link #ITEMS_FOR_PEOPLE_AND_LABELS} work items, with labels and assignees. */
+        /** The first {@link #PEOPLE_AND_LABELS_FIRST} work items, with labels and assignees. */
         public final ItemsPage items;
         /** GitLab's burnup data; null when GitLab has none (Free, no dates, an error). */
         @Nullable public final List<BurnPoint> burnup;
+        // Participants' and Labels' work items read so far, one for both tabs, so a page read
+        // for one is never asked again for the other (#374); kept with the page's data, so
+        // turning the phone or coming back to the tab keeps what was scrolled to (#377)
+        @Nullable private ItemsSoFar mItemsSoFar;
 
         PageData(GitLabMilestone milestone, Map<String, ItemsPage> sections, ItemsPage items,
                 @Nullable List<BurnPoint> burnup) {
@@ -496,6 +504,137 @@ public final class Milestones {
             this.sections = sections;
             this.items = items;
             this.burnup = burnup;
+        }
+
+        /**
+         * Participants' and Labels' work items read so far, the same for both tabs; at first,
+         * the page's {@link #items}. Main thread.
+         */
+        public ItemsSoFar itemsSoFar() {
+            if (mItemsSoFar == null) mItemsSoFar = new ItemsSoFar(items);
+            return mItemsSoFar;
+        }
+    }
+
+    /**
+     * Participants' or Labels' work items read so far: the page's first
+     * {@link #PEOPLE_AND_LABELS_FIRST}, then a page of {@link #PEOPLE_AND_LABELS_PAGE_SIZE}
+     * each time the list is scrolled to its end, up to {@link #MAX_PEOPLE_AND_LABELS_ITEMS}.
+     * One for both tabs: a page is asked once, by whichever tab gets to its end first, and
+     * both show it (#374). Main thread.
+     */
+    public static final class ItemsSoFar {
+        /** Told when work items were added or a page asked for ended without them. */
+        public interface Listener {
+            void onItemsChanged();
+        }
+
+        public final List<GitLabIssue> items = new ArrayList<>();
+        /** GitLab's count of the milestone's work items. */
+        private int mTotal;
+        @Nullable private String mCursor;
+        // A page asked for by either tab: the other one waits for it instead of asking too
+        private boolean mLoading;
+        // The page asked for last failed: asked again only when the end of the list is
+        // reached again or "Try again" tapped, not by itself (#374)
+        private boolean mFailed;
+        private final List<Listener> mListeners = new ArrayList<>();
+
+        public ItemsSoFar(ItemsPage first) {
+            items.addAll(first.items);
+            mTotal = first.total;
+            mCursor = first.nextCursor;
+        }
+
+        public void addListener(Listener listener) {
+            if (!mListeners.contains(listener)) mListeners.add(listener);
+        }
+
+        public void removeListener(Listener listener) {
+            mListeners.remove(listener);
+        }
+
+        /**
+         * The next page is to be asked for, from {@link #cursor()}: false when either tab is
+         * asking for it already, or there's none. Tells no one: what's shown stays the same,
+         * but for a failed page asked for again, whose "Try again" turns to the spinner.
+         */
+        public boolean startLoading() {
+            if (mLoading || !canLoadMore()) return false;
+            mLoading = true;
+            if (mFailed) {
+                // Asked for again: the end's spinner in place of "Try again" (#374)
+                mFailed = false;
+                notifyChanged();
+            }
+            return true;
+        }
+
+        /** The page asked for failed: the same page is asked for again when retried. */
+        public void fail() {
+            mLoading = false;
+            mFailed = true;
+            notifyChanged();
+        }
+
+        /** Whether the page asked for last failed (and isn't being asked for again). */
+        public boolean failed() {
+            return mFailed;
+        }
+
+        /** Whether either tab is asking for the next page. */
+        public boolean isLoading() {
+            return mLoading;
+        }
+
+        /** The page asked for didn't come (cancelled or failed): it may be asked again. */
+        public void stopLoading() {
+            if (!mLoading) return;
+            mLoading = false;
+            notifyChanged();
+        }
+
+        /** The next page read from {@link #cursor()}. */
+        public void add(ItemsPage page) {
+            items.addAll(page.items);
+            mCursor = page.nextCursor;
+            mLoading = false;
+            notifyChanged();
+        }
+
+        private void notifyChanged() {
+            for (Listener listener : new ArrayList<>(mListeners)) listener.onItemsChanged();
+        }
+
+        /** Where the next page starts; null when GitLab has no more. */
+        @Nullable
+        public String cursor() {
+            return mCursor;
+        }
+
+        /** GitLab's count, never fewer than those read. */
+        public int total() {
+            return Math.max(mTotal, items.size());
+        }
+
+        /** Whether GitLab has more than those read ("From the first … of … work items"). */
+        public boolean partial() {
+            return mCursor != null;
+        }
+
+        /** Whether the next page may be read: GitLab has more, and fewer than the most read. */
+        public boolean canLoadMore() {
+            return mCursor != null && items.size() < MAX_PEOPLE_AND_LABELS_ITEMS;
+        }
+
+        /**
+         * Work items to ask for in the next page: {@link #PEOPLE_AND_LABELS_PAGE_SIZE}, the last
+         * one only those left up to {@link #MAX_PEOPLE_AND_LABELS_ITEMS}, so it ends at exactly
+         * that many (#374).
+         */
+        public int pageSize() {
+            return Math.max(1, Math.min(PEOPLE_AND_LABELS_PAGE_SIZE,
+                    MAX_PEOPLE_AND_LABELS_ITEMS - items.size()));
         }
     }
 
@@ -515,31 +654,118 @@ public final class Milestones {
         { "rm", "mergeRequests", "merged", null },
     };
     public static final int SECTION_PAGE_SIZE = 20;
-    /** Work items read for Participants and Labels, a page at a time. */
-    public static final int ITEMS_FOR_PEOPLE_AND_LABELS = 100;
+    /**
+     * Rows of each section in the page's first request: with seven sections, the most that
+     * keeps it 10% under GitLab's complexity limit of 250 (measured on gitlab.com: 225 with
+     * 12, 249 with 1.6.6's 20; #377). With the work items' due date (#382), re-measured on
+     * gitlab.com on 13 Dec 2026, the query as built, project's and group's milestones: 225
+     * with features, 222 with widgets. With the merge requests' pipeline status (#382),
+     * re-measured on gitlab.com on 14 Dec 2026, the same way: 237 with features, 234 with
+     * widgets, 5% under the limit; the room left is less than 10%, so nothing more fits here.
+     * "Show more" then reads {@link #SECTION_PAGE_SIZE} (35 for a merge request section).
+     */
+    public static final int SECTION_FIRST_ROWS = 12;
+    /**
+     * Work items read for Participants and Labels in the page's first request: the most that
+     * keeps it 10% under GitLab's complexity limit of 250 with the burnup report (measured on
+     * gitlab.com and GitLab 19.6.2-ee, project's and group's milestones, 11 Dec 2026: 225 with
+     * features and 217 with widgets for 20; 248 and 234 for 1.6.6's 100; #377).
+     */
+    public static final int PEOPLE_AND_LABELS_FIRST = 20;
+    /**
+     * Work items read for Participants and Labels in each later page, as the list is
+     * scrolled: the app's usual page of 100 (alone, complexity 60 with features, 46 with
+     * widgets; #377).
+     */
+    public static final int PEOPLE_AND_LABELS_PAGE_SIZE = 100;
+    /** The most work items read for Participants and Labels (1.6.6's ten pages of 100). */
+    public static final int MAX_PEOPLE_AND_LABELS_ITEMS = 1000;
 
-    // Fields kept to what the rows show: GitLab's complexity limit (250) allows the seven
-    // sections in one request only so (measured: 243)
+    // Fields kept to what the rows show, a row's state not asked: its section's filter says
+    // it (GitLab's complexity limit of 250, #377)
     private static final String ROW_USER = " id username name avatarUrl";
     private static final String ROW_LABELS = " labels { nodes { title color textColor } }";
     private static final String PAGE = " count pageInfo { hasNextPage endCursor }";
-    private static final String WORK_ITEM_ROWS = PAGE
-            + " nodes { iid title state webUrl createdAt userDiscussionsCount"
-            + " namespace { id } author {" + ROW_USER + " }"
-            + " widgets { ... on WorkItemWidgetLabels {" + ROW_LABELS + " } } }";
-    private static final String MERGE_REQUEST_ROWS = PAGE
-            + " nodes { iid title state webUrl createdAt userNotesCount"
-            + " author {" + ROW_USER + " }" + ROW_LABELS + " }";
-    // For Participants (assignees, as GitLab web's) and Labels (with descriptions)
-    private static final String PEOPLE_AND_LABELS = PAGE
-            + " nodes { state widgets { ... on WorkItemWidgetLabels {"
-            + " labels { nodes { title color textColor description } } }"
-            + " ... on WorkItemWidgetAssignees { assignees { nodes {"
-            + " id username name avatarUrl webUrl } } } } }";
+
+    /**
+     * A work item's row; its labels and due date widgets asked with features or widgets
+     * (#377). Not its milestone: it's the page's own, so the rows don't repeat it (#382).
+     */
+    private static String workItemRows(boolean features) {
+        return PAGE
+                + " nodes { iid title webUrl createdAt userDiscussionsCount"
+                + " namespace { id } author {" + ROW_USER + " } "
+                + WorkItemFeatures.select(features, false,
+                        WorkItemFeatures.labels(ROW_LABELS.trim()),
+                        WorkItemFeatures.startAndDueDate("dueDate"))
+                + " }";
+    }
+
+    /**
+     * A merge request's row, with its head pipeline's status for the row's status icon, as
+     * the merge request list's (#382): at its cheapest ({@link CiStatus#PIPELINE_FIELDS}),
+     * GitLab's detailedStatus would take the page's first request over its complexity limit.
+     * GitLab answers no pipeline where the user may not see it. Without {@code pipelines}
+     * (a server that refused the page's first request over its complexity, {@link
+     * #PIPELINES_CAPABILITY}), the rows as before, without the icon.
+     */
+    private static String mergeRequestRows(boolean pipelines) {
+        return PAGE
+                + " nodes { iid title webUrl createdAt userNotesCount"
+                + (pipelines ? " headPipeline { " + CiStatus.PIPELINE_FIELDS + " }" : "")
+                + " author {" + ROW_USER + " }" + ROW_LABELS + " }";
+    }
+
+    /**
+     * Whether a server is asked for the merge request rows' pipeline status, kept for good
+     * per server (ServerCapabilities): unless it refused the page's first request over its
+     * complexity, which it then answered without them (#382). A missing icon never stops the
+     * page from opening.
+     */
+    static final String PIPELINES_CAPABILITY = "milestone_mr_pipelines";
+
+    private static String server() {
+        // The work's own account's server, also if another became active meanwhile (#378)
+        return com.gl4a.ServiceFactory.currentServer();
+    }
+
+    private static boolean asksPipelines() {
+        return ServerCapabilities.getBoolean(server(), PIPELINES_CAPABILITY, true);
+    }
+
+    /** Whether GitLab refused a query over its complexity ("Query has complexity of 261…"). */
+    static boolean isTooComplex(@Nullable String errors) {
+        return errors != null && errors.contains("Query has complexity of");
+    }
+
+    // For Participants (assignees, as GitLab web's) and Labels (with descriptions); the
+    // widgets asked with features or widgets (#377)
+    private static String peopleAndLabels(boolean features) {
+        return PAGE
+                + " nodes { state "
+                + WorkItemFeatures.select(features, false,
+                        WorkItemFeatures.labels(
+                                "labels { nodes { title color textColor description } }"),
+                        WorkItemFeatures.assignees(
+                                "assignees { nodes { id username name avatarUrl webUrl } }"))
+                + " }";
+    }
+
+    /**
+     * The work items for Participants and Labels, the same in the page's first request and
+     * the later pages': {@code first} of them, from {@code $after} for a later page.
+     */
+    private static String peopleAndLabelsField(Ref ref, int first, boolean after,
+            boolean features) {
+        return " a: workItems(milestoneTitle: [$title],"
+                + (ref.group ? " includeDescendants: true," : "")
+                + " first: " + first + (after ? ", after: $after" : "") + ") {"
+                + peopleAndLabels(features) + " }";
+    }
 
     /** One section's list, filtered as GitLab web splits it; {@code after} for a later page. */
     private static String sectionField(Ref ref, String[] section, @Nullable String after,
-            int first) {
+            int first, boolean features, boolean pipelines) {
         boolean workItems = "workItems".equals(section[1]);
         StringBuilder field = new StringBuilder(" ").append(section[0]).append(": ")
                 .append(section[1]);
@@ -553,7 +779,8 @@ public final class Milestones {
         }
         field.append(" sort: LABEL_PRIORITY_ASC, first: ").append(first);
         if (after != null) field.append(", after: $after");
-        field.append(") {").append(workItems ? WORK_ITEM_ROWS : MERGE_REQUEST_ROWS)
+        field.append(") {").append(workItems ? workItemRows(features)
+                : mergeRequestRows(pipelines))
                 .append(" }");
         return field.toString();
     }
@@ -564,11 +791,18 @@ public final class Milestones {
 
     /**
      * Everything a milestone's page shows, in TWO GraphQL requests sent together (GitLab's
-     * complexity limit of 250 allows no fewer; measured 240 and 243):
+     * complexity limit of 250 allows no fewer; measured on gitlab.com on 11 Dec 2026, for a
+     * project's and a group's milestone: the summary 225 with features and 217 with widgets,
+     * the burnup report alone costing 188; the sections 225 either way, #377; the sections
+     * with the work items' due date, #382, on 13 Dec 2026: 225 with features, 222 with
+     * widgets; with the merge requests' pipeline status, #382, on 14 Dec 2026: 237 with
+     * features, 234 with widgets):
      * <ol>
-     * <li>its statistics, burnup report, merge request count and its first 100 work items'
-     * labels and assignees, for Participants and Labels;</li>
-     * <li>the first page of each section of Work items and Merge requests.</li>
+     * <li>its statistics, burnup report and its first {@link #PEOPLE_AND_LABELS_FIRST} work
+     * items' labels and assignees, for Participants and Labels (more read as they're
+     * scrolled, {@link #loadPeopleAndLabels});</li>
+     * <li>the first page of each section of Work items and Merge requests, and the merge
+     * request count (here since features cost more than widgets did, #377).</li>
      * </ol>
      * The milestone given gets its counts filled in.
      */
@@ -577,10 +811,34 @@ public final class Milestones {
                 () -> nonNull(loadSummary(ref, milestone)))
                 .subscribeOn(io.reactivex.schedulers.Schedulers.io());
         Single<Map<String, Object>> sections = Single.fromCallable(
-                () -> nonNull(graphQL(sectionsRequest(ref, milestone), "Milestone sections")))
+                () -> nonNull(loadSections(ref, milestone)))
                 .subscribeOn(io.reactivex.schedulers.Schedulers.io());
         return Single.zip(summary, sections, (first, second) -> toPageData(milestone, first,
                 second));
+    }
+
+    /**
+     * The sections request, with the merge requests' pipeline status unless the server is
+     * remembered without it. A server that refuses it over its complexity (an older or
+     * self-hosted GitLab counting it higher than gitlab.com's 237) is asked once more without
+     * the pipeline status and, if it answers that, remembered so: later pages are asked the
+     * smaller way at once. Servers that answer the first get no extra request (#382).
+     */
+    @Nullable
+    private static Map<String, Object> loadSections(Ref ref, GitLabMilestone m) {
+        boolean pipelines = asksPipelines();
+        Answer answer = widgetsAnswer(features -> sectionsRequest(ref, m, features, pipelines),
+                "Milestone sections");
+        if (answer.data == null && pipelines && isTooComplex(answer.errors)) {
+            DebugLogger.get().log(Gl4Application.LOG_TAG, "Milestone sections: asked again"
+                    + " without the merge requests' pipeline status");
+            answer = widgetsAnswer(features -> sectionsRequest(ref, m, features, false),
+                    "Milestone sections");
+            if (answer.data != null) {
+                ServerCapabilities.putBoolean(server(), PIPELINES_CAPABILITY, false);
+            }
+        }
+        return answer.data;
     }
 
     private static Map<String, Object> nonNull(@Nullable Map<String, Object> data)
@@ -596,16 +854,50 @@ public final class Milestones {
      */
     @Nullable
     private static Map<String, Object> loadSummary(Ref ref, GitLabMilestone m) {
-        Answer answer = graphQLAnswer(summaryRequest(ref, m, true), "Milestone page");
+        // A server without it (GitLab CE) is asked without it from then on, not twice for
+        // every milestone (#378)
+        String server = com.gl4a.ServiceFactory.currentServer();
+        if (ServerCapabilities.is(server, REPORT_CAPABILITY, "none")) {
+            return widgetsAnswer(features -> summaryRequest(ref, m, false, features),
+                    "Milestone page").data;
+        }
+        Answer answer = widgetsAnswer(features -> summaryRequest(ref, m, true, features),
+                "Milestone page");
         if (answer.data == null && answer.errors.contains("report")) {
-            answer = graphQLAnswer(summaryRequest(ref, m, false), "Milestone page");
+            if (ServerCapabilities.isSchemaError(answer.errors)) {
+                ServerCapabilities.put(server, REPORT_CAPABILITY, "none");
+            }
+            answer = widgetsAnswer(features -> summaryRequest(ref, m, false, features),
+                    "Milestone page");
         }
         return answer.data;
     }
 
-    private static Map<String, Object> summaryRequest(Ref ref, GitLabMilestone m,
-            boolean withReport) {
-        String query = "query($path: ID!, " + (withReport ? "$rpath: String, " : "")
+    /** What's remembered of a server without milestones' burnup report (#378). */
+    private static final String REPORT_CAPABILITY = "milestone_report";
+
+    /** A request whose query asks for work items' widgets one way or the other (#377). */
+    private interface WidgetsRequest {
+        Map<String, Object> body(boolean features);
+    }
+
+    /**
+     * {@link #graphQLAnswer} for a query asking for work items' widgets, with features or
+     * widgets as the server takes them; when GitLab says that way doesn't exist, once more the
+     * other way, remembered for the server (WorkItemWidgets.withWidgets, blocking).
+     */
+    private static Answer widgetsAnswer(WidgetsRequest request, String what) {
+        boolean features = WorkItemWidgets.usesFeatures();
+        Answer answer = graphQLAnswer(request.body(features), what);
+        if (answer.data == null && WorkItemWidgets.switchIfMissing(answer.errors, features)) {
+            answer = graphQLAnswer(request.body(!features), what);
+        }
+        return answer;
+    }
+
+    /** The summary request's query; package-private for its test (#377). */
+    static String summaryQuery(Ref ref, boolean withReport, boolean features) {
+        return "query($path: ID!, " + (withReport ? "$rpath: String, " : "")
                 + "$title: String!, $id: MilestoneID!) {"
                 + " m: milestone(id: $id) { stats { totalIssuesCount closedIssuesCount }"
                 + (withReport ? " report(fullPath: $rpath) { error { code message }"
@@ -613,12 +905,24 @@ public final class Milestones {
                         + " completedWeight } }" : "")
                 + " }"
                 + " c: " + container(ref) + "(fullPath: $path) {"
-                + " mr: mergeRequests(milestoneTitle: $title"
-                + (ref.group ? ", includeSubgroups: true" : "") + ") { count }"
-                + " a: workItems(milestoneTitle: [$title],"
-                + (ref.group ? " includeDescendants: true," : "")
-                + " first: " + ITEMS_FOR_PEOPLE_AND_LABELS + ") {" + PEOPLE_AND_LABELS
-                + " } } }";
+                + peopleAndLabelsField(ref, PEOPLE_AND_LABELS_FIRST, false, features)
+                + " } }";
+    }
+
+    /**
+     * A later page of Participants' and Labels' work items, {@code first} of them
+     * ({@link ItemsSoFar#pageSize}); package-private for its test.
+     */
+    static String peopleAndLabelsPageQuery(Ref ref, int first, boolean features) {
+        return "query($path: ID!, $title: String!, $after: String) {"
+                + " c: " + container(ref) + "(fullPath: $path) {"
+                + peopleAndLabelsField(ref, first, true, features)
+                + " } }";
+    }
+
+    private static Map<String, Object> summaryRequest(Ref ref, GitLabMilestone m,
+            boolean withReport, boolean features) {
+        String query = summaryQuery(ref, withReport, features);
         Map<String, Object> variables = new HashMap<>();
         variables.put("path", ref.path);
         if (withReport) variables.put("rpath", ref.path);
@@ -630,13 +934,24 @@ public final class Milestones {
         return body;
     }
 
-    private static Map<String, Object> sectionsRequest(Ref ref, GitLabMilestone m) {
+    /** The sections request's query; package-private for its test (#382). */
+    static String sectionsQuery(Ref ref, boolean features, boolean pipelines) {
         StringBuilder fields = new StringBuilder();
         for (String[] section : SECTIONS) {
-            fields.append(sectionField(ref, section, null, SECTION_PAGE_SIZE));
+            fields.append(sectionField(ref, section, null, SECTION_FIRST_ROWS, features,
+                    pipelines));
         }
-        String query = "query($path: ID!, $title: String!) { c: " + container(ref)
+        // The merge request count: in the summary, it would take that one over GitLab's
+        // complexity limit with features (#377)
+        fields.append(" mr: mergeRequests(milestoneTitle: $title")
+                .append(ref.group ? ", includeSubgroups: true" : "").append(") { count }");
+        return "query($path: ID!, $title: String!) { c: " + container(ref)
                 + "(fullPath: $path) {" + fields + " } }";
+    }
+
+    private static Map<String, Object> sectionsRequest(Ref ref, GitLabMilestone m,
+            boolean features, boolean pipelines) {
+        String query = sectionsQuery(ref, features, pipelines);
         Map<String, Object> variables = new HashMap<>();
         variables.put("path", ref.path);
         variables.put("title", m.title);
@@ -653,7 +968,7 @@ public final class Milestones {
         m.totalIssuesCount = number(stats, "totalIssuesCount");
         m.closedIssuesCount = number(stats, "closedIssuesCount");
         Map<String, Object> c = child(summary, "c");
-        m.mergeRequestsCount = number(child(c, "mr"), "count");
+        m.mergeRequestsCount = number(child(child(sectionData, "c"), "mr"), "count");
 
         List<BurnPoint> burnup = null;
         Map<String, Object> report = child(node, "report");
@@ -673,10 +988,10 @@ public final class Milestones {
 
         Map<String, ItemsPage> sections = new HashMap<>();
         Map<String, Object> sc = child(sectionData, "c");
-        for (String key : SECTION_KEYS) {
-            sections.put(key, toItemsPage(child(sc, key)));
+        for (String[] section : SECTIONS) {
+            sections.put(section[0], toItemsPage(child(sc, section[0]), section[2]));
         }
-        return new PageData(m, sections, toItemsPage(child(c, "a")), burnup);
+        return new PageData(m, sections, toItemsPage(child(c, "a"), null), burnup);
     }
 
     private static int intOf(Map<String, Object> map, String key) {
@@ -684,14 +999,21 @@ public final class Milestones {
         return value != null ? value : 0;
     }
 
+    /**
+     * A connection's page; {@code sectionState} a section's filter ("opened", "closed",
+     * "merged"), its rows' state, which isn't asked for them; null where the rows say it.
+     */
     @SuppressWarnings("unchecked")
-    private static ItemsPage toItemsPage(@Nullable Map<String, Object> connection) {
+    private static ItemsPage toItemsPage(@Nullable Map<String, Object> connection,
+            @Nullable String sectionState) {
         List<GitLabIssue> items = new ArrayList<>();
         if (connection == null) return new ItemsPage(items, 0, null, null);
         Object nodes = connection.get("nodes");
         if (nodes instanceof List) {
             for (Object node : (List<?>) nodes) {
-                if (node instanceof Map) items.add(toIssue((Map<String, Object>) node));
+                if (node instanceof Map) {
+                    items.add(toIssue((Map<String, Object>) node, sectionState));
+                }
             }
         }
         Integer count = number(connection, "count");
@@ -708,48 +1030,73 @@ public final class Milestones {
      */
     public static ItemsPage loadSectionPage(Ref ref, String title, String key, String after)
             throws Exception {
-        String[] section = null;
+        String[] section = sectionOf(key);
+        // As the page's first rows: with the pipeline status where the server is asked it
+        boolean pipelines = asksPipelines();
+        return loadConnection(features -> sectionPageQuery(ref, section, after, features,
+                pipelines),
+                ref, title, after, key, section[2], "Milestone section");
+    }
+
+    /**
+     * A section's later page's query ("Show more"), from {@code after} when there is one;
+     * package-private for its test (#382).
+     */
+    static String sectionPageQuery(Ref ref, String[] section, @Nullable String after,
+            boolean features, boolean pipelines) {
+        return "query($path: ID!, $title: String!, $after: String) {"
+                + " c: " + container(ref) + "(fullPath: $path) {"
+                + sectionField(ref, section, after, SECTION_PAGE_SIZE, features, pipelines)
+                + " } }";
+    }
+
+    /** A section by its key ({@link #SECTION_KEYS}); package-private for its test. */
+    static String[] sectionOf(String key) {
         for (String[] s : SECTIONS) {
-            if (s[0].equals(key)) section = s;
+            if (s[0].equals(key)) return s;
         }
-        if (section == null) throw new IllegalArgumentException(key);
-        String query = "query($path: ID!, $title: String!, $after: String) { c: "
-                + container(ref) + "(fullPath: $path) {"
-                + sectionField(ref, section, after, SECTION_PAGE_SIZE) + " } }";
-        return loadConnection(query, ref, title, after, key, "Milestone section");
+        throw new IllegalArgumentException(key);
     }
 
-    /** The next work items for Participants and Labels, as the page's first 100. */
-    public static ItemsPage loadPeopleAndLabels(Ref ref, String title, String after)
+    /**
+     * The next {@code first} work items for Participants and Labels
+     * ({@link ItemsSoFar#pageSize}), as the page's first: one small request. Blocking; throws
+     * when GitLab refuses.
+     */
+    public static ItemsPage loadPeopleAndLabels(Ref ref, String title, String after, int first)
             throws Exception {
-        String query = "query($path: ID!, $title: String!, $after: String) { c: "
-                + container(ref) + "(fullPath: $path) {"
-                + " a: workItems(milestoneTitle: [$title],"
-                + (ref.group ? " includeDescendants: true," : "")
-                + " first: " + ITEMS_FOR_PEOPLE_AND_LABELS + ", after: $after) {"
-                + PEOPLE_AND_LABELS + " } } }";
-        return loadConnection(query, ref, title, after, "a", "Milestone people and labels");
+        return loadConnection(features -> peopleAndLabelsPageQuery(ref, first, features),
+                ref, title, after, "a", null, "Milestone people and labels");
     }
 
-    private static ItemsPage loadConnection(String query, Ref ref, String title, String after,
-            String alias, String what) throws Exception {
+    /** A query, built with features or widgets (#377). */
+    private interface WidgetsQuery {
+        String query(boolean features);
+    }
+
+    private static ItemsPage loadConnection(WidgetsQuery query, Ref ref, String title,
+            String after, String alias, @Nullable String sectionState, String what)
+            throws Exception {
         Map<String, Object> variables = new HashMap<>();
         variables.put("path", ref.path);
         variables.put("title", title);
         variables.put("after", after);
-        Map<String, Object> body = new HashMap<>();
-        body.put("query", query);
-        body.put("variables", variables);
-        Map<String, Object> connection = child(child(graphQL(body, what), "c"), alias);
+        Map<String, Object> connection = child(child(widgetsAnswer(features -> {
+            Map<String, Object> body = new HashMap<>();
+            body.put("query", query.query(features));
+            body.put("variables", variables);
+            return body;
+        }, what).data, "c"), alias);
         if (connection == null) {
             throw new java.io.IOException("GitLab didn't list the milestone's items");
         }
-        return toItemsPage(connection);
+        return toItemsPage(connection, sectionState);
     }
 
     /** A work item or merge request as the shared issue rows show it. */
     @SuppressWarnings("unchecked")
-    private static GitLabIssue toIssue(Map<String, Object> node) {
+    private static GitLabIssue toIssue(Map<String, Object> node,
+            @Nullable String sectionState) {
         GitLabIssue issue = new GitLabIssue();
         Object iid = node.get("iid");
         try {
@@ -758,8 +1105,9 @@ public final class Milestones {
             issue.iid = 0;
         }
         issue.title = string(node, "title");
-        // Work items say OPEN / CLOSED, merge requests opened / closed / merged
-        Object state = node.get("state");
+        // A section's rows: its filter; else work items say OPEN / CLOSED, merge requests
+        // opened / closed / merged
+        Object state = sectionState != null ? sectionState : node.get("state");
         issue.state = "CLOSED".equals(state) || "closed".equals(state) ? "closed"
                 : "merged".equals(state) ? "merged" : "opened";
         issue.webUrl = string(node, "webUrl");
@@ -777,20 +1125,20 @@ public final class Milestones {
             }
         }
         issue.author = toUser(child(node, "author"));
+        // A merge request's pipeline status, for the row's icon (#382)
+        issue.pipelineStatus = CiStatus.Status.ofPipeline(node.get("headPipeline"));
         issue.labelNames = new ArrayList<>();
         issue.assignees = new ArrayList<>();
-        // A merge request's labels are its own field; a work item's are in its widgets
+        // A merge request's labels are its own field; a work item's are in its widgets,
+        // either way GitLab was asked (#377)
         addLabels(issue, child(node, "labels"));
-        Object widgets = node.get("widgets");
-        if (widgets instanceof List) {
-            for (Object widget : (List<?>) widgets) {
-                if (!(widget instanceof Map)) continue;
-                Map<String, Object> w = (Map<String, Object>) widget;
-                addLabels(issue, child(w, "labels"));
-                for (Map<String, Object> user : nodes(child(w, "assignees"))) {
-                    GitLabUser u = toUser(user);
-                    if (u != null) issue.assignees.add(u);
-                }
+        for (Map<String, Object> w : WorkItemFeatures.widgetsOf(node)) {
+            addLabels(issue, child(w, "labels"));
+            // The row's due date (#382)
+            if (w.containsKey("dueDate")) issue.dueDate = string(w, "dueDate");
+            for (Map<String, Object> user : nodes(child(w, "assignees"))) {
+                GitLabUser u = toUser(user);
+                if (u != null) issue.assignees.add(u);
             }
         }
         return issue;

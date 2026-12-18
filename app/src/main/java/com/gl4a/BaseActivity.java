@@ -97,7 +97,7 @@ import io.reactivex.disposables.Disposable;
 public abstract class BaseActivity extends AppCompatActivity implements
         SwipeRefreshLayout.OnRefreshListener,
         ActivityCompat.OnRequestPermissionsResultCallback,
-        NavigationView.OnNavigationItemSelectedListener {
+        NavigationView.OnNavigationItemSelectedListener, com.gl4a.utils.ScreenAccount.Holder {
     public interface RefreshableChild {
         void onRefresh();
     }
@@ -168,10 +168,10 @@ public abstract class BaseActivity extends AppCompatActivity implements
     private RxLoader mRxLoader;
     private final CompositeDisposable mDisposeOnStop = new CompositeDisposable();
 
-    // Account that was active when this screen was created. Opening a link can switch the
-    // active account (see BrowseFilter); returning here switches back so this screen keeps
-    // loading with the account it belongs to.
-    private String mCreatedForLogin;
+    // The account this screen was opened with, kept across a re-creation (#378). Opening a
+    // link can switch the active account (see BrowseFilter); this screen makes its own the
+    // active one again whenever it's shown, so it keeps loading with the account it belongs to.
+    private com.gl4a.utils.ScreenAccount mScreenAccount;
 
     private final Runnable mUpdateTaskDescriptionRunnable = () -> {
         String label = IntentUtils.isNewTaskIntent(getIntent()) ? getActionBarTitle() : null;
@@ -181,7 +181,13 @@ public abstract class BaseActivity extends AppCompatActivity implements
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        mCreatedForLogin = Gl4Application.get().getAuthLogin();
+        // Before anything is restored or loaded: a screen re-created while another account was
+        // active loaded its own project from the other account's server (#378)
+        mScreenAccount = com.gl4a.utils.ScreenAccount.of(savedInstanceState);
+        boolean keepsAccount = mScreenAccount.hold();
+        if (!keepsAccount) {
+            stopLoadsForGoneAccount();
+        }
         Bundle extras = getIntent().getExtras();
         if (extras != null) {
             onInitExtras(extras);
@@ -209,6 +215,91 @@ public abstract class BaseActivity extends AppCompatActivity implements
         actionBar.setDisplayHomeAsUpEnabled(showHomeAsUp);
 
         scheduleTaskDescriptionUpdate();
+        if (!keepsAccount) {
+            onScreenAccountGone();
+        }
+    }
+
+    /**
+     * The account this screen was opened with was removed, or its key is now on another server
+     * (#378): the screen closes rather than load as another account.
+     */
+    protected void onScreenAccountGone() {
+        finish();
+    }
+
+    /**
+     * This screen now belongs to the active account: the home screen switched account in
+     * place (#378).
+     */
+    protected void adoptActiveAccount() {
+        mScreenAccount.adoptActive();
+    }
+
+    /** The account this screen's requests are made as (#378). */
+    @Nullable
+    @Override
+    public String screenLogin() {
+        if (mAccountGone) return com.gl4a.utils.AccountScope.NONE;
+        return mScreenAccount != null ? mScreenAccount.login()
+                : Gl4Application.get().getAuthLogin();
+    }
+
+    /**
+     * The server of this screen's account, for its pictures, files, videos and links (#378);
+     * null when it's gone, then nothing is built or signed in (ScreenAccount.serverFor).
+     */
+    @Nullable
+    public String screenServer() {
+        // Signed out, no server: public attachments and videos keep their web addresses,
+        // as in 1.6.6 (#378)
+        String login = screenLogin();
+        return login != null ? com.gl4a.utils.ScreenAccount.serverFor(login) : null;
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (mScreenAccount != null) {
+            mScreenAccount.save(outState);
+        }
+    }
+
+    /**
+     * In split screen both windows stay resumed (Android 10 and later): the one the user turns
+     * to makes its account the active one again (#378).
+     */
+    @Override
+    public void onTopResumedActivityChanged(boolean isTopResumedActivity) {
+        super.onTopResumedActivityChanged(isTopResumedActivity);
+        if (isTopResumedActivity) {
+            holdScreenAccount();
+        }
+    }
+
+    /**
+     * Makes this screen's account the active one again if another became active while it
+     * wasn't shown (#378); closes it if that account is gone.
+     */
+    private void holdScreenAccount() {
+        if (mScreenAccount != null && !mAccountGone && !mScreenAccount.hold()) {
+            stopLoadsForGoneAccount();
+            onScreenAccountGone();
+        }
+    }
+
+    // The screen's account is gone: it's closing, and sends nothing (#378)
+    private boolean mAccountGone;
+
+    /**
+     * Nothing this screen starts from now is sent, in this class or a subclass, before it has
+     * closed: its own and its fragments' loads do nothing, and any service made during the
+     * rest of this step (e.g. a subclass's onCreate after this one) refuses to send, as do the
+     * steps it schedules (#378). One account's paths never go to another account's server.
+     */
+    private void stopLoadsForGoneAccount() {
+        mAccountGone = true;
+        com.gl4a.utils.ScreenAccount.sendNothingForThisStep();
     }
 
     @Nullable
@@ -549,11 +640,8 @@ public abstract class BaseActivity extends AppCompatActivity implements
     @Override
     protected void onRestart() {
         super.onRestart();
-        if (mCreatedForLogin != null
-                && !mCreatedForLogin.equals(Gl4Application.get().getAuthLogin())) {
-            // No-op if that account has since been removed.
-            Gl4Application.get().setActiveLogin(mCreatedForLogin);
-        }
+        // Before its parts start loading again
+        holdScreenAccount();
     }
 
     @Override
@@ -574,6 +662,9 @@ public abstract class BaseActivity extends AppCompatActivity implements
     @Override
     protected void onResume() {
         super.onResume();
+        // Also when only covered meanwhile: a link's account chooser switched the account and
+        // then opened nothing in the app (#378)
+        holdScreenAccount();
         // A connection error on view loads again once the network is back (#326)
         mNetworkReload.start();
         // The wait GitLab asked for goes on, and ends in a reload if it ended meanwhile (#350)
@@ -588,6 +679,13 @@ public abstract class BaseActivity extends AppCompatActivity implements
         mNetworkReload.stop();
         mHandler.removeCallbacks(mRateLimitTick);
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        // Its pictures still queued aren't asked for any more (#378)
+        com.gl4a.utils.AvatarHandler.forgetScreen(this);
+        super.onDestroy();
     }
 
     @NonNull
@@ -728,8 +826,11 @@ public abstract class BaseActivity extends AppCompatActivity implements
     }
 
     public <T> SingleTransformer<T, T> makeLoaderSingle(int id, boolean force) {
-        return upstream -> upstream
-                .compose(RxUtils::doInBackground)
+        // Nothing loads for a screen whose account is gone (#378)
+        if (mAccountGone) return upstream -> io.reactivex.Single.never();
+        // Started as this screen's account: its later steps and pages too (#378)
+        return upstream -> com.gl4a.utils.AccountScope.as(screenLogin(),
+                        upstream.compose(RxUtils::doInBackground))
                 .compose(mRxLoader.makeSingleTransformer(id, force));
     }
 

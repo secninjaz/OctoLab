@@ -116,4 +116,11 @@ public class CreateReviewActivity extends AppCompatActivity implements
     public CoordinatorLayout getRootLayout() {
         return mRootLayout;
     }
+
+    @androidx.annotation.Nullable
+    @Override
+    public String getMarkdownProjectPath() {
+        // The merge request's project, never another screen's (#378)
+        return com.gl4a.utils.ApiHelpers.markdownProjectPath(null, mRepoOwner, mRepoName);
+    }
 }

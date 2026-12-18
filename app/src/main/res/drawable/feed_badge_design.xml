@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitLab's "media" icon from gitlab-org/gitlab-svgs (MIT), which GitLab's To-do List shows for
+     a design (#377): on the feed's type badge, tinted by it, with the margin the others have. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <group
+        android:translateX="2"
+        android:translateY="2">
+    <path
+        android:fillColor="#99343434"
+        android:fillType="evenOdd"
+        android:pathData="M13 2.5 H3 a0.5 0.5 0 0 0 -0.5 0.5 v10 a0.5 0.5 0 0 0 0.5 0.5 h10 a0.5 0.5 0 0 0 0.5 -0.5 V3 a0.5 0.5 0 0 0 -0.5 -0.5 ZM3 1 a2 2 0 0 0 -2 2 v10 a2 2 0 0 0 2 2 h10 a2 2 0 0 0 2 -2 V3 a2 2 0 0 0 -2 -2 H3 Zm9 9.857 L9.5 8 l-2.476 2.83 L5.5 9 4 10.8 V12 h8 v-1.143 ZM6.5 8 a1.5 1.5 0 1 0 0 -3 1.5 1.5 0 0 0 0 3 Z" />
+    </group>
+</vector>

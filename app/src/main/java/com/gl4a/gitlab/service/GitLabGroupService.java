@@ -57,14 +57,6 @@ public interface GitLabGroupService {
             @Query("per_page") int perPage
     );
 
-    /** GET /users/:id/groups — groups the specified user belongs to. */
-    @GET("users/{id}/groups")
-    Single<Response<List<GitLabGroup>>> getUserGroups(
-            @Path("id") long userId,
-            @Query("page") int page,
-            @Query("per_page") int perPage
-    );
-
     @GET("groups/{id}")
     Single<Response<GitLabGroup>> getGroup(@Path("id") long groupId);
 

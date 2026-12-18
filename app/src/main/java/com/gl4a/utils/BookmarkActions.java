@@ -69,19 +69,19 @@ public final class BookmarkActions {
          */
         public static Target issue(String url, String title, String project, long iid) {
             return new Target(BookmarksProvider.Columns.TYPE_ISSUE, url, title,
-                    project + "#" + iid);
+                    project + TargetTypes.referencePrefix(TargetTypes.ISSUE) + iid);
         }
 
         /** A merge request, as {@link #issue} (#289). */
         public static Target mergeRequest(String url, String title, String project, long iid) {
             return new Target(BookmarksProvider.Columns.TYPE_MERGE_REQUEST, url, title,
-                    project + "!" + iid);
+                    project + TargetTypes.referencePrefix(TargetTypes.MERGE_REQUEST) + iid);
         }
 
         /** An epic, with its group and number below, as {@link #issue} (#312). */
         public static Target epic(String url, String title, String group, long iid) {
             return new Target(BookmarksProvider.Columns.TYPE_EPIC, url, title,
-                    group + "&" + iid);
+                    group + TargetTypes.referencePrefix(TargetTypes.EPIC) + iid);
         }
 
         /**

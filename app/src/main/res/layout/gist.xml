@@ -30,9 +30,9 @@
 
                 <com.gl4a.widget.LinkHandlingTextView
                     android:id="@+id/tv_desc"
+                    style="@style/TextAppearance.ItemTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textAppearance="@style/TextAppearance.ItemTitle"
                     tools:text="Gist title" />
 
                 <TextView

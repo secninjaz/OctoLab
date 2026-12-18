@@ -126,14 +126,6 @@ public interface GitLabMergeRequestService {
             @Query("per_page") int perPage
     );
 
-    // Changes — returns the MR object with a "changes" array of diff objects
-    // Use this to get all changed files with their diffs in a single call
-    @GET("projects/{id}/merge_requests/{iid}/changes")
-    Single<Response<GitLabMergeRequest>> getChanges(
-            @Path("id") long projectId,
-            @Path("iid") int iid
-    );
-
     // Notes (comments)
     @GET("projects/{id}/merge_requests/{iid}/notes")
     Single<Response<List<GitLabComment>>> getComments(

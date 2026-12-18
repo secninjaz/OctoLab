@@ -88,7 +88,8 @@ public class AttachmentViewerActivity extends WebViewerActivity {
 
     private void saveToDownloads() {
         // The uploads API link for attachments, like download(); other links as they are
-        String url = mUrl.replaceAll("/-/project/(\\d+)/uploads/", "/api/v4/projects/$1/uploads/");
+        // (PictureAddresses, #378)
+        String url = com.gl4a.utils.PictureAddresses.toApi(mUrl, screenServer());
         // Closed once queued; on Android 9 and older that may follow a permission prompt
         com.gl4a.utils.DownloadUtils.enqueueAuthenticatedDownload(this, url, mFileName, mMimeType,
                 this::finish);
@@ -98,6 +99,9 @@ public class AttachmentViewerActivity extends WebViewerActivity {
         Single.fromCallable(this::download)
                 .compose(makeLoaderSingle(0, false))
                 .subscribe(file -> {
+                    // Loaded: its size, as file lists show one, instead of the last
+                    // "Downloading …", also when GitLab sent no length up front (#378)
+                    showSize(file.length());
                     if (isText() && file.length() <= MAX_TEXT_BYTES) {
                         mText = new String(readAll(file), "UTF-8");
                         onDataReady();
@@ -107,26 +111,22 @@ public class AttachmentViewerActivity extends WebViewerActivity {
                 }, this::handleLoadFailure);
     }
 
-    /** Downloads the file into the cache, via the uploads API first, then its web URL. */
+    /**
+     * Downloads the file into the cache: the image client asks for it at the uploads API
+     * first, then its web URL if the API refuses it (PictureAddresses, #378).
+     */
     private File download() throws IOException {
-        String apiUrl = mUrl.replaceAll("/-/project/(\\d+)/uploads/", "/api/v4/projects/$1/uploads/");
-        IOException failure = null;
-        for (String url : apiUrl.equals(mUrl) ? new String[] { mUrl } : new String[] { apiUrl, mUrl }) {
-            try {
-                return downloadFrom(url);
-            } catch (IOException e) {
-                failure = e;
-            }
-        }
-        throw failure;
+        return downloadFrom(mUrl);
     }
 
     private File downloadFrom(String url) throws IOException {
-        // The image client adds the account's token, in the header its kind needs (#70)
+        // The screen's image client adds its account's token, in the header its kind needs
+        // (#70), on its server only (#378)
         Request request = new Request.Builder()
                 .url(url)
                 .build();
-        try (Response resp = ServiceFactory.getImageHttpClient().newCall(request).execute()) {
+        try (Response resp = ServiceFactory.getImageHttpClient(screenLogin())
+                .newCall(request).execute()) {
             if (!resp.isSuccessful() || resp.body() == null) {
                 throw new IOException(resp.code() + " " + resp.message());
             }
@@ -212,6 +212,69 @@ public class AttachmentViewerActivity extends WebViewerActivity {
                             android.text.format.Formatter.formatShortFileSize(this, total))
                     : getString(R.string.download_progress_unknown, doneText));
         });
+    }
+
+    /**
+     * The picture waits for GitLab (#378): the loading state, with GitLab's wait as a short
+     * note under the file name, instead of a failure; it loads by itself once the wait is
+     * over (WebViewImages), nothing asked meanwhile.
+     */
+    @Override
+    protected void onPicturesWaiting(long waitMs) {
+        if (!isImage()) return;
+        setContentShown(false);
+        mWaitUntil = android.os.SystemClock.uptimeMillis() + waitMs;
+        mWaitHandler.removeCallbacks(mWaitTick);
+        mWaitTick.run();
+    }
+
+    @Override
+    protected void onPicturesAskedAgain() {
+        if (!isImage()) return;
+        mWaitHandler.removeCallbacks(mWaitTick);
+        if (getSupportActionBar() != null) getSupportActionBar().setSubtitle(null);
+        setContentShown(true);
+    }
+
+    /**
+     * The picture still couldn't be had after asking again as often as a page asks: the
+     * viewer's usual failed state with its message, not an empty picture (#378).
+     */
+    @Override
+    protected void onPicturesGaveUp() {
+        if (!isImage()) return;
+        mWaitHandler.removeCallbacks(mWaitTick);
+        if (getSupportActionBar() != null) getSupportActionBar().setSubtitle(null);
+        handleLoadFailure(new IOException(getString(R.string.load_failure_explanation)));
+    }
+
+    // When GitLab's wait ends, and the note counting down to it, once a second (#378)
+    private long mWaitUntil;
+    private final android.os.Handler mWaitHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable mWaitTick = new Runnable() {
+        @Override
+        public void run() {
+            long left = mWaitUntil - android.os.SystemClock.uptimeMillis();
+            if (left <= 0 || getSupportActionBar() == null) return;
+            getSupportActionBar().setSubtitle(getString(
+                    R.string.load_failure_rate_limited_retrying,
+                    (int) Math.max(1, (left + 999) / 1000)));
+            mWaitHandler.postDelayed(this, 1000);
+        }
+    };
+
+    @Override
+    protected void onDestroy() {
+        mWaitHandler.removeCallbacks(mWaitTick);
+        super.onDestroy();
+    }
+
+    /** The finished state under the file name: its size (FileAdapter's format). */
+    private void showSize(long size) {
+        if (getSupportActionBar() == null) return;
+        getSupportActionBar().setSubtitle(
+                android.text.format.Formatter.formatShortFileSize(this, size));
     }
 
     @Nullable

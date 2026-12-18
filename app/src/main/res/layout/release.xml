@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView
+<com.gl4a.widget.TouchFocusNestedScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -49,17 +49,39 @@
                     android:textAppearance="?android:attr/textAppearanceSmall"
                     tools:text="Release type" />
 
-                <com.gl4a.widget.LinkHandlingTextView
-                    android:id="@+id/tv_releasetag"
+                <!-- The release's commit, as GitLab web's details (#386) -->
+                <TextView
+                    android:id="@+id/tv_releasecommit"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_below="@id/tv_releasetype"
                     android:layout_marginTop="@dimen/overview_header_spacing"
                     android:layout_toRightOf="@id/iv_gravatar"
                     android:background="?attr/selectableItemBackground"
+                    android:drawableLeft="@drawable/ci_commit_small"
+                    android:drawablePadding="4dp"
+                    android:gravity="center_vertical"
                     android:textAppearance="?android:attr/textAppearanceSmall"
-                    android:textColor="?attr/colorAccent"
-                    tools:text="On tag v3.23.2" />
+                    android:textColor="?android:attr/textColorLink"
+                    android:visibility="gone"
+                    tools:text="5babdc6d"
+                    tools:visibility="visible" />
+
+                <com.gl4a.widget.LinkHandlingTextView
+                    android:id="@+id/tv_releasetag"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignWithParentIfMissing="true"
+                    android:layout_below="@id/tv_releasecommit"
+                    android:layout_marginTop="@dimen/overview_header_spacing"
+                    android:layout_toRightOf="@id/iv_gravatar"
+                    android:background="?attr/selectableItemBackground"
+                    android:textAppearance="?android:attr/textAppearanceSmall"
+                    android:textColor="?android:attr/textColorLink"
+                    android:drawableLeft="@drawable/ci_tag_small"
+                    android:drawablePadding="4dp"
+                    android:gravity="center_vertical"
+                    tools:text="v3.23.2" />
 
             </RelativeLayout>
 
@@ -105,6 +127,35 @@
 
         </androidx.cardview.widget.CardView>
 
+        <!-- A release's milestones with their progress, after the notes as on GitLab web
+             (#386); the app's milestone rows -->
+        <androidx.cardview.widget.CardView
+            android:id="@+id/release_milestones"
+            style="?attr/cardViewTheme"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/overview_header_spacing"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/release_milestones_title"
+                    style="@style/HeaderLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <LinearLayout
+                    android:id="@+id/release_milestone_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+            </LinearLayout>
+
+        </androidx.cardview.widget.CardView>
+
         <!-- downloads section -->
         <androidx.cardview.widget.CardView
             android:id="@+id/downloads"
@@ -123,10 +174,41 @@
                     android:layout_height="wrap_content"
                     android:text="@string/downloads" />
 
-                <androidx.recyclerview.widget.RecyclerView
+                <!-- Source code, then Images, Packages, Runbooks and Other, as GitLab web
+                     (#386) -->
+                <LinearLayout
                     android:id="@+id/download_list"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+            </LinearLayout>
+
+        </androidx.cardview.widget.CardView>
+
+        <!-- Evidence collection, after the assets as on GitLab web (#386) -->
+        <androidx.cardview.widget.CardView
+            android:id="@+id/release_evidence"
+            style="?attr/cardViewTheme"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/overview_header_spacing"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/HeaderLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/release_evidence_collection" />
+
+                <LinearLayout
+                    android:id="@+id/release_evidence_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
 
             </LinearLayout>
 
@@ -134,4 +216,4 @@
 
     </LinearLayout>
 
-</androidx.core.widget.NestedScrollView>
+</com.gl4a.widget.TouchFocusNestedScrollView>

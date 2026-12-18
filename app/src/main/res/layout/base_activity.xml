@@ -19,8 +19,9 @@
             android:background="?attr/colorPrimary"
             android:elevation="2dp">
 
-            <androidx.appcompat.widget.Toolbar
+            <com.gl4a.widget.AppToolbar
                 android:id="@+id/toolbar"
+                style="@style/Widget.OctoLab.Toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="?actionBarSize"
                 android:theme="?attr/actionBarTheme"
@@ -87,7 +88,8 @@
         android:id="@+id/left_drawer"
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
-        android:layout_gravity="left" />
+        android:layout_gravity="left"
+        app:subheaderTextAppearance="@style/TextAppearance.OctoLab.DrawerSubheader" />
 
     <com.google.android.material.navigation.NavigationView
         android:id="@+id/right_drawer"
@@ -95,6 +97,7 @@
         android:layout_height="match_parent"
         android:layout_gravity="right"
         android:background="?attr/drawerBackground"
-        app:itemMaxLines="2" />
+        app:itemMaxLines="2"
+        app:subheaderTextAppearance="@style/TextAppearance.OctoLab.DrawerSubheader" />
 
 </com.gl4a.widget.InvalidatingDrawerLayout>

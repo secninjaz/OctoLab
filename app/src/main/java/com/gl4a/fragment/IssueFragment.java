@@ -98,6 +98,9 @@ public class IssueFragment extends IssueFragmentBase {
         // Pass mIssue.projectId so EditIssueCommentActivity does not have to do a redundant lookup.
         Intent intent = EditIssueCommentActivity.makeIntent(getActivity(), mRepoOwner, mRepoName,
                 mIssue.projectId, mIssue.number(), comment.id(), comment.body(), highlightColorAttr);
+        // Its preview formatted against the issue's project, as its comments are (#378)
+        intent.putExtra(com.gl4a.activities.EditCommentActivity.EXTRA_MARKDOWN_PROJECT,
+                getMarkdownProjectPath());
         mEditLauncher.launch(intent);
     }
 

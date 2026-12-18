@@ -17,6 +17,10 @@ package com.gl4a.adapter;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
+import android.text.SpannableStringBuilder;
+import android.text.TextUtils;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -31,6 +35,7 @@ import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;
 import com.gl4a.utils.CiStatus;
 import com.gl4a.utils.StringUtils;
+import com.gl4a.widget.CenteredIconSpan;
 import com.gl4a.widget.LabelBadgeView;
 
 public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHolder> {
@@ -52,8 +57,7 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
         holder.ivGravatar.setTag(issue);
 
         holder.lvLabels.setLabels(issue.labels());
-        // # for issues, ! for MRs, & for epics (#312)
-        holder.tvNumber.setText(issue.referencePrefix() + issue.number());
+        bindNumberLine(holder, issue, fromOf(issue));
         holder.tvDesc.setText(issue.title());
         holder.tvCreator.setText(ApiHelpers.getUserNameWithType(mContext, issue.user()));
         holder.tvTimestamp.setText(StringUtils.formatRelativeTime(mContext,
@@ -73,13 +77,94 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
         } else {
             holder.ivPipelineStatus.setVisibility(View.GONE);
         }
+    }
 
-        if (issue.milestone() != null) {
-            holder.tvMilestone.setVisibility(View.VISIBLE);
-            holder.tvMilestone.setText(issue.milestone().title());
+    /**
+     * Where the item is from, for its number line ("on group/project"), when the list mixes
+     * them; null here (a project's own list).
+     */
+    @androidx.annotation.Nullable
+    protected String fromOf(GitLabIssue issue) {
+        return null;
+    }
+
+    /**
+     * THE number line of the shared rows, as GitLab web's lists (#312, #382): the number (#
+     * for issues, ! for merge requests, & for epics), where the item is from when the list
+     * mixes them ("on group/project"), then a work item's milestone and due date or a merge
+     * request's milestone ("#379 · ◇ 1.6.7 · ◷ 20 Dec", with the app's milestone and due
+     * icons), or an epic's dates; the right-hand column keeps only the counts. An epic's line
+     * is one line ending in "…", never cutting the number; others wrap as in 1.6.6, so a
+     * long "on group/project" never hides the milestone or due date.
+     */
+    private void bindNumberLine(ViewHolder holder, GitLabIssue issue,
+            @androidx.annotation.Nullable String from) {
+        SpannableStringBuilder number = new SpannableStringBuilder(
+                issue.referencePrefix() + issue.number()
+                + (TextUtils.isEmpty(from) ? "" : " on " + from));
+        boolean more;
+        if (issue.isEpic()) {
+            // An epic's dates (#312): the right-hand column is too narrow for a range
+            more = appendIconValue(number, dueIcon(),
+                    StringUtils.formatShortDateRange(mContext, issue.startDate, issue.dueDate));
         } else {
-            holder.tvMilestone.setVisibility(View.GONE);
+            more = appendIconValue(number, milestoneIcon(),
+                    issue.milestone() != null ? issue.milestone().title() : null);
+            // Merge requests have no due date
+            if (!issue.isMergeRequest()) {
+                more |= appendIconValue(number, dueIcon(),
+                        StringUtils.formatShortDateRange(mContext, null, issue.dueDate));
+            }
         }
+        if (issue.isEpic()) {
+            holder.tvNumber.setMaxLines(1);
+            holder.tvNumber.setEllipsize(TextUtils.TruncateAt.END);
+        } else {
+            holder.tvNumber.setMaxLines(Integer.MAX_VALUE);
+            holder.tvNumber.setEllipsize(null);
+        }
+        holder.tvNumber.setText(number);
+    }
+
+    // The number line's icons, read once for the list (#382)
+    private Drawable mMilestoneIcon;
+    private Drawable mDueIcon;
+    /**
+     * The milestone icon's shape fills 64% of its box (GitLab's 16 units with a margin, in
+     * 20), the due icon's 83% (20 in 24): drawn this much larger, they look the same size.
+     */
+    private static final float MILESTONE_ICON_SCALE = 0.83f / 0.64f;
+
+    @androidx.annotation.Nullable
+    private CenteredIconSpan milestoneIcon() {
+        if (mMilestoneIcon == null) {
+            mMilestoneIcon = ContextCompat.getDrawable(mContext, R.drawable.milestone_small);
+        }
+        return mMilestoneIcon != null
+                ? new CenteredIconSpan(mMilestoneIcon, MILESTONE_ICON_SCALE) : null;
+    }
+
+    @androidx.annotation.Nullable
+    private CenteredIconSpan dueIcon() {
+        if (mDueIcon == null) {
+            mDueIcon = ContextCompat.getDrawable(mContext, R.drawable.due_small);
+        }
+        return mDueIcon != null ? new CenteredIconSpan(mDueIcon) : null;
+    }
+
+    /** " · ", the icon centred on the text, and the value; nothing without a value. */
+    private static boolean appendIconValue(SpannableStringBuilder line,
+            @androidx.annotation.Nullable CenteredIconSpan icon,
+            @androidx.annotation.Nullable String value) {
+        if (TextUtils.isEmpty(value)) return false;
+        line.append(" \u00b7 ");
+        if (icon != null) {
+            int at = line.length();
+            line.append("\u2009 ");
+            line.setSpan(icon, at, at + 1, 0);
+        }
+        line.append(value);
+        return true;
     }
 
     @Override
@@ -105,7 +190,6 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
             tvNumber = view.findViewById(R.id.tv_number);
             lvLabels = view.findViewById(R.id.labels);
             tvComments = view.findViewById(R.id.tv_comments);
-            tvMilestone = view.findViewById(R.id.tv_milestone);
             ivPipelineStatus = view.findViewById(R.id.iv_pipeline_status);
         }
 
@@ -116,7 +200,6 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
         final TextView tvTimestamp;
         final LabelBadgeView lvLabels;
         final TextView tvComments;
-        final TextView tvMilestone;
         final ImageView ivPipelineStatus;
     }
 }

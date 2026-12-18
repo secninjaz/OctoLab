@@ -218,9 +218,11 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
     @androidx.annotation.Nullable
     private com.gl4a.utils.BookmarkActions.Target bookmarkTarget() {
         if (mCommit == null || mObjectSha == null) return null;
+        String server = com.gl4a.utils.ScreenAccount.serverOf(this);
         String url = mCommit.webUrl != null ? mCommit.webUrl
-                : com.gl4a.Gl4Application.get().getInstanceUrl() + "/" + mRepoOwner + "/"
-                        + mRepoName + "/-/commit/" + mObjectSha;
+                : server != null ? server + "/" + mRepoOwner + "/"
+                        + mRepoName + "/-/commit/" + mObjectSha : null;
+        if (url == null) return null;
         return com.gl4a.utils.BookmarkActions.Target.commit(url, mCommit.title,
                 mRepoOwner + "/" + mRepoName, mObjectSha);
     }

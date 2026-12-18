@@ -61,20 +61,19 @@
 
                 <TextView
                     android:id="@+id/tv_title"
+                    style="@style/TextAppearance.ItemTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:textAppearance="@style/TextAppearance.ItemTitle"
                     tools:text="title" />
 
                 <ImageView
                     android:id="@+id/iv_visibility"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
-                    android:layout_marginLeft="6dp"
-                    android:importantForAccessibility="no" />
+                    android:layout_marginLeft="6dp" />
 
                 <TextView
                     android:id="@+id/tv_role"

@@ -41,11 +41,11 @@
 
                     <com.gl4a.widget.LinkHandlingTextView
                         android:id="@+id/tv_name"
+                        style="@style/TextAppearance.HeaderTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_alignParentTop="true"
                         android:layout_toRightOf="@id/iv_gravatar"
-                        android:textAppearance="@style/TextAppearance.HeaderTitle"
                         tools:text="Display Name" />
 
                     <!-- @username under the display name, like GitLab web (#195) -->
@@ -55,7 +55,6 @@
                         android:layout_height="wrap_content"
                         android:layout_below="@id/tv_name"
                         android:layout_toRightOf="@id/iv_gravatar"
-                        android:fontFamily="monospace"
                         android:textAppearance="@style/TextAppearance.VerySmall"
                         android:textColor="?android:attr/textColorSecondary"
                         android:visibility="gone"

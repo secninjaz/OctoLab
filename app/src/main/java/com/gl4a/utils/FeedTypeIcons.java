@@ -26,12 +26,20 @@ public final class FeedTypeIcons {
         if (targetType == null) return 0;
         return switch (targetType) {
             // With a margin as the other icons have (#288)
-            case "Issue" -> R.drawable.feed_badge_issue;
-            case "MergeRequest" -> R.drawable.pull_request;
-            case "Epic" -> R.drawable.epic;
-            case "Commit" -> R.drawable.commit;
+            // An issue sent as a work item too (#376)
+            case TargetTypes.ISSUE, TargetTypes.WORK_ITEM -> R.drawable.feed_badge_issue;
+            case TargetTypes.MERGE_REQUEST -> R.drawable.pull_request;
+            case TargetTypes.EPIC -> R.drawable.epic;
+            case TargetTypes.COMMIT -> R.drawable.commit;
             case "Release" -> R.drawable.release;
             case "Discussion" -> R.drawable.comments;
+            // GitLab's own icons for these (gitlab-svgs): its To-do List's for designs and
+            // alerts, its wiki's and its security pages' (#377)
+            case TargetTypes.DESIGN -> R.drawable.feed_badge_design;
+            case TargetTypes.ALERT -> R.drawable.feed_badge_alert;
+            case TargetTypes.PROJECT -> R.drawable.feed_badge_project;
+            case TargetTypes.WIKI_PAGE -> R.drawable.feed_badge_wiki;
+            case TargetTypes.VULNERABILITY -> R.drawable.feed_badge_vulnerability;
             default -> 0;
         };
     }
@@ -42,14 +50,14 @@ public final class FeedTypeIcons {
         if (event.pushData != null) {
             if ("tag".equalsIgnoreCase(event.pushData.refType)) return R.drawable.tag;
             String action = event.pushData.action;
-            return "created".equals(action) || "deleted".equals(action)
+            // GitLab sends "removed" for a deleted branch (#377)
+            return EventActions.isRefCreated(action) || EventActions.isRefRemoved(action)
                     ? R.drawable.branch : R.drawable.commit;
         }
         if (event.targetType == null) return 0;
-        return switch (event.targetType) {
-            case "Note", "DiffNote", "DiscussionNote" -> R.drawable.comments;
-            case "Milestone" -> R.drawable.milestone;
-            default -> forTarget(event.targetType);
-        };
+        // Any kind of comment, a line of a diff's too (#377)
+        if (TargetTypes.isNote(event.targetType)) return R.drawable.comments;
+        if (TargetTypes.isMilestone(event.targetType)) return R.drawable.milestone;
+        return forTarget(event.targetType);
     }
 }

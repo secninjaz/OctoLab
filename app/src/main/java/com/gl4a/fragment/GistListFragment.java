@@ -43,19 +43,16 @@ public class GistListFragment extends PagedDataBaseFragment<GitLabSnippet> imple
 
     @Override
     protected Single<Response<GitLabPage<GitLabSnippet>>> loadPage(int page, boolean bypassCache) {
+        // Another user's snippets: GitLab has no API for them (users/:id/snippets always
+        // answers 404), so none is asked, and the list is empty as before (#378)
+        if (mUserId > 0) {
+            return Single.just(Response.success(new GitLabPage<>(
+                    java.util.Collections.<GitLabSnippet>emptyList(), page, 0, 1, 0)));
+        }
         final GitLabSnippetService service = ServiceFactory.get(GitLabSnippetService.class, bypassCache);
-        Single<Response<List<GitLabSnippet>>> call = mUserId > 0
-                ? service.getUserSnippets(mUserId, page, 25)
-                : service.listMySnippets(page, 25);
-        return call.map(response -> {
+        return service.listMySnippets(page, 25).map(response -> {
             if (response.isSuccessful()) {
                 return Response.success(ApiHelpers.toPage(response));
-            }
-            // GET /users/:id/snippets requires admin access; treat 403/404 as empty list.
-            int code = response.code();
-            if (mUserId > 0 && (code == 403 || code == 404)) {
-                return Response.success(new GitLabPage<>(
-                        java.util.Collections.emptyList(), page, 0, 1, 0));
             }
             return Response.<GitLabPage<GitLabSnippet>>error(response.errorBody(), response.raw());
         });

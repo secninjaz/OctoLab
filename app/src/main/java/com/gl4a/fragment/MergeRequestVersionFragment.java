@@ -122,7 +122,9 @@ public class MergeRequestVersionFragment extends CommitFragment {
     /** "2 commits" and a line per commit, "a1b2c3d4 Title", each linking to the commit. */
     private CharSequence commitList(List<GitLabCommit> commits) {
         Bundle args = getArguments();
-        String commitBase = Gl4Application.get().getInstanceUrl() + "/"
+        // No links while its screen closes for a gone account (#378)
+        String server = com.gl4a.utils.ScreenAccount.serverOf(getActivity());
+        String commitBase = server == null ? null : server + "/"
                 + args.getString("owner") + "/" + args.getString("repo") + "/-/commit/";
         SpannableStringBuilder text = new SpannableStringBuilder(getResources()
                 .getQuantityString(R.plurals.mr_version_commits, commits.size(), commits.size()));
@@ -133,7 +135,9 @@ public class MergeRequestVersionFragment extends CommitFragment {
             text.append('\n');
             int start = text.length();
             text.append(commit.shortId != null ? commit.shortId : sha.substring(0, 8));
-            text.setSpan(new LinkSpan(commitBase + sha), start, text.length(), 0);
+            if (commitBase != null) {
+                text.setSpan(new LinkSpan(commitBase + sha), start, text.length(), 0);
+            }
             if (commit.title != null) {
                 text.append(' ').append(commit.title);
             }
