@@ -21,6 +21,30 @@ public class GitLabCommit implements Parcelable {
     @Json(name = "web_url") public String webUrl;
     @Json(name = "stats") public CommitStats stats;
     @Json(name = "status") public String status;
+    /**
+     * GitLab's newest pipeline for the commit (the single commit's answer; GitLab sends it only
+     * to a user who may see it), as REST's PipelineBasic, the shape of a merge request's
+     * head_pipeline (#398).
+     */
+    @Json(name = "last_pipeline") public GitLabMergeRequest.HeadPipeline lastPipeline;
+    /** The newest pipeline's status in a list's row (CommitPipelines, #398); not GitLab's JSON. */
+    public transient com.gl4a.utils.Pipelines.Summary pipeline;
+    /** Whether {@link #pipeline} was asked for (CommitPipelines); not GitLab's JSON. */
+    public transient boolean pipelineAsked;
+    /**
+     * The commit's tags, as GitLab's GraphQL Commit.tags gives them in the project's overview
+     * (the Commits tab's first page, ProjectOverview), for the rows' tag pills (#398); null
+     * when not asked. Not GitLab's REST JSON.
+     */
+    public transient java.util.List<String> tags;
+    /**
+     * GitLab's signature status (GraphQL's verificationStatus, e.g. "VERIFIED"), asked only for
+     * the commit page (CommitAuthors.attachWithSignature, #398); null when not signed or not
+     * asked. Not GitLab's REST JSON; kept with the commit when it's handed to its page.
+     */
+    public transient String signatureStatus;
+    /** The signature's details for its badge's dialog, with {@link #signatureStatus} (#398). */
+    public transient com.gl4a.utils.CommitSignatures.Details signature;
     // author as user (resolved separately)
     public GitLabUser authorUser;
 
@@ -73,6 +97,9 @@ public class GitLabCommit implements Parcelable {
             stats.deletions = in.readInt();
             stats.total = in.readInt();
         }
+        lastPipeline = GitLabMergeRequest.HeadPipeline.readFrom(in);
+        signatureStatus = in.readString();
+        signature = com.gl4a.utils.CommitSignatures.Details.readFrom(in);
     }
 
     @Override
@@ -100,6 +127,9 @@ public class GitLabCommit implements Parcelable {
         } else {
             dest.writeInt(0);
         }
+        GitLabMergeRequest.HeadPipeline.writeTo(dest, lastPipeline);
+        dest.writeString(signatureStatus);
+        com.gl4a.utils.CommitSignatures.Details.writeTo(dest, signature);
     }
 
     @Override

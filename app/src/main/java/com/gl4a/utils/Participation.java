@@ -339,7 +339,7 @@ public final class Participation {
                 // Also a work item, as GitLab may name an issue (#376)
                 if (TargetTypes.isIssue(event.note.noteableType)) {
                     refs.add("issue:" + event.projectId + ":" + event.note.noteableIid);
-                } else if ("MergeRequest".equals(event.note.noteableType)) {
+                } else if (TargetTypes.isMergeRequest(event.note.noteableType)) {
                     refs.add("mr:" + event.projectId + ":" + event.note.noteableIid);
                 }
             }

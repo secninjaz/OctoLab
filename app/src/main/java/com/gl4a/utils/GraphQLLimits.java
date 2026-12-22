@@ -14,7 +14,12 @@ public final class GraphQLLimits {
 
     /** GitLab's limit for a signed-in request. */
     public static final int SIGNED_IN = 250;
-    /** GitLab's limit for a request without sign-in. */
+    /**
+     * GitLab's limit for a request without sign-in. The tightest use: the commit pages' query
+     * (CommitPages.combinedQuery, 25 commits' statuses, tags and signatures) costs 191 of it
+     * (216 of {@link #SIGNED_IN} with warnings), measured on gitlab.com on 19 Dec 2026, so a
+     * field added there per commit must be re-measured (CommitPageQueryCostTest pins it).
+     */
     public static final int SIGNED_OUT = 200;
 
     /** Whether the work on this thread is made as an account, so its requests are signed in. */
@@ -42,5 +47,13 @@ public final class GraphQLLimits {
 
     public static int aliasesPerQuery(int costEach, int base, boolean signedIn) {
         return Math.max(1, (limit(signedIn) - base) / costEach);
+    }
+
+    /**
+     * Whether GitLab refused a query over its complexity, by its reasons ("Query has
+     * complexity of 204, which exceeds max complexity of 200").
+     */
+    public static boolean isTooComplex(@androidx.annotation.Nullable String errors) {
+        return errors != null && errors.contains("Query has complexity of");
     }
 }

@@ -6,7 +6,6 @@
  */
 package com.gl4a.activities;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -17,27 +16,19 @@ import androidx.annotation.NonNull;
 
 import com.gl4a.utils.ActivityResultHelpers;
 import com.google.android.material.appbar.AppBarLayout;
-import android.util.Pair;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.FrameLayout;
 
 import com.gl4a.BaseActivity;
-import com.gl4a.BuildConfig;
 import com.gl4a.Gl4Application;
 import com.gl4a.R;
-import com.gl4a.ServiceFactory;
 import com.gl4a.fragment.LoginModeChooserFragment;
 import com.gl4a.gitlab.model.GitLabUser;
-import com.gl4a.gitlab.service.GitLabOAuthService;
-import com.gl4a.gitlab.service.GitLabUserService;
-import com.gl4a.utils.ApiHelpers;
-import com.gl4a.utils.IntentUtils;
 import com.gl4a.utils.OAuthLogin;
 import com.gl4a.utils.RxUtils;
 
-import io.reactivex.Single;
 
 /**
  * The first screen without an account, and where gitlab.com's answer to "Sign in with
@@ -101,6 +92,8 @@ public class GitLabLoginActivity extends BaseActivity implements
             return false;
         }
         if (OAuthLogin.isCanceled(data)) {
+            // Nothing of the cancelled sign-in is kept, its custom headers included (#381)
+            OAuthLogin.cancel(this);
             onLoginCanceled();
             leaveIfSignedIn();
             return true;
@@ -120,6 +113,8 @@ public class GitLabLoginActivity extends BaseActivity implements
                     }
                     finish();
                 }, error -> {
+                    // The sign-in is over: its custom headers aren't kept (#381)
+                    Gl4Application.get().setSignInHeaders(null, null);
                     setProgressShown(false);
                     if (Gl4Application.get().isAuthorized()) {
                         // Adding an account: back to the app, saying why
@@ -214,6 +209,8 @@ public class GitLabLoginActivity extends BaseActivity implements
 
     @Override
     public void onLoginCanceled() {
+        // Also the OAuth page answered "cancelled": its custom headers aren't kept (#381)
+        Gl4Application.get().setSignInHeaders(null, null);
         setProgressShown(false);
     }
 

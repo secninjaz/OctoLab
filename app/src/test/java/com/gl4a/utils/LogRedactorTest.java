@@ -86,6 +86,8 @@ public class LogRedactorTest {
                     + " widgets",
             "12-11 09:00:06.000 [Gl4a] CI status: asked again with detailedStatus { icon text"
                     + " label group }",
+            // Pipeline icons in lists that span projects refused (#372)
+            "12-21 09:00:07.000 [Gl4a] CI list statuses: refused, remembered for the account",
             // Touches and scroll requests on GitLab content, debug builds (#378): no text
             "12-15 16:00:00.000 [Touch] app text: touch down",
             "12-15 16:00:00.500 [Touch] app text: long press on unfocused text",
@@ -119,6 +121,32 @@ public class LogRedactorTest {
             // Paths in GitLab's messages are masked as they're logged (GraphQLErrors)
             "12-16 10:29:02.000 [API] GraphQL errors, query group: Group <path> not found for "
                     + USER,
+            // Commit pages: a status query refused as too complex, a server without
+            // Commit.signature (#398): no values
+            "12-19 22:00:00.000 [Gl4a] Commit statuses: too complex with warnings, asked"
+                    + " without them",
+            "12-19 22:00:01.000 [Gl4a] Commit page signatures: not on this server",
+            // The project overview's way to the tabs, timed from the screen's opening (#398)
+            // Debug builds (#389): the body read, and the commits with a count of links only
+            "12-19 22:00:01.900 [Gl4a] Project overview: body read, 1790 ms after opening",
+            "12-19 22:00:01.950 [Gl4a] Project overview: 25 commits read in 3 ms, 1312 author"
+                    + " links kept, 1795 ms after opening",
+            "12-19 22:00:02.000 [Gl4a] Project overview: answer parsed, 1840 ms after opening",
+            "12-19 22:00:02.010 [Gl4a] About tab: project overview received (merge requests"
+                    + " count, star), 1850 ms after opening",
+            "12-19 22:00:02.020 [Gl4a] Files tab: project overview received, 1852 ms after"
+                    + " opening",
+            // A timeline row shown blank (#376): kinds, IDs, lengths and origins only
+            // As BlankTextLog.line writes them; plain text, as this test is also built alone in CI
+            // (test:redaction), and BlankTextLogTest checks they match BlankTextLog.line
+            "12-20 16:41:00.000 [Text] blank row: system note 45249, source 290 chars, shown 0"
+                    + " chars, from stored HTML",
+            "12-20 16:41:00.010 [Text] blank row: state event 3637, source 6 chars, shown 1"
+                    + " chars, from built locally",
+            "12-20 16:41:00.020 [Text] blank row: comment 44946, source 50 chars, shown 0"
+                    + " chars, from kept rendering",
+            "12-20 16:41:00.030 [Text] blank row: system note 44949, source 292 chars, shown 0"
+                    + " chars, from render failed",
             "10-14 20:38:00.000 [Future] something new mentions " + SERVER.toUpperCase()
                     + " and fe80:0:0:0:200:f8ff:fe21:67cf and someone@" + SERVER,
     };
@@ -154,6 +182,19 @@ public class LogRedactorTest {
         // Where an answer came from stays readable
         assertTrue(out, out.contains(" → 200 (2915807B) (not modified)"));
         assertTrue(out, out.contains(" → 200 (375760B) (kept)"));
+        // A blank timeline row's line stays whole (#376)
+        assertTrue(out, out.contains("[Text] blank row: system note 45249, source 290 chars,"
+                + " shown 0 chars, from stored HTML"));
+        assertTrue(out, out.contains("[Text] blank row: state event 3637, source 6 chars,"
+                + " shown 1 chars, from built locally"));
+        assertTrue(out, out.contains("[Text] blank row: comment 44946, source 50 chars,"
+                + " shown 0 chars, from kept rendering"));
+        assertTrue(out, out.contains("[Text] blank row: system note 44949, source 292 chars,"
+                + " shown 0 chars, from render failed"));
+        // The project overview's debug timings (#389), as they were logged
+        assertTrue(out, out.contains("Project overview: body read, 1790 ms after opening"));
+        assertTrue(out, out.contains("Project overview: 25 commits read in 3 ms, 1312 author"
+                + " links kept, 1795 ms after opening"));
     }
 
     @Test
@@ -217,6 +258,8 @@ public class LogRedactorTest {
                 + " with widgets"));
         assertTrue(out, out.contains("[Gl4a] CI status: asked again with detailedStatus"
                 + " { icon text label group }"));
+        assertTrue(out, out.contains("[Gl4a] CI list statuses: refused, remembered for the"
+                + " account"));
         assertTrue(out, out.contains("HTTP 502 from https://server1.example.com/api/graphql"
                 + " for user1"));
     }

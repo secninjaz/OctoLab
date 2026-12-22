@@ -50,16 +50,6 @@ public interface GitLabGroupService {
             @Query("per_page") int perPage
     );
 
-    /** Top-level groups the current user is a member of, like "Your groups" (#172). */
-    @GET("groups?min_access_level=10&top_level_only=true&order_by=name&sort=asc")
-    Single<Response<List<GitLabGroup>>> listMemberGroups(
-            @Query("page") int page,
-            @Query("per_page") int perPage
-    );
-
-    @GET("groups/{id}")
-    Single<Response<GitLabGroup>> getGroup(@Path("id") long groupId);
-
     @GET("groups/{id}")
     Single<Response<GitLabGroup>> getGroupByPath(@Path(value = "id", encoded = true) String groupPath);
 
@@ -106,13 +96,6 @@ public interface GitLabGroupService {
     @GET("groups/{id}/subgroups")
     Single<Response<List<GitLabGroup>>> getSubgroupsByPath(
             @Path(value = "id", encoded = true) String groupPath,
-            @Query("page") int page,
-            @Query("per_page") int perPage
-    );
-
-    @GET("groups/{id}/projects")
-    Single<Response<List<GitLabProject>>> getProjects(
-            @Path("id") long groupId,
             @Query("page") int page,
             @Query("per_page") int perPage
     );

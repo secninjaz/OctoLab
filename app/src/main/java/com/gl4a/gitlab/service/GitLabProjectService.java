@@ -12,11 +12,9 @@ import java.util.Map;
 
 import io.reactivex.Single;
 import retrofit2.Response;
-import retrofit2.http.Body;
 import retrofit2.http.DELETE;
 import retrofit2.http.GET;
 import retrofit2.http.POST;
-import retrofit2.http.PUT;
 import retrofit2.http.Path;
 import retrofit2.http.Query;
 import retrofit2.http.QueryMap;
@@ -166,16 +164,27 @@ public interface GitLabProjectService {
             @Query("per_page") int perPage
     );
 
-    // Branch names with slashes must use encoded=true
-    @GET("projects/{id}/repository/branches/{branch}")
-    Single<Response<GitLabBranch>> getBranch(
-            @Path("id") long projectId,
-            @Path(value = "branch", encoded = true) String branch
-    );
-
     @GET("projects/{id}/repository/tags")
     Single<Response<List<GitLabTag>>> getTags(
             @Path("id") long projectId,
+            @Query("page") int page,
+            @Query("per_page") int perPage
+    );
+
+    /** Branches by GitLab's search (none: all), for the shared picker (#372). */
+    @GET("projects/{id}/repository/branches")
+    Single<Response<List<GitLabBranch>>> searchBranches(
+            @Path("id") long projectId,
+            @Query("search") String search,
+            @Query("page") int page,
+            @Query("per_page") int perPage
+    );
+
+    /** Tags by GitLab's search (none: all), newest first as GitLab lists them (#372). */
+    @GET("projects/{id}/repository/tags")
+    Single<Response<List<GitLabTag>>> searchTags(
+            @Path("id") long projectId,
+            @Query("search") String search,
             @Query("page") int page,
             @Query("per_page") int perPage
     );
@@ -186,17 +195,5 @@ public interface GitLabProjectService {
             @Path("id") long projectId,
             @Query("page") int page,
             @Query("per_page") int perPage
-    );
-
-    // Programming-language breakdown — returns Map<String, Float> (language -> percentage)
-    @GET("projects/{id}/languages")
-    Single<Response<Map<String, Float>>> getLanguages(
-            @Path("id") long projectId
-    );
-
-    @POST("projects/{id}/fork")
-    Single<Response<GitLabProject>> forkProject(
-            @Path("id") long projectId,
-            @Body Map<String, Object> body
     );
 }

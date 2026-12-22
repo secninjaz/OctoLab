@@ -60,6 +60,93 @@ public final class ProjectOverview {
             + " currentUser { starredProjects(search: $search, first: 100) {"
             + " nodes { id fullPath } pageInfo { hasNextPage } } } }";
 
+    /**
+     * {@link #QUERY} with each commit's tags too, for the Commits tab's first page's tag pills
+     * (#398): complexity 94 instead of 92 (GitLab 19.6 and gitlab.com, signed in and out). A
+     * server without Commit.tags ({@link #TAGS_CAPABILITY}) is asked again without them, once,
+     * and remembered. GitLab fills Commit.tags only for commits listed by Repository.commits,
+     * as here: asked of a single commit (repository.commit(ref:)) it answers none, so the
+     * other pages' author queries (CommitAuthors) can't carry them.
+     */
+    static final String QUERY_WITH_TAGS = QUERY.replace(
+            " webUrl author { id username name avatarUrl webUrl } }",
+            " webUrl author { id username name avatarUrl webUrl } tags }");
+
+    /**
+     * {@link #QUERY_WITH_TAGS} with each commit's signature status too, for the rows' Verified
+     * or Unverified badge (#398): complexity 99 instead of 94 (gitlab.com, signed in and out;
+     * limits 250 and 200). GitLab fills Commit.signature for commits listed by
+     * Repository.commits (on 19 Dec 2026, gitlab.com answered VERIFIED_SYSTEM for them). A
+     * server without Commit.signature is asked again without it, once, and remembered under
+     * the commit page's capability for it ({@link CommitAuthors#SIGNATURE_CAPABILITY}).
+     */
+    static final String QUERY_WITH_TAGS_AND_SIGNATURE = QUERY.replace(
+            " webUrl author { id username name avatarUrl webUrl } }",
+            " webUrl author { id username name avatarUrl webUrl } tags"
+                    + CommitAuthors.SIGNATURE_FIELDS + " }");
+
+    /** The query for what the server has: the signature only with the tags. */
+    static String queryFor(boolean tags, boolean signature) {
+        if (!tags) return QUERY;
+        return signature ? QUERY_WITH_TAGS_AND_SIGNATURE : QUERY_WITH_TAGS;
+    }
+
+    /** The server capability remembering a server without Commit.tags. */
+    static final String TAGS_CAPABILITY = "commit_tags";
+
+    /** A commit's tag names in the answer (Commit.tags); empty for none. */
+    static List<String> tagsOf(@Nullable Map<String, Object> commit) {
+        List<String> tags = new ArrayList<>();
+        Object value = commit != null ? commit.get("tags") : null;
+        if (value instanceof List) {
+            for (Object tag : (List<?>) value) {
+                if (tag instanceof String && !((String) tag).isEmpty()) tags.add((String) tag);
+            }
+        }
+        return tags;
+    }
+
+    /** A commit's signature status in the answer (Commit.signature); null for none. */
+    @Nullable
+    static String signatureStatusOf(@Nullable Map<String, Object> commit) {
+        Object signature = commit != null ? commit.get("signature") : null;
+        Object status = signature instanceof Map
+                ? ((Map<?, ?>) signature).get("verificationStatus") : null;
+        return status instanceof String ? (String) status : null;
+    }
+
+    /**
+     * Whether GitLab refused the whole query over Commit.tags (a server without it): only
+     * that is asked again without them; anything else as before.
+     */
+    static boolean refusedForTags(@Nullable Map<String, Object> body) {
+        return refusedFor(body, "'tags'");
+    }
+
+    /**
+     * Whether GitLab refused the whole query over Commit.signature (a server without it), as
+     * {@link #refusedForTags}.
+     */
+    static boolean refusedForSignature(@Nullable Map<String, Object> body) {
+        return refusedFor(body, "'signature'");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean refusedFor(@Nullable Map<String, Object> body, String field) {
+        if (body == null || body.get("data") != null) return false;
+        Object errors = body.get("errors");
+        if (!(errors instanceof List)) return false;
+        for (Object error : (List<?>) errors) {
+            if (!(error instanceof Map)) continue;
+            Object message = ((Map<String, Object>) error).get("message");
+            if (message instanceof String && ((String) message).contains(field)
+                    && ServerCapabilities.isSchemaError(error)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** What GitLab answered; a null part is one to ask for as before. */
     public static final class Data {
         @Nullable public final List<GitLabTreeItem> rootFiles;
@@ -117,6 +204,33 @@ public final class ProjectOverview {
     private ProjectOverview() {
     }
 
+    // When a project's screen was last opened (elapsedRealtime), for the debug log's timings
+    private static volatile long sOpenedAt;
+
+    /** A project's screen was opened: the timings in the debug log count from now (#398). */
+    public static void projectOpened() {
+        sOpenedAt = SystemClock.elapsedRealtime();
+    }
+
+    /**
+     * A line in the debug log about the overview's way to the tabs (#398), with the time since
+     * the project's screen was opened; no request, no address and no value in it.
+     */
+    public static void logTiming(String what) {
+        long openedAt = sOpenedAt;
+        DebugLogger.get().log(Gl4Application.LOG_TAG, what + (openedAt > 0
+                ? ", " + (SystemClock.elapsedRealtime() - openedAt) + " ms after opening"
+                : ""));
+    }
+
+    /**
+     * Whether the debug build's extra timings go to the debug log (#389): only when it's on;
+     * never in a release build. Every {@link #logTiming} call is behind it (#398).
+     */
+    public static boolean debugTimings() {
+        return com.gl4a.BuildConfig.DEBUG && DebugLogger.get().isEnabled();
+    }
+
     public static Single<Data> get(GitLabProject project, @Nullable String ref, boolean fresh) {
         return get(project.pathWithNamespace, project.id, ref, fresh);
     }
@@ -143,14 +257,43 @@ public final class ProjectOverview {
         variables.put("path", fullPath);
         variables.put("ref", ref);
         variables.put("search", fullPath.substring(fullPath.lastIndexOf('/') + 1));
+        String server = ServiceFactory.currentServer();
+        boolean tags = ServerCapabilities.getBoolean(server, TAGS_CAPABILITY, true);
+        boolean signature = tags && ServerCapabilities.getBoolean(server,
+                CommitAuthors.SIGNATURE_CAPABILITY, true);
         Map<String, Object> body = new HashMap<>();
-        body.put("query", QUERY);
+        body.put("query", queryFor(tags, signature));
         body.put("variables", variables);
         Entry[] mine = new Entry[1];
         Single<Data> answer = ServiceFactory.getGraphQL(GitLabGraphQLService.class)
                 .rawQuery(body)
+                // A server without Commit.tags or Commit.signature: remembered, asked once
+                // more without it (without the tags as before, so without the signature too)
+                .flatMap(response -> {
+                    boolean noTags = tags && refusedForTags(response.body());
+                    boolean noSignature = signature && refusedForSignature(response.body());
+                    if (!noTags && !noSignature) {
+                        return Single.just(response);
+                    }
+                    if (noTags) ServerCapabilities.putBoolean(server, TAGS_CAPABILITY, false);
+                    if (noSignature) {
+                        ServerCapabilities.putBoolean(server,
+                                CommitAuthors.SIGNATURE_CAPABILITY, false);
+                    }
+                    Map<String, Object> without = new HashMap<>(body);
+                    without.put("query", queryFor(!noTags, signature && !noSignature));
+                    return ServiceFactory.getGraphQL(GitLabGraphQLService.class)
+                            .rawQuery(without);
+                })
                 .subscribeOn(Schedulers.io())
-                .map(response -> parse(response, instance, fullPath, projectId))
+                .map(response -> {
+                    // Its body read and parsed by Moshi by now (#389)
+                    if (debugTimings()) logTiming("Project overview: body read");
+                    return parse(response, instance, fullPath, projectId);
+                })
+                .doOnSuccess(data -> {
+                    if (debugTimings()) logTiming("Project overview: answer parsed");
+                })
                 .onErrorReturn(error -> NONE)
                 // Only an answer is kept: a failure is asked again next time
                 .doOnSuccess(data -> {
@@ -216,7 +359,15 @@ public final class ProjectOverview {
         Map<String, Object> commitConnection = child(repository, "commits");
         if (!failedAt(failed, "project/repository/commits") && commitConnection != null
                 && commitConnection.get("nodes") instanceof List) {
+            boolean timed = debugTimings();
+            long commitsFrom = timed ? SystemClock.elapsedRealtime() : 0;
             commits = commits((List<?>) commitConnection.get("nodes"));
+            if (timed) {
+                // A count only: no address, no email, no name (#389)
+                logTiming("Project overview: " + commits.size() + " commits read in "
+                        + (SystemClock.elapsedRealtime() - commitsFrom) + " ms, "
+                        + GitAuthorLinks.loadedCount() + " author links kept");
+            }
             moreCommits = Boolean.TRUE.equals(
                     child(commitConnection, "pageInfo") != null
                             ? child(commitConnection, "pageInfo").get("hasNextPage") : null);
@@ -282,30 +433,49 @@ public final class ProjectOverview {
     @SuppressWarnings("unchecked")
     private static List<GitLabCommit> commits(List<?> nodes) {
         List<GitLabCommit> commits = new ArrayList<>();
-        for (Object node : nodes) {
-            if (!(node instanceof Map)) continue;
-            Map<String, Object> c = (Map<String, Object>) node;
-            GitLabCommit commit = new GitLabCommit();
-            commit.id = string(c.get("sha"));
-            commit.shortId = string(c.get("shortId"));
-            commit.title = string(c.get("title"));
-            commit.message = string(c.get("message"));
-            commit.authorName = string(c.get("authorName"));
-            commit.authorEmail = string(c.get("authorEmail"));
-            commit.authoredDate = string(c.get("authoredDate"));
-            commit.committerName = string(c.get("committerName"));
-            commit.committerEmail = string(c.get("committerEmail"));
-            commit.committedDate = string(c.get("committedDate"));
-            // REST's created_at is the commit date
-            commit.createdAt = commit.committedDate;
-            commit.webUrl = string(c.get("webUrl"));
-            // The account GitLab links the commit to, as CommitAuthors sets it (#244)
-            Map<String, Object> author = child(c, "author");
-            if (author != null) {
-                commit.authorUser = CommitAuthors.toUser(author);
-                AvatarHandler.rememberGitAuthor(commit.authorEmail, commit.authorUser);
+        // Remembered together, saved once (#389); those read are kept if one fails
+        GitAuthorLinks.Batch authors = new GitAuthorLinks.Batch();
+        boolean read = false;
+        try {
+            for (Object node : nodes) {
+                if (!(node instanceof Map)) continue;
+                Map<String, Object> c = (Map<String, Object>) node;
+                GitLabCommit commit = new GitLabCommit();
+                commit.id = string(c.get("sha"));
+                commit.shortId = string(c.get("shortId"));
+                commit.title = string(c.get("title"));
+                commit.message = string(c.get("message"));
+                commit.authorName = string(c.get("authorName"));
+                commit.authorEmail = string(c.get("authorEmail"));
+                commit.authoredDate = string(c.get("authoredDate"));
+                commit.committerName = string(c.get("committerName"));
+                commit.committerEmail = string(c.get("committerEmail"));
+                commit.committedDate = string(c.get("committedDate"));
+                // REST's created_at is the commit date
+                commit.createdAt = commit.committedDate;
+                commit.webUrl = string(c.get("webUrl"));
+                // Its tags, when asked for, for the Commits tab's pills (#398)
+                if (c.containsKey("tags")) commit.tags = tagsOf(c);
+                // Its signature's status, when asked for, for the rows' badge (#398)
+                commit.signatureStatus = signatureStatusOf(c);
+                // The account GitLab links the commit to, as CommitAuthors sets it (#244)
+                Map<String, Object> author = child(c, "author");
+                if (author != null) {
+                    commit.authorUser = CommitAuthors.toUser(author);
+                    authors.add(commit.authorEmail, commit.authorUser);
+                }
+                commits.add(commit);
             }
-            commits.add(commit);
+            read = true;
+        } finally {
+            if (!authors.isEmpty()) {
+                try {
+                    AvatarHandler.rememberGitAuthors(authors);
+                } catch (RuntimeException e) {
+                    // Never in place of the loop's own failure
+                    if (read) throw e;
+                }
+            }
         }
         return commits;
     }

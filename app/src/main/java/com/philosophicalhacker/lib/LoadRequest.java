@@ -1,7 +1,6 @@
 package com.philosophicalhacker.lib;
 
 import androidx.loader.app.LoaderManager;
-import androidx.loader.content.Loader;
 import io.reactivex.disposables.Disposable;
 
 class LoadRequest<T> implements Disposable {

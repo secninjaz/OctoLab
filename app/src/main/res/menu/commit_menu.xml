@@ -12,4 +12,8 @@
     <item android:id="@+id/bookmark"
         android:title="@string/bookmark"
         app:showAsAction="never" />
+    <!-- GitLab's Copy commit SHA, as the pipeline page's (pipeline_menu) (#398) -->
+    <item android:id="@+id/copy_sha"
+        android:title="@string/pipeline_copy_sha"
+        app:showAsAction="never" />
 </menu>

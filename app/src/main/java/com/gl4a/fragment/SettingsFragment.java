@@ -388,6 +388,14 @@ public class SettingsFragment extends PreferenceFragmentCompat implements
                     .addSecret(app.getTokenForLogin(login))
                     // An OAuth sign-in's refresh token too (#70)
                     .addSecret(app.getRefreshTokenForLogin(login));
+            // Its custom headers' values (#381): secrets like the token, never logged either
+            for (String value : app.getCustomHeadersForLogin(login).values()) {
+                redactor.addSecret(value);
+            }
+        }
+        // ...and those entered for a sign-in under way (#381)
+        for (String value : app.getPendingSignInHeaders().values()) {
+            redactor.addSecret(value);
         }
         com.gl4a.utils.LogRedactor.Result result = redactor.redact(logTextToShare());
         StringBuilder replaced = new StringBuilder();
@@ -529,6 +537,8 @@ public class SettingsFragment extends PreferenceFragmentCompat implements
             { "AndroidX", "https://github.com/androidx/androidx" },
             { "emoji-java", "https://github.com/vdurmont/emoji-java" },
             { "GitHubSdk", "https://github.com/maniac103/GitHubSdk" },
+            { "GitLab Mono", "https://gitlab.com/gitlab-org/frontend/fonts" },
+            { "GitLab Sans", "https://gitlab.com/gitlab-org/frontend/fonts" },
             { "HoloColorPicker", "https://github.com/LarsWerkman/HoloColorPicker" },
             { "MarkdownEdit", "https://github.com/Tunous/MarkdownEdit" },
             { "Material Design Icons", "https://github.com/google/material-design-icons" },

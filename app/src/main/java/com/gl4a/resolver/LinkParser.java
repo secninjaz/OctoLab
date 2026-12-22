@@ -19,7 +19,6 @@ import com.gl4a.activities.PullRequestActivity;// MR compat
 import com.gl4a.activities.ReleaseInfoActivity;
 import com.gl4a.activities.ReleaseListActivity;
 import com.gl4a.activities.RepositoryActivity;
-import com.gl4a.activities.SearchActivity;
 import com.gl4a.activities.UserActivity;
 import com.gl4a.activities.WikiListActivity;
 import com.gl4a.activities.home.HomeActivity;
@@ -345,12 +344,16 @@ public class LinkParser {
     }
 
     /**
-     * A pipeline (and its tab) or a job, in the app (#171); the pipelines list, artifacts and
-     * the rest open in the browser for now.
+     * A pipeline (and its tab) or a job, in the app (#171); the project's pipelines list, with
+     * the link's tab and filters (#372); artifacts and the rest open in the browser for now.
      */
     @Nullable
     private static ParseResult parseCiLink(FragmentActivity activity, @NonNull Uri uri,
             List<String> parts, String projectPath, int dashIndex) {
+        if (CiLinks.isList(parts, dashIndex)) {
+            return new ParseResult(withListParams(com.gl4a.activities.PipelineListActivity
+                    .makeIntent(activity, projectPath), uri));
+        }
         CiLinks.Target target = CiLinks.parse(parts, dashIndex);
         if (target == null) return null;
         if (target.kind == CiLinks.KIND_PIPELINE) {
@@ -460,6 +463,16 @@ public class LinkParser {
         String subPage = parts.size() > subPageIndex ? parts.get(subPageIndex) : null;
         int page = parseMergeRequestPage(subPage);
 
+        // One of its commits, as GitLab links them in "added 2 commits" (.../diffs?commit_id=
+        // <sha>): that commit's page, as a /-/commit/<sha> link opens (#398); the merge
+        // request's Files tab only without a commit. A link to one of its notes still opens
+        // that note
+        String commitSha = mergeRequestCommitSha(uri, subPage);
+        if (commitSha != null && generateInitialCommentMarkerWithoutFallback(
+                uri.getFragment(), "note_") == null) {
+            return parseCommitLink(activity, uri, user, repo, commitSha, initialCommentFallback);
+        }
+
         // "Compare with previous version": diffs of one MR version against the previous (#184).
         String versionParam = uri.getQueryParameter("diff_id");
         if ("diffs".equals(subPage) && versionParam != null) {
@@ -491,6 +504,20 @@ public class LinkParser {
                 mrNumber, page, initialComment));
     }
 
+    /**
+     * The commit a merge request link shows its changes at ({@code commit_id}, on the merge
+     * request, its Changes or its Commits), full or short as the link has it; null for
+     * other links (#398).
+     */
+    @Nullable
+    static String mergeRequestCommitSha(@NonNull Uri uri, @Nullable String subPage) {
+        if (subPage != null && !"diffs".equals(subPage) && !"commits".equals(subPage)) {
+            return null;
+        }
+        String sha = uri.getQueryParameter("commit_id");
+        return sha != null && sha.matches("[0-9a-fA-F]{7,64}") ? sha : null;
+    }
+
     private static int parseMergeRequestPage(String subPage) {
         if (subPage == null) return -1;
         switch (subPage) {
@@ -498,6 +525,10 @@ public class LinkParser {
                 return PullRequestActivity.PAGE_COMMITS;
             case "diffs":
                 return PullRequestActivity.PAGE_FILES;
+            case "pipelines":
+                // Its Pipelines tab (#390); where it isn't shown (no CI/CD, or a role that
+                // may not see pipelines), the page opens as for no tab
+                return PullRequestActivity.PAGE_PIPELINES;
         }
         return -1;
     }

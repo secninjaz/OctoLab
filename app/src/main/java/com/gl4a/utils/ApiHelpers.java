@@ -10,9 +10,7 @@ import android.text.style.StyleSpan;
 import android.util.Pair;
 
 import com.gl4a.ApiRequestException;
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
-import com.gl4a.gitlab.model.GitLabComment;
 import com.gl4a.gitlab.model.GitLabCommit;
 import com.gl4a.gitlab.model.GitLabIssue;
 import com.gl4a.gitlab.model.GitLabLabel;
@@ -25,7 +23,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -38,24 +35,12 @@ import okhttp3.Headers;
 import retrofit2.Response;
 
 public class ApiHelpers {
-    public static final int MAX_PAGE_SIZE = 100;
 
     public interface IssueState {
         String OPEN = "opened";
         String CLOSED = "closed";
         String MERGED = "merged";
-        String UNMERGED = "unmerged";
     }
-
-    public static final Comparator<GitLabComment> COMMENT_COMPARATOR = (lhs, rhs) -> {
-        if (lhs.createdAt() == null) {
-            return 1;
-        }
-        if (rhs.createdAt() == null) {
-            return -1;
-        }
-        return lhs.createdAt().compareTo(rhs.createdAt());
-    };
 
     public static String getAuthorName(Context context, GitLabCommit commit) {
         if (!TextUtils.isEmpty(commit.authorName)) {
@@ -64,21 +49,6 @@ public class ApiHelpers {
         GitLabUser author = commit.author();
         if (author != null && !TextUtils.isEmpty(author.login())) {
             return author.login();
-        }
-        return context.getString(R.string.unknown);
-    }
-
-    public static String getAuthorLogin(GitLabCommit commit) {
-        GitLabUser author = commit.author();
-        if (author != null) {
-            return author.login();
-        }
-        return null;
-    }
-
-    public static String getCommitterName(Context context, GitLabCommit commit) {
-        if (!TextUtils.isEmpty(commit.committerName)) {
-            return commit.committerName;
         }
         return context.getString(R.string.unknown);
     }
@@ -116,7 +86,7 @@ public class ApiHelpers {
      */
     public static SpannableStringBuilder formatUsername(String login) {
         SpannableStringBuilder at = new SpannableStringBuilder("@").append(login);
-        at.setSpan(new android.text.style.TypefaceSpan("monospace"), 0, at.length(), 0);
+        at.setSpan(AppFonts.monospaceSpan(), 0, at.length(), 0);
         return at;
     }
 
@@ -224,16 +194,65 @@ public class ApiHelpers {
      */
     @androidx.annotation.Nullable
     public static String[] projectFromWebUrl(String webUrl) {
+        return projectFromWebUrl(webUrl, accountServer());
+    }
+
+    /**
+     * {@link #projectFromWebUrl(String)} for an account on {@code server} (its address as
+     * signed in, e.g. "https://host/gitlab" for a GitLab under a relative URL root): the
+     * server's own path is left out, as it is no part of the project's path (#372). An
+     * address on another host, or a server at its host's root, is read as before. A path
+     * without a host ("/gitlab/group/project/-/pipelines/12", GitLab's paths) is the
+     * server's own.
+     */
+    @androidx.annotation.Nullable
+    static String[] projectFromWebUrl(String webUrl, @androidx.annotation.Nullable String server) {
         if (webUrl == null) {
             return null;
         }
-        List<String> segments = android.net.Uri.parse(webUrl).getPathSegments();
+        android.net.Uri uri = android.net.Uri.parse(webUrl);
+        List<String> segments = uri.getPathSegments();
+        int root = serverRootSegments(uri, segments, server);
+        segments = segments.subList(root, segments.size());
         int dash = segments.indexOf("-");
         if (dash < 2) {
             return null;
         }
         return new String[] { TextUtils.join("/", segments.subList(0, dash - 1)),
                 segments.get(dash - 1) };
+    }
+
+    /**
+     * How many of an address's first path segments are the server's own relative URL root:
+     * 0 for a server at its host's root, an address on another host, or one that doesn't
+     * start with the root.
+     */
+    static int serverRootSegments(android.net.Uri uri, List<String> segments,
+            @androidx.annotation.Nullable String server) {
+        if (server == null) return 0;
+        android.net.Uri base = android.net.Uri.parse(server);
+        List<String> root = base.getPathSegments();
+        if (root.isEmpty() || segments.size() <= root.size()) return 0;
+        String host = uri.getHost();
+        if (host != null && (!host.equalsIgnoreCase(base.getHost())
+                || uri.getPort() != base.getPort())) {
+            return 0;
+        }
+        for (int i = 0; i < root.size(); i++) {
+            if (!root.get(i).equals(segments.get(i))) return 0;
+        }
+        return root.size();
+    }
+
+    /** The account's server for the work on this thread; null where there's no app (tests). */
+    @androidx.annotation.Nullable
+    private static String accountServer() {
+        try {
+            return com.gl4a.Gl4Application.get() != null
+                    ? com.gl4a.ServiceFactory.currentServer() : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     public static String formatRepoName(Context context, GitLabProject project) {
@@ -280,13 +299,6 @@ public class ApiHelpers {
         } catch (IllegalArgumentException e) {
             return FALLBACK_LABEL_COLOR;
         }
-    }
-
-    public static boolean userEquals(GitLabUser lhs, GitLabUser rhs) {
-        if (lhs == null || rhs == null) {
-            return false;
-        }
-        return loginEquals(lhs.login(), rhs.login());
     }
 
     public static boolean loginEquals(GitLabUser user, String login) {
@@ -369,11 +381,6 @@ public class ApiHelpers {
             e.printStackTrace();
         }
         return "";
-    }
-
-    public static int getTotalPagesCount(GitLabPage<?> page) {
-        int total = page.totalPages();
-        return total > 0 ? total : 1;
     }
 
     /**

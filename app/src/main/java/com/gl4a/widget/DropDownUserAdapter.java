@@ -13,7 +13,6 @@ import android.widget.Filterable;
 import android.widget.ImageView;
 import android.widget.TextView;
 
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;

@@ -7,7 +7,6 @@ import android.graphics.Paint;
 import android.util.AttributeSet;
 import android.view.View;
 
-import android.graphics.Color;
 
 import com.gl4a.R;
 import com.gl4a.utils.ApiHelpers;
@@ -47,16 +46,6 @@ public class LabelBadgeView extends View {
         mColors = new int[count];
         for (int i = 0; i < count; i++) {
             mColors[i] = ApiHelpers.colorForLabel(labels.get(i));
-        }
-        requestLayout();
-    }
-
-    public void setLabelNames(List<String> labelNames) {
-        int count = labelNames != null ? labelNames.size() : 0;
-        mColors = new int[count];
-        for (int i = 0; i < count; i++) {
-            // Label names without color info — render with a neutral gray
-            mColors[i] = Color.parseColor("#eeeeee");
         }
         requestLayout();
     }

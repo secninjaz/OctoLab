@@ -25,12 +25,10 @@ import android.view.View;
 
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
-import com.gl4a.activities.EditIssueCommentActivity;
 import com.gl4a.activities.EditMergeRequestCommentActivity;
 import com.gl4a.gitlab.model.GitLabComment;
 import com.gl4a.gitlab.model.GitLabIssue;
 import com.gl4a.gitlab.model.GitLabMergeRequest;
-import com.gl4a.gitlab.service.GitLabIssueService;
 import com.gl4a.gitlab.service.GitLabMergeRequestService;
 import com.gl4a.model.TimelineItem;
 import com.gl4a.utils.ApiHelpers;
@@ -39,11 +37,9 @@ import com.gl4a.utils.RxUtils;
 import com.gl4a.widget.MergeRequestBranchInfoView;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import androidx.annotation.AttrRes;
-import androidx.annotation.StringRes;
 import io.reactivex.Single;
 import io.reactivex.schedulers.Schedulers;
 import retrofit2.Response;
@@ -54,13 +50,11 @@ import retrofit2.Response;
  * All PullRequest references have been updated to GitLabMergeRequest.
  */
 public class PullRequestConversationFragment extends IssueFragmentBase {
-    private static final int ID_LOADER_HEAD_REF = 1;
     /** The pipeline box's query (#351), kept when the phone is turned. */
     private static final int ID_LOADER_PIPELINE = 2;
     private static final String STATE_PIPELINE_EXPANDED = "pipeline_failed_expanded";
 
     private GitLabMergeRequest mMergeRequest;
-    private boolean mHasLoadedHeadInfo;
     private boolean mPipelineFailedExpanded;
     private io.reactivex.disposables.Disposable mPipelineSubscription;
     /** The pipeline the box's query answered for; another one is asked again. */
@@ -394,10 +388,42 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
                 .flatMap(com.gl4a.utils.SuggestedChanges::apply)
                 // Some users (e.g. token bots) come back named "****" (#193)
                 .map(com.gl4a.utils.MaskedNames::unmask)
+                // Kept for the diff viewer, handed their stored HTML (#392)
+                .doOnSuccess(comments -> mLoadedNotes = comments)
                 .compose(com.gl4a.utils.RxUtils.<com.gl4a.gitlab.model.GitLabComment,
                         TimelineItem>mapList(
                         c -> new TimelineItem.TimelineComment(c)))
                 .subscribeOn(Schedulers.io());
+    }
+
+    /** The notes the Overview last loaded, every page, with their stored HTML (#392). */
+    @androidx.annotation.Nullable
+    private volatile List<com.gl4a.gitlab.model.GitLabComment> mLoadedNotes;
+
+    /**
+     * GitLab's stored HTML of the comments on {@code path}'s lines the Overview has loaded, as
+     * it shows them (suggested changes included), by note ID, to hand to the diff viewer so it
+     * needn't ask again (#392); empty until loaded.
+     */
+    public java.util.HashMap<Long, String> storedHtmlOfDiffNotes(String path) {
+        return com.gl4a.utils.DiffComments.storedHtmlOf(mLoadedNotes, path);
+    }
+
+    /**
+     * The comments on the merge request's lines the Overview loaded, every page of its
+     * threads, for the Changes tab, so it needn't ask for the notes again (#392); null until
+     * loaded.
+     */
+    @androidx.annotation.Nullable
+    public List<com.gl4a.gitlab.model.GitLabComment> loadedDiffNotes() {
+        List<com.gl4a.gitlab.model.GitLabComment> notes = mLoadedNotes;
+        if (notes == null) return null;
+        List<com.gl4a.gitlab.model.GitLabComment> diffNotes = new ArrayList<>();
+        for (com.gl4a.gitlab.model.GitLabComment note : notes) {
+            Integer position = note.position();
+            if (!note.isSystemNote() && position != null && position >= 0) diffNotes.add(note);
+        }
+        return diffNotes;
     }
 
     @Override
@@ -460,52 +486,23 @@ public class PullRequestConversationFragment extends IssueFragmentBase {
     @Override
     public io.reactivex.Single<java.util.List<com.gl4a.gitlab.model.GitLabReaction>> loadReactionDetails(
             com.gl4a.gitlab.model.GitLabComment comment, boolean bypassCache) {
-        com.gl4a.gitlab.service.GitLabAwardEmojiService service =
-                com.gl4a.ServiceFactory.get(com.gl4a.gitlab.service.GitLabAwardEmojiService.class, bypassCache);
-        return service.getMergeRequestNoteAwardEmojis(
-                        mMergeRequest.projectId, mMergeRequest.iid, comment.id(), 1, 50)
-                .map(response -> {
-                    java.util.List<com.gl4a.gitlab.model.GitLabReaction> result = new java.util.ArrayList<>();
-                    if (response.isSuccessful() && response.body() != null) {
-                        for (com.gl4a.gitlab.model.GitLabAwardEmoji e : response.body()) {
-                            com.gl4a.gitlab.model.GitLabReaction r = new com.gl4a.gitlab.model.GitLabReaction();
-                            r.id = e.id; r.name = e.name; r.user = e.user; r.createdAt = e.createdAt;
-                            result.add(r);
-                        }
-                    }
-                    return result;
-                })
-                .compose(com.gl4a.utils.RxUtils::doInBackground);
+        // The shared requests, as the file view's comment cards make them (#392)
+        return com.gl4a.utils.MergeRequestNotes.loadReactions(mMergeRequest.projectId,
+                mMergeRequest.iid, comment.id(), bypassCache);
     }
 
     @Override
     public io.reactivex.Single<com.gl4a.gitlab.model.GitLabReaction> addReaction(
             com.gl4a.gitlab.model.GitLabComment comment, String content) {
-        com.gl4a.gitlab.service.GitLabAwardEmojiService service =
-                com.gl4a.ServiceFactory.get(com.gl4a.gitlab.service.GitLabAwardEmojiService.class, false);
-        java.util.Map<String, Object> body = new java.util.HashMap<>();
-        body.put("name", mapContentToEmojiName(content));
-        // GitLab's reason when it refuses; one there already gets its real ID (#378)
-        return com.gl4a.utils.RestReactions.added(
-                        service.addMergeRequestNoteAwardEmoji(
-                                mMergeRequest.projectId, mMergeRequest.iid, comment.id(), body),
-                        (String) body.get("name"),
-                        io.reactivex.Single.defer(() -> loadReactionDetails(comment, true)))
-                .compose(com.gl4a.utils.RxUtils::doInBackground);
+        return com.gl4a.utils.MergeRequestNotes.addReaction(mMergeRequest.projectId,
+                mMergeRequest.iid, comment.id(), content);
     }
 
     @Override
     public io.reactivex.Single<Boolean> deleteReaction(
             com.gl4a.gitlab.model.GitLabComment comment, long reactionId) {
-        com.gl4a.gitlab.service.GitLabAwardEmojiService service =
-                com.gl4a.ServiceFactory.get(com.gl4a.gitlab.service.GitLabAwardEmojiService.class, false);
-        // Gone already counts as done; GitLab's reason when it refuses; never by an ID that
-        // isn't GitLab's (#378)
-        return com.gl4a.utils.RestReactions.removed(reactionId,
-                        id -> service.deleteMergeRequestNoteAwardEmoji(
-                                mMergeRequest.projectId, mMergeRequest.iid, comment.id(), id),
-                        io.reactivex.Single.defer(() -> loadReactionDetails(comment, true)))
-                .compose(com.gl4a.utils.RxUtils::doInBackground);
+        return com.gl4a.utils.MergeRequestNotes.removeReaction(mMergeRequest.projectId,
+                mMergeRequest.iid, comment.id(), reactionId);
     }
 
     @Override

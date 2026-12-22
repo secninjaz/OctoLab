@@ -65,6 +65,17 @@ public class BookmarkListFragment extends LoadingListFragmentBase implements
         updateEmptyState();
     }
 
+    /**
+     * Shown (only the shown tab is resumed): the authors of issues, merge requests and epics
+     * bookmarked before they were saved with them are asked for, once each (#379).
+     */
+    @Override
+    public void onResume() {
+        super.onResume();
+        com.gl4a.utils.BookmarkAuthors.fill(requireContext(),
+                com.gl4a.Gl4Application.get().getAuthLogin());
+    }
+
     @Override
     public void onStop() {
         if (mAdapter != null) {

@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 package com.gl4a.fragment;
-import com.gl4a.gitlab.service.GitLabProjectService;
 import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.gitlab.model.GitLabPage;
 
@@ -29,14 +28,11 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.gl4a.Gl4Application;
 import com.gl4a.R;
-import com.gl4a.ServiceFactory;
 import com.gl4a.activities.UserActivity;
 import com.gl4a.adapter.RootAdapter;
 import com.gl4a.adapter.UserAdapter;
 import com.gl4a.utils.ApiHelpers;
-import com.gl4a.utils.RxUtils;
 
-import java.net.HttpURLConnection;
 
 import io.reactivex.Single;
 import retrofit2.Response;

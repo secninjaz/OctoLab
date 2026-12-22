@@ -57,7 +57,6 @@ public class GitLabProject implements Parcelable {
     public int openIssuesCount() { return openIssuesCount; }
     public String defaultBranch() { return defaultBranch != null ? defaultBranch : "main"; }
     public String htmlUrl() { return webUrl; }
-    public String cloneUrl() { return httpUrlToRepo; }
     public GitLabUser owner() {
         if (owner != null) return owner;
         if (namespace != null) return namespace.toUser();
@@ -78,8 +77,6 @@ public class GitLabProject implements Parcelable {
         return path;
     }
     public GitLabProject parent() { return forkedFromProject; }
-    public boolean hasIssues() { return true; }
-    public boolean hasWiki() { return true; }
     public String language() { return null; }
 
     public static class GitLabNamespace {

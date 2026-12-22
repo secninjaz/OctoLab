@@ -7,7 +7,6 @@ import android.net.Uri;
 import androidx.annotation.Nullable;
 import androidx.collection.LruCache;
 
-import com.gl4a.Gl4Application;
 import com.gl4a.ServiceFactory;
 import com.gl4a.activities.GroupActivity;
 import com.gl4a.activities.RepositoryActivity;

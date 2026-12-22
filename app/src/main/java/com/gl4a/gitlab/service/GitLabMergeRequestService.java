@@ -2,7 +2,6 @@ package com.gl4a.gitlab.service;
 
 import com.gl4a.gitlab.model.GitLabComment;
 import com.gl4a.gitlab.model.GitLabDiscussion;
-import com.gl4a.gitlab.model.GitLabCommit;
 import com.gl4a.gitlab.model.GitLabDiff;
 import com.gl4a.gitlab.model.GitLabMergeRequest;
 
@@ -86,12 +85,6 @@ public interface GitLabMergeRequestService {
             @Query("render_html") boolean renderHtml
     );
 
-    @POST("projects/{id}/merge_requests")
-    Single<Response<GitLabMergeRequest>> createMergeRequest(
-            @Path("id") long projectId,
-            @Body Map<String, Object> body
-    );
-
     @PUT("projects/{id}/merge_requests/{iid}")
     Single<Response<GitLabMergeRequest>> editMergeRequest(
             @Path("id") long projectId,
@@ -107,14 +100,6 @@ public interface GitLabMergeRequestService {
             @Path("id") long projectId,
             @Path("iid") int iid,
             @Body Map<String, Object> body
-    );
-
-    @GET("projects/{id}/merge_requests/{iid}/commits")
-    Single<Response<List<GitLabCommit>>> getCommits(
-            @Path("id") long projectId,
-            @Path("iid") int iid,
-            @Query("page") int page,
-            @Query("per_page") int perPage
     );
 
     // Diffs (paginated list of individual diffs)

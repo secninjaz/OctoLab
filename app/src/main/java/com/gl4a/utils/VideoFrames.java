@@ -105,17 +105,20 @@ public final class VideoFrames {
      * {@code client} (the screen's image client, signed in on its account's server only);
      * null if it can't be read: refused (also while GitLab asks to wait) or not a video read
      * by the system's reader. One at a time, app-wide: many at once slowed the whole phone
-     * (#202). Blocks.
+     * (#202). Blocks. {@code login}: the client's account, whose server's uploads are one
+     * video whichever of their addresses is linked (#395); null for none.
      *
      * @throws IOException no answer came (no connection, a broken-off transfer): it may be
      *                     read later (#378)
      */
     @WorkerThread
     @Nullable
-    public static Bitmap firstFrame(OkHttpClient client, String videoUrl, int maxWidth)
-            throws IOException {
+    public static Bitmap firstFrame(OkHttpClient client, @Nullable String login,
+            String videoUrl, int maxWidth) throws IOException {
         // Kept and read per account: one account's frame is never shown to another (#378)
-        String key = readKey(client, videoUrl);
+        String server = login != null && !AccountScope.isNone(login)
+                ? com.gl4a.ServiceFactory.serverOf(login) : null;
+        String key = readKey(client, server, videoUrl);
         Bitmap frame;
         synchronized (sFrames) {
             frame = sFrames.get(key);
@@ -245,9 +248,11 @@ public final class VideoFrames {
     /**
      * THE key of a video's frame, kept and read (#378): the account asking for it (its image
      * client) and the video. The same video shown to another account is read again for it,
-     * never shown from the first account's frame.
+     * never shown from the first account's frame. An upload on the account's {@code server}
+     * is one video whichever of its addresses is linked (PictureAddresses.uploadIdentity,
+     * #395).
      */
-    static String readKey(OkHttpClient client, String videoUrl) {
+    static String readKey(OkHttpClient client, @Nullable String server, String videoUrl) {
         long id;
         synchronized (sClientIds) {
             Long known = sClientIds.get(client);
@@ -257,7 +262,9 @@ public final class VideoFrames {
             }
             id = known;
         }
-        return id + " " + videoUrl;
+        // One video whichever of its addresses a page links (#395): it was read twice when
+        // linked by the project's path in one place and by its id in another
+        return id + " " + PictureAddresses.uploadIdentity(videoUrl, server);
     }
 
     /** {@code key}'s frame kept in memory, if it is (tests). */

@@ -12,7 +12,6 @@ import androidx.fragment.app.FragmentActivity;
 import com.gl4a.ServiceFactory;
 import com.gl4a.utils.ApiHelpers;
 
-import java.util.List;
 import java.util.Optional;
 
 import io.reactivex.Single;

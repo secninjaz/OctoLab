@@ -90,19 +90,6 @@ public interface GitLabCommitService {
             @Query("to") String to
     );
 
-    // CI pipeline statuses for a specific commit SHA
-    @GET("projects/{id}/repository/commits/{sha}/statuses")
-    Single<Response<List<Map<String, Object>>>> getCommitStatuses(
-            @Path("id") long projectId,
-            @Path("sha") String sha,
-            @Query("ref") String ref,
-            @Query("stage") String stage,
-            @Query("name") String name,
-            @Query("all") boolean all,
-            @Query("page") int page,
-            @Query("per_page") int perPage
-    );
-
     class GitLabCompare {
         public GitLabCommit commit;
         public List<GitLabCommit> commits;

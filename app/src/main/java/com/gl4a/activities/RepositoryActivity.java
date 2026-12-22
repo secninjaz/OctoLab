@@ -23,7 +23,6 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import com.gl4a.BaseFragmentPagerActivity;
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
 import com.gl4a.db.BookmarksProvider;
@@ -159,6 +158,8 @@ public class RepositoryActivity extends BaseFragmentPagerActivity implements
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // The debug log's timings of the overview count from here (#398)
+        com.gl4a.utils.ProjectOverview.projectOpened();
 
         if (savedInstanceState != null) {
             mSelectedRef = savedInstanceState.getString(STATE_KEY_SELECTED_REF);

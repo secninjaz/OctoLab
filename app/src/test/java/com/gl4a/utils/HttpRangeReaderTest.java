@@ -344,7 +344,7 @@ public class HttpRangeReaderTest {
 
     @Test
     public void stalledServer_readEndsWithinItsTime_asNoAnswer() throws Exception {
-        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+        LocalHttpServer server = LocalHttpServer.create(
                 new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/clip.mp4", exchange -> {
             try {
@@ -479,12 +479,12 @@ public class HttpRangeReaderTest {
 
     /** A local HTTP server recording each request's path and sign-in headers. */
     private static final class LocalServer implements AutoCloseable {
-        final com.sun.net.httpserver.HttpServer server;
+        final LocalHttpServer server;
         final List<String[]> seen = java.util.Collections.synchronizedList(new ArrayList<>());
         final byte[] file = new FakeServer(40 * BLOCK).file;
 
         LocalServer() throws IOException {
-            server = com.sun.net.httpserver.HttpServer.create(
+            server = LocalHttpServer.create(
                     new java.net.InetSocketAddress("127.0.0.1", 0), 0);
             server.start();
         }
@@ -520,7 +520,7 @@ public class HttpRangeReaderTest {
             });
         }
 
-        private void record(com.sun.net.httpserver.HttpExchange exchange) {
+        private void record(LocalHttpServer.Exchange exchange) {
             seen.add(new String[] { exchange.getRequestURI().getPath(),
                     exchange.getRequestHeaders().getFirst("PRIVATE-TOKEN"),
                     exchange.getRequestHeaders().getFirst("Authorization") });

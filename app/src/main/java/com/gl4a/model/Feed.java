@@ -18,9 +18,7 @@ package com.gl4a.model;
 import android.os.Parcel;
 import android.os.Parcelable;
 
-import java.util.ArrayList;
 import java.util.Date;
-import java.util.List;
 
 import androidx.annotation.Nullable;
 
@@ -49,8 +47,6 @@ public class Feed implements Parcelable {
     @Nullable
     public Date getPublished() { return null; }
 
-    public String getLink() { return link; }
-
     @Nullable
     public String getTitle() { return title; }
 
@@ -68,11 +64,6 @@ public class Feed implements Parcelable {
 
     @Nullable
     public Date getUpdated() { return null; }
-
-    /** Returns an empty list — no feed source is configured for GitLab. */
-    public static List<String> getItems() {
-        return new ArrayList<>();
-    }
 
     @Override
     public void writeToParcel(Parcel dest, int flags) {

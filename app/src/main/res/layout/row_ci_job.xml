@@ -28,8 +28,12 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
+        <!-- These sizes are the merge request page's pipeline box (CommitStatusBox, page text).
+             Pipeline lists and the pipeline page's job rows set the shared list-row title and
+             info-line styles in code (PipelineAdapter.setListRowText, #379): don't change them here -->
         <TextView
             android:id="@+id/tv_name"
+            style="@style/RowText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -40,6 +44,7 @@
 
         <TextView
             android:id="@+id/tv_extra"
+            style="@style/RowText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -51,6 +56,7 @@
 
     <TextView
         android:id="@+id/tv_duration"
+        style="@style/RowText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginLeft="8dp"

@@ -3,6 +3,7 @@ package com.gl4a.widget;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
+import android.text.SpannableStringBuilder;
 import android.text.style.ReplacementSpan;
 
 import androidx.annotation.NonNull;
@@ -40,6 +41,48 @@ public class CenteredIconSpan extends ReplacementSpan {
         mIcon = icon.mutate();
         mMaxSize = ownSize ? icon.getIntrinsicHeight() : 0;
         mScale = scale;
+    }
+
+    /**
+     * The scale for GitLab's 16-unit icons drawn in a 20-unit box (milestone_small,
+     * ci_tag_small, ci_commit_small): their shape fills 64% of the box, the due icon's 83%
+     * (20 in 24); drawn this much larger they look the same size (#382). The rows' milestone
+     * size.
+     */
+    public static final float BOXED_ICON_SCALE = 0.83f / 0.64f;
+
+    /** What goes between two items of a row's line of icon-and-value items. */
+    public static final String SEPARATOR = " · ";
+
+    /**
+     * An item's icon and the space after it (#379): the icon on U+FFFC, the object
+     * replacement character, then a no-break space, so a wrap comes only before the icon (at
+     * " · ") and the icon starts the line with its value. On a thin space, as before, a wrap
+     * could come after the icon, which then ended the line, and Android leaves a line's end
+     * spaces out when it draws (Layout draws to getLineVisibleEnd): the icon was gone. On one
+     * line, the same width, places and pixels as before.
+     */
+    private static final String ICON_AND_SPACE = "\uFFFC\u00A0";
+
+    /**
+     * THE way to add an item to a row's line of icon-and-value items (#382, #393): " · "
+     * between items (none before the first), the icon centred on the text, and the value, its
+     * own spans kept (a fixed-width commit ID); the icon and its value never split by a wrap
+     * (#379). Nothing without a value.
+     *
+     * @return whether the item was added
+     */
+    public static boolean appendIconValue(@NonNull SpannableStringBuilder line,
+            @Nullable CenteredIconSpan icon, @Nullable CharSequence value) {
+        if (value == null || value.length() == 0) return false;
+        if (line.length() > 0) line.append(SEPARATOR);
+        if (icon != null) {
+            int at = line.length();
+            line.append(ICON_AND_SPACE);
+            line.setSpan(icon, at, at + 1, 0);
+        }
+        line.append(value);
+        return true;
     }
 
     private int size(Paint paint) {

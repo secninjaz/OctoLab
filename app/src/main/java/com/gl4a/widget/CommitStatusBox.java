@@ -12,6 +12,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.fragment.app.FragmentActivity;
 
@@ -19,6 +20,7 @@ import com.gl4a.R;
 import com.gl4a.activities.PipelineActivity;
 import com.gl4a.gitlab.model.GitLabMergeRequest;
 import com.gl4a.resolver.CiLinks;
+import com.gl4a.utils.AppFonts;
 import com.gl4a.utils.CiStatus;
 import com.gl4a.utils.InlineLoading;
 import com.gl4a.utils.IntentUtils;
@@ -109,8 +111,7 @@ public class CommitStatusBox extends LinearLayoutCompat implements View.OnClickL
         // it finished
         List<String> parts = new ArrayList<>();
         if (!TextUtils.isEmpty(pipeline.sha)) {
-            String shortSha = pipeline.sha.length() > 8 ? pipeline.sha.substring(0, 8)
-                    : pipeline.sha;
+            String shortSha = com.gl4a.utils.CommitIds.shortId(pipeline.sha);
             parts.add(context.getString(R.string.mr_pipeline_for, shortSha));
         }
         if (!isMergeRequestPipeline() && !TextUtils.isEmpty(pipeline.ref)
@@ -170,21 +171,8 @@ public class CommitStatusBox extends LinearLayoutCompat implements View.OnClickL
         }
         Context context = getContext();
 
-        // GitLab's mini graph: a status icon per stage
-        int size = getResources().getDimensionPixelSize(R.dimen.pipeline_stage_icon_size);
-        int gap = Math.round(4 * getResources().getDisplayMetrics().density);
-        for (Pipelines.Stage stage : mSummary.stages) {
-            ImageView icon = new ImageView(context);
-            android.widget.LinearLayout.LayoutParams params =
-                    new android.widget.LinearLayout.LayoutParams(size, size);
-            params.rightMargin = gap;
-            icon.setLayoutParams(params);
-            CiStatus.bindIcon(icon, stage.detailedStatus);
-            icon.setContentDescription(context.getString(R.string.mr_pipeline_stage_description,
-                    stage.name != null ? stage.name : "",
-                    stage.detailedStatus != null ? stage.detailedStatus.displayText() : ""));
-            mStageIcons.addView(icon);
-        }
+        // GitLab's mini graph: a status icon per stage (the shared one, #372)
+        CiStatus.addStageIcons(mStageIcons, mSummary.stages);
         mStageScroll.setVisibility(mSummary.stages.isEmpty() ? GONE : VISIBLE);
 
         // The failed jobs: those that fail the pipeline first, then the allowed to fail
@@ -209,6 +197,8 @@ public class CommitStatusBox extends LinearLayoutCompat implements View.OnClickL
             if (count > failed.size()) {
                 TextView more = (TextView) mInflater.inflate(R.layout.row_ci_note,
                         mStatusContainer, false);
+                // The page's text, at full width as before; the list's rows are narrower (#379)
+                AppFonts.setPageText(more);
                 more.setText(context.getString(R.string.mr_pipeline_failed_shown,
                         failed.size(), count));
                 more.setBackgroundResource(resolveSelectableBackground());
@@ -293,8 +283,14 @@ public class CommitStatusBox extends LinearLayoutCompat implements View.OnClickL
     }
 
     /** A failed job in the pipeline page's job row: name, "stage · GitLab's label". */
-    private View makeJobRow(Pipelines.Job job) {
+    @VisibleForTesting
+    View makeJobRow(Pipelines.Job job) {
         View row = mInflater.inflate(R.layout.row_ci_job, mStatusContainer, false);
+        // The page's text, at full width as before; the pipeline list's rows are narrower
+        // (#379)
+        for (int id : new int[] { R.id.tv_name, R.id.tv_extra, R.id.tv_duration }) {
+            AppFonts.setPageText(row.findViewById(id));
+        }
         CiStatus.bindIcon(row.findViewById(R.id.iv_status), job.detailedStatus);
         ((TextView) row.findViewById(R.id.tv_name)).setText(job.name);
         TextView extra = row.findViewById(R.id.tv_extra);

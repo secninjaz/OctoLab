@@ -56,12 +56,6 @@ public interface GitLabIssueService {
             @Query("with_labels_details") boolean withLabelsDetails
     );
 
-    @GET("projects/{id}/issues/{iid}")
-    Single<Response<GitLabIssue>> getIssue(
-            @Path("id") long projectId,
-            @Path("iid") int iid
-    );
-
     // Use the list endpoint with iids[] filter so with_labels_details is honoured.
     // The single-issue endpoint ignores with_labels_details.
     @GET("projects/{id}/issues")
@@ -232,12 +226,6 @@ public interface GitLabIssueService {
             @Query("per_page") int perPage
     );
 
-    @GET("projects/{id}/milestones/{milestoneId}")
-    Single<Response<GitLabMilestone>> getMilestone(
-            @Path("id") long projectId,
-            @Path("milestoneId") long milestoneId
-    );
-
     // Body keys: title, description, due_date (YYYY-MM-DD), start_date (YYYY-MM-DD)
     @POST("projects/{id}/milestones")
     Single<Response<GitLabMilestone>> createMilestone(
@@ -258,14 +246,6 @@ public interface GitLabIssueService {
     Single<Response<Void>> deleteMilestone(
             @Path("id") long projectId,
             @Path("milestoneId") long milestoneId
-    );
-
-    @GET("projects/{id}/milestones/{milestoneId}/issues")
-    Single<Response<List<GitLabIssue>>> getMilestoneIssues(
-            @Path("id") long projectId,
-            @Path("milestoneId") long milestoneId,
-            @Query("page") int page,
-            @Query("per_page") int perPage
     );
 
     /** Stops notifications about the issue (#289); 304 when not subscribed. */

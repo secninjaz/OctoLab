@@ -123,6 +123,17 @@ public abstract class PagedDataBaseFragment<T> extends LoadingListFragmentBase i
         return true;
     }
 
+    /**
+     * The first load, for a list that put it off ({@link #shouldDoInitialLoad} false), as
+     * {@link #onViewCreated} would have made it: not forced, nothing cleared (#372). Unused
+     * by lists that load at once.
+     */
+    protected void startInitialLoad() {
+        if (mRxLoader == null) return;
+        setContentShown(false);
+        load(false);
+    }
+
     private void load(boolean force) {
         mSubscription = mPageSubject
                 .flatMap(page -> loadPage(page, force)
@@ -200,6 +211,18 @@ public abstract class PagedDataBaseFragment<T> extends LoadingListFragmentBase i
         if (mLoadingSpinner == null) return;
         mLoadingSpinner.setVisibility(waiting ? View.GONE : View.VISIBLE);
         mScrollForMore.setVisibility(waiting ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * The footer's spinner while the first page is still on its way, for a list that shows
+     * rows it already had before it (#390, a merge request's Pipelines tab); the page's
+     * answer sets the footer as always when it comes. Only called by such a list: every
+     * other list's footer is as it was.
+     */
+    protected void showFooterLoading() {
+        if (mLoadingView == null) return;
+        setFooterWaiting(false);
+        mLoadingView.setVisibility(View.VISIBLE);
     }
 
     /** Whether GitLab has a next page the list loads when its end comes into view. */

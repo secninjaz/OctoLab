@@ -1,5 +1,4 @@
 package com.gl4a.activities.home;
-import com.gl4a.gitlab.service.GitLabGroupService;
 import com.gl4a.gitlab.model.GitLabUser;
 
 import android.content.Context;
@@ -17,12 +16,9 @@ import android.widget.ImageView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
-import com.gl4a.ServiceFactory;
 import com.gl4a.fragment.PrivateEventListFragment;
 import com.gl4a.fragment.ProjectScopeEventListFragment;
-import com.gl4a.fragment.RepositoryListFragment;
 import com.gl4a.utils.ActivityFeedOptions;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;

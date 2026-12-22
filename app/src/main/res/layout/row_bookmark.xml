@@ -11,17 +11,33 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipChildren="false"
         android:orientation="horizontal"
         android:padding="@dimen/content_padding"
         android:paddingRight="@dimen/content_padding">
 
-        <ImageView
-            android:id="@+id/iv_icon"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
+        <!-- The picture, or the type's icon, in other list rows' avatar size; an issue's,
+             merge request's, epic's or commit's author's picture has the type's icon in its
+             corner, as Activity's rows (AvatarTypeBadge, #379) -->
+        <FrameLayout
+            android:id="@+id/avatar_container"
+            style="@style/AvatarTypeBadge.Container"
+            android:layout_width="@dimen/list_avatar_size"
+            android:layout_height="@dimen/list_avatar_size"
             android:layout_gravity="center_vertical"
-            android:layout_marginRight="16dp"
-            tools:src="@drawable/repo_bookmark" />
+            android:layout_marginRight="16dp">
+
+            <ImageView
+                android:id="@+id/iv_icon"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                tools:src="@drawable/repo_bookmark" />
+
+            <com.gl4a.widget.FixedSizeImageView
+                android:id="@+id/iv_type_icon"
+                style="@style/AvatarTypeBadge.List"
+                tools:src="@drawable/issue" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -40,9 +56,9 @@
 
             <TextView
                 android:id="@+id/tv_extra"
+                style="@style/RowInfoText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textAppearance="@style/TextAppearance.VerySmall"
                 tools:text="branch" />
         </LinearLayout>
 

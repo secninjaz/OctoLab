@@ -4,14 +4,12 @@
 
     <!-- Common -->
     <string name="introduction">To be able to use the app to its full potential, please log in to GitLab using the button below.\n\nAlternatively, you can explore some parts of GitLab using the swipe-out menu on the left.</string>
-    <string name="repo_not_found_toast">Repository was not found</string>
     <string name="loading_msg">Loading\u2026</string>
     <string name="saving_msg">Saving\u2026</string>
     <string name="deleting_msg">Deleting\u2026</string>
     <string name="closing_msg">Closing\u2026</string>
     <string name="opening_msg">Opening\u2026</string>
     <string name="merging_msg">Merging\u2026</string>
-    <string name="reviewing_msg">Adding Review\u2026</string>
     <string name="authenticating">Authenticating\u2026</string>
     <string name="search">Search</string>
     <string name="search_code">Search code</string>
@@ -26,12 +24,27 @@
     <string name="login_summary_oauth">Opens your GitLab in the browser, where you sign in and allow OctoLab access. Your password stays with GitLab.</string>
     <string name="login_summary_token">Enter a Personal Access Token with api + read_user scopes.</string>
     <string name="login_create_token">Create a token on %1$s</string>
+    <!-- Custom HTTP headers for a server behind an authenticating proxy (#381) -->
+    <string name="custom_headers">Custom headers</string>
+    <string name="custom_headers_none">Custom headers: none</string>
+    <string name="custom_headers_hint">Name: value, one per line</string>
+    <string name="custom_headers_summary">For a server behind a proxy that needs its own headers, such as Cloudflare Access (CF-Access-Client-Id and CF-Access-Client-Secret). They are kept encrypted, like the token, and sent only to this account\'s GitLab server. Signing in through the browser (OAuth) works only if your proxy also lets the browser through; the app adds these headers to its own requests.</string>
+    <string name="custom_headers_saved">Custom headers saved</string>
+    <string name="custom_headers_error_no_colon">Line %1$d: write the header as Name: value.</string>
+    <string name="custom_headers_error_bad_name">Line %1$d: \"%2$s\" is not a valid header name.</string>
+    <string name="custom_headers_error_refused_name">Line %1$d: %2$s is set by OctoLab itself and can\'t be a custom header.</string>
+    <string name="custom_headers_error_duplicate">Line %1$d: %2$s is already set above.</string>
+    <string name="custom_headers_error_empty_value">Line %1$d: %2$s has no value.</string>
+    <string name="custom_headers_error_bad_value">Line %1$d: the value of %2$s can only hold printable ASCII characters.</string>
+    <string name="custom_headers_error_too_long">Line %1$d: the value of %2$s is too long.</string>
+    <string name="custom_headers_error_too_many">Line %1$d: at most 20 headers can be set.</string>
     <string name="instance_url_hint">Instance URL (default: https://gitlab.com)</string>
     <string name="credentials_error_empty">This field must not be empty.</string>
     <string name="credentials_error_invalid_token">The entered text does not look like a valid access token.</string>
     <string name="login_error_token_rejected">%1$s rejected this token. Check that it is copied correctly and is not expired or revoked.</string>
     <string name="login_error_token_scope">This token is missing the required scopes. Create one with the api and read_user scopes.</string>
     <string name="login_error_http">Login failed: %1$s returned HTTP %2$d.</string>
+    <string name="login_error_proxy_refused">%1$s, or a proxy in front of it, refused the sign-in before it reached GitLab. If the server is behind an access proxy, check its custom headers.</string>
     <string name="login_error_unreachable">Could not reach %1$s. Check the instance URL and your connection.</string>
     <string name="login_error_generic">Login failed: %1$s</string>
     <string name="credentials_token">Access token</string>
@@ -56,8 +69,6 @@
     <string name="add_account">Add account</string>
     <string name="my_email">octolab@secninjaz.com</string>
     <string name="my_web">https://github.com/secninjaz/OctoLab</string>
-    <string name="my_username">secninjaz</string>
-    <string name="my_repo">OctoLab</string>
     <string name="source_code">Source Code</string>
     <string name="feedback_text">If you have any issues or suggestions, please contact me.  Any kind of feedback is greatly appreciated.</string>
     <string name="feedback_by_email">By Email</string>
@@ -91,7 +102,6 @@
     <string name="theme">Theme</string>
     <string name="pub_timeline">Public Events</string>
     <string name="load_failure_explanation">Loading the data from GitLab failed. Please verify you have a working network connection and try again.</string>
-    <string name="load_failure_explanation_dmca">This repository was taken down for legal reasons.\nPlease see %1$s for details.</string>
     <string name="load_failure_explanation_parsing">There was an error while parsing GitLab\'s response. You can use the button below to report this issue to the app developers.</string>
     <string name="load_failure_rate_limited_retrying">GitLab asked to wait. Retrying in %1$d s</string>
     <string name="load_failure_explanation_with_reason">Loading the data from GitLab failed. GitLab told us the following reason:\n%1$s</string>
@@ -118,26 +128,12 @@
     <string name="history">History</string>
     <string name="download">Download</string>
     <string name="deleted">(deleted)</string>
-    <string name="go_to">Go to</string>
     <string name="forked_from">Forked from %1$s</string>
-    <string name="menu_user">User %1$s</string>
-    <string name="menu_repo">Repo %1$s</string>
-    <string name="menu_compare">Compare %1$s</string>
-    <string name="menu_commit">Commit %1$s</string>
-    <string name="menu_issue">Issue %1$d</string>
-    <string name="menu_gist">Snippet %1$s</string>
-    <string name="menu_file">File %1$s</string>
-    <string name="menu_fork">Forked repo %1$s</string>
-    <string name="menu_wiki">Wiki in browser</string>
-    <string name="menu_pull">Merge request %1$d</string>
-    <string name="menu_issues">Open issues</string>
-    <string name="menu_pulls">Open merge requests</string>
     <string name="delete_comment_message">Delete this comment?</string>
     <string name="saving_comment">Saving comment\u2026</string>
     <string name="ellipse" translatable="false">\u2026</string>
     <string name="view_more">View more\u2026</string>
     <string name="view_video">View video</string>
-    <string name="pulls">Merge Requests</string>
     <string name="issue_milestone_hint">Milestone</string>
     <string name="issue_assignee_hint">Assignees</string>
     <string name="mr_reviewer_hint">Reviewers</string>
@@ -205,8 +201,6 @@
     <!-- GitLab's words where a work item doesn't let the user comment (#377) -->
     <string name="work_item_comments_locked">Discussion is locked. Only members can comment.</string>
     <string name="user_type_bot">Bot</string>
-    <string name="user_type_mannequin">Mannequin</string>
-    <string name="user_type_org">Group</string>
     <string name="clear_suggestions">Clear suggestions</string>
     <string name="quote">Quote</string>
     <string name="fork">Fork</string>
@@ -219,22 +213,14 @@
     <string name="subscribe_failed">Couldn\'t subscribe to %1$s</string>
     <string name="subscribe">Subscribe</string>
     <string name="subscribe_success">Subscribed to %1$s</string>
-    <string name="mark_repository_as_read_question">Mark all notifications from %1$s as read?</string>
     <string name="mark_all_as_read_question">Mark all notifications as read?</string>
-    <string name="unread">Unread</string>
     <string name="undo">Undo</string>
     <string name="raw">Raw</string>
     <string name="view_in_file">View in file</string>
     <string name="reviewed_files">Reviewed files:</string>
     <string name="show_details">Show details</string>
     <string name="preview">Preview</string>
-    <string name="restore">Restore</string>
-    <string name="restore_branch">Restore branch</string>
     <string name="delete_branch">Delete branch</string>
-    <string name="restore_branch_question">Do you really want to restore the merge request branch?</string>
-    <string name="delete_branch_question">Do you really want to delete the merge request branch?</string>
-    <string name="restore_branch_error">Restoring branch failed</string>
-    <string name="delete_branch_error">Deleting branch failed</string>
 
     <string name="reaction_plus_one" translatable="false">+1</string>
     <string name="reaction_minus_one" translatable="false">-1</string>
@@ -248,7 +234,6 @@
     <string name="repo_type_all">All</string>
     <string name="projects_none_member">You\'re not in any project yet. Public projects are in Explore.</string>
     <string name="groups_none_mine">You\'re not in any group yet. Public groups are in Explore.</string>
-    <string name="group_filter">Show</string>
     <string name="group_filter_mine">Yours and your projects\'</string>
     <string name="group_filter_owner">Owner</string>
     <string name="repo_type_owner">Owner</string>
@@ -278,7 +263,6 @@
     <string name="no_closed_milestones_found">There are no closed milestones</string>
     <string name="no_commits_found">No commits found.</string>
     <string name="no_followers_found">No followers found.</string>
-    <string name="no_following_found">No users are followed so far.</string>
     <string name="no_forks_found">This repository wasn\'t forked yet.</string>
     <string name="no_issues_found">No work items so far.</string>
     <string name="no_search_issues_found">No work items found matching the criteria.</string>
@@ -298,7 +282,6 @@
     <string name="no_contributors_found">No contributions were made to this repository yet.</string>
     <string name="no_releases_found">No releases were created for this repository yet.</string>
     <string name="no_gists_found">No snippets were created so far.</string>
-    <string name="no_starred_gists_found">No snippets were starred so far.</string>
     <string name="no_bookmarks">No bookmarks were created so far.</string>
     <string name="no_wiki_updates_found">No recent Wiki updates found.</string>
     <string name="no_notifications_found">No notifications found.</string>
@@ -307,23 +290,11 @@
 
     <!-- Activity event -->
     <string name="event_push_title">Pushed to [b]%1$s[/b] at [b]%2$s[/b]</string>
-    <string name="event_watch_title">Starred [b]%1$s[/b]</string>
-    <string name="event_create_gist_title">Created snippet [b]%1$s[/b]</string>
-    <string name="event_update_gist_title">Updated snippet [b]%1$s[/b]</string>
-    <string name="event_fork_title">Forked [b]%1$s[/b]</string>
-    <string name="event_commit_comment_title">Commented on commit [b]%1$s[/b] at [b]%2$s[/b]</string>
-    <string name="event_fork_apply_title">Applied fork commits to [b]%1$s[/b]</string>
-    <string name="event_follow_title">Started following [b]%1$s[/b]</string>
-    <string name="event_create_repo_title">Created a repository</string>
     <string name="event_create_branch_title">Created branch [b]%1$s[/b] at [b]%2$s[/b]</string>
     <string name="event_create_tag_title">Created tag [b]%1$s[/b] at [b]%2$s[/b]</string>
     <string name="event_issues_open_title">Opened issue [b]#%1$d[/b] – %2$s</string>
     <string name="event_issues_close_title">Closed issue [b]#%1$d[/b] – %2$s</string>
     <string name="event_issues_reopen_title">Reopened issue [b]#%1$d[/b] – %2$s</string>
-    <string name="event_issues_assign_title">Assigned issue [b]#%1$d[/b] – %2$s</string>
-    <string name="event_issues_unassign_title">Unassigned issue [b]#%1$d[/b] – %2$s</string>
-    <string name="event_issues_label_title">Added label [label] to issue [b]#%1$d[/b] – %2$s</string>
-    <string name="event_issues_unlabel_title">Removed label [label] from issue [b]#%1$d[/b] – %2$s</string>
     <!-- An issue sent as a work item, whose type GitLab doesn't give in activity (#376) -->
     <string name="event_work_item_open_title">Opened issue [b]#%1$d[/b] – %2$s</string>
     <string name="event_work_item_close_title">Closed issue [b]#%1$d[/b] – %2$s</string>
@@ -354,35 +325,10 @@
     <string name="event_pr_merge_title">Merged merge request [b]!%1$d[/b] – %2$s</string>
     <string name="event_pr_approve_title">Approved merge request [b]!%1$d[/b] – %2$s</string>
     <string name="event_pr_reopen_title">Reopened merge request [b]!%1$d[/b] – %2$s</string>
-    <string name="event_pr_update_title">Updated merge request [b]!%1$d[/b] – %2$s</string>
-    <string name="event_pr_assign_title">Assigned merge request [b]!%1$d[/b] – %2$s</string>
-    <string name="event_pr_unassign_title">Unassigned merge request [b]!%1$d[/b] – %2$s</string>
-    <string name="event_pr_label_title">Added label [label] to merge request [b]!%1$d[/b] – %2$s</string>
-    <string name="event_pr_unlabel_title">Removed label [label] from merge request [b]!%1$d[/b] – %2$s</string>
-    <string name="event_pull_request_review_comment_title">Commented on merge request [b]%1$d[/b] in [b]%2$s[/b]</string>
-    <string name="event_member_title">Added [b]%1$s[/b] to [b]%2$s[/b]</string>
-    <string name="event_download_title">Uploaded a file to [b]%1$s[/b]</string>
-    <string name="event_gollum_title">Edited %1$s in the wiki at [b]%2$s[/b]</string>
-    <string name="event_public_title">Open sourced [b]%1$s[/b]</string>
-    <string name="event_release_title">Created a release in [b]%1$s[/b]</string>
-    <string name="event_issue_comment">Commented on issue [b]%1$d[/b] in [b]%2$s[/b]</string>
-    <string name="event_pull_request_comment">Commented on merge request [b]%1$d[/b] in [b]%2$s[/b]</string>
-    <string name="event_team_repo_add">Added the repository [b]%1$s[/b] to the team [b]%2$s[/b]</string>
-    <string name="event_review_title">Created a review on merge request [b]%1$d[/b] in [b]%2$s[/b]</string>
 
-    <string name="event_issue_assigned_desc">Issue is now assigned to [b]%1$s[/b]</string>
-    <string name="event_issue_unassigned_desc">Issue is now unassigned</string>
-    <string name="event_pull_request_desc">%1$s\n%2$d commits with %3$d additions and %4$d deletions</string>
-    <string name="event_follow_desc">%1$s has %2$d repositories and %3$d followers</string>
-    <string name="event_fork_desc">Forked repository is at %1$s</string>
-    <string name="event_create_repo_desc">New repository is at %1$s</string>
-    <string name="event_gollum_desc">View %1$s</string>
-    <string name="event_push_desc">%1$d more commits\u2026</string>
-    <string name="event_team_add_desc">%1$s now has %2$d members and %3$d repositories</string>
 
     <string name="user_following">Following</string>
     <string name="user_followers">Followers</string><!-- For type organization -->
-    <string name="user_members">Members</string><!-- For type organization -->
     <string name="user_created_at">Member since %1$s</string>
     <string name="user_pub_repos">Repositories</string>
     <string name="user_news_feed">Activity</string>
@@ -390,7 +336,6 @@
     <string name="user_organizations">Groups</string>
     <string name="user_follow_action">Follow</string>
     <string name="user_unfollow_action">Unfollow</string>
-    <string name="user_no_repos">No repositories found</string>
     <string name="download_progress">Downloading %1$s of %2$s</string>
     <string name="download_progress_unknown">Downloading %1$s</string>
     <string name="downloading_file">Downloading %1$s to Downloads…</string>
@@ -419,7 +364,6 @@
 
     <!-- Repository -->
     <string name="repo_forks">Forks</string>
-    <string name="repo_language">Written in %1$s</string>
     <string name="repo_watchers">Watchers</string>
     <string name="repo_stargazers">Stargazers</string>
     <string name="repo_watch_action">Watch</string>
@@ -435,18 +379,12 @@
     <string name="repo_collaborators">Collaborators</string>
     <string name="repo_discussions">Discussions</string>
     <string name="repo_files">Files</string>
-    <string name="repo_short">Repos</string>
     <string name="repo_no_readme">No README file found</string>
-    <string name="repo_issue_on">#%1$d on %2$s/%3$s</string>
     <string name="repo_activity">Activity</string>
 
     <!-- Issue events -->
     <string name="issue_event_closed_completed">[b]%1$s[/b] closed this issue as completed [time]</string>
     <string name="issue_event_closed_completed_with_commit">[b]%1$s[/b] closed this issue as completed in [commit] [time]</string>
-    <string name="issue_event_closed_not_planned">[b]%1$s[/b] closed this issue as not planned [time]</string>
-    <string name="issue_event_closed_not_planned_with_commit">[b]%1$s[/b] closed this issue as not planned in [commit] [time]</string>
-    <string name="issue_event_closed_duplicate">[b]%1$s[/b] closed this issue as duplicate [time]</string>
-    <string name="issue_event_closed_duplicate_with_commit">[b]%1$s[/b] closed this issue as duplicate in [commit] [time]</string>
     <string name="issue_event_reopened">[b]%1$s[/b] reopened this issue [time]</string>
     <string name="issue_event_referenced">[b]%1$s[/b] referenced this issue [time]</string>
     <string name="issue_event_referenced_with_commit">[b]%1$s[/b] referenced this issue in commit [commit] [time]</string>
@@ -515,6 +453,13 @@
     <string name="error_delete_commit_comment">Deletion of commit comment failed</string>
     <string name="error_delete_comment">Comment deletion failed</string>
     <string name="commit_use_as_ref">Select as branch reference</string>
+    <!-- A commit row's long-press action, as GitLab web's "Browse files" at the commit (#398) -->
+    <string name="commit_browse_files">Browse files at this commit</string>
+    <!-- A commit row's tags when it has more than one, GitLab web's "%{count} tags" (#398) -->
+    <string name="commit_tags_count">%1$d tags</string>
+    <!-- A tappable commit ID's long press (#398) -->
+    <string name="commit_copy_short_id">Copy short ID</string>
+    <string name="commit_copy_full_id">Copy full ID</string>
 
     <!-- Release -->
     <string name="release_title">Release</string>
@@ -618,8 +563,6 @@
     </string-array>
     <string name="issue_milestone_new">New milestone</string>
     <string name="issue_milestone_edit">Edit milestone</string>
-    <string name="issue_milestone_open_issues">%d open</string>
-    <string name="issue_milestone_closed_issues">%d closed</string>
     <string name="issue_milestone_close_message">Do you really want to close this milestone?</string>
     <string name="issue_milestone_reopen_message">Do you really want to reopen this milestone?</string>
     <string name="issue_milestone_close_error">Closing milestone failed</string>
@@ -647,6 +590,8 @@
     <string name="picker_none_statuses">No statuses for this item</string>
     <string name="picker_none_iterations">No open iterations in this group</string>
     <string name="picker_none_parents">No open epics in this group</string>
+    <string name="picker_none_branches">No branches in this project</string>
+    <string name="picker_none_tags">No tags in this project</string>
     <string name="picker_load_failed">Couldn\'t load from GitLab. Tap to try again.</string>
     <string name="issue_milestone_due_date">Due Date</string>
     <string name="issue_milestone_start_date">Start Date</string>
@@ -664,14 +609,12 @@
     <string name="issue_reason_duplicate_description">Duplicate of another issue</string>
     <string name="issue_reason_completed">Completed</string>
     <string name="issue_reason_completed_description">Done, closed, fixed, resolved</string>
-    <string name="close_issue">Close issue</string>
     <string name="issue_template_dialog_title">Select issue type</string>
 
     <!-- Pull Request -->
     <string name="pull_request_title">Merge request</string>
     <string name="review_title_format">Merge request !%1$d - Review</string>
     <string name="pull_request_conversation">Discussion</string>
-    <string name="pull_request_add_review">Reviews</string>
     <string name="pull_request_files">Files</string>
     <string name="pull_requests">Merge Requests</string>
     <string name="pull_requests_open">Open Merge Requests</string>
@@ -683,41 +626,14 @@
     <string name="pull_request_merge">Merge</string>
     <string name="pull_request_merged">Merged</string>
     <string name="pull_error_merge">Merging merge request !%1$d failed</string>
-    <string name="pull_message_dialog_title">Merge merge request !%1$d</string>
-    <string name="pull_merge_title_description">Merge commit title</string>
-    <string name="pull_merge_title_helper">Leave this empty to use the default title provided by GitLab.</string>
-    <string name="pull_merge_message_description">Merge commit details</string>
-    <string name="pull_merge_status_loading">Loading merge request status…</string>
-    <string name="pull_merge_status_behind">This branch is out-of-date with the base branch</string>
-    <string name="pull_merge_status_blocked">Merging is blocked</string>
-    <string name="pull_merge_status_clean">All checks have passed</string>
-    <string name="pull_merge_status_pending">Some checks haven\'t completed yet</string>
-    <string name="pull_merge_status_unstable">Some checks were not successful</string>
-    <string name="pull_merge_status_mergable">Merge request can be merged</string>
-    <string name="pull_merge_status_dirty">Merge request has conflicts that need to be resolved manually</string>
-    <string name="pull_merge_status_draft">Merge request is still a work in progress</string>
-    <string name="pull_merge_status_unknown">The status of the merge request could not be determined</string>
-    <string name="pull_merge_method">Merge method</string>
-    <string name="pull_merge_method_merge">Create merge commit</string>
-    <string name="pull_merge_method_squash">Squash into one commit</string>
-    <string name="pull_merge_method_rebase">Rebase and merge</string>
-    <string name="pull_no_commit_status">No additional checks are attached to this merge request</string>
-    <string name="pull_request_from">From [b][ref][/b]</string>
-    <string name="pull_request_to">Into [b][ref][/b]</string>
     <string name="close_pull_request_confirm">Do you really want to close this merge request?</string>
     <string name="reopen_pull_request_confirm">Do you really want to reopen this merge request?</string>
-    <string name="pull_request_edit_title">Edit merge request !%1$d</string>
     <string name="review_reply_hint">Reply to selected group</string>
-    <string name="no_reply_group_selected_hint">Select group to reply to</string>
     <string name="pull_request_review_dialog_title">Review merge request !%1$d</string>
     <string name="pull_request_review_event">Review type</string>
     <string name="pull_request_review_event_comment">Comment</string>
     <string name="pull_request_review_event_approve">Approve</string>
     <string name="pull_request_review_event_request_changes">Request Changes</string>
-    <string name="pull_request_review_body">Review Summary</string>
-    <string name="pull_request_review_description">Leave a comment about this review below.</string>
-    <string name="pull_request_review_button_affirm">Comment</string>
-    <string name="pull_request_review_error">Adding review to merge request !%1$d failed</string>
     <string name="pull_request_review_changes">Review</string>
     <string name="review_create_error">Review creation failed</string>
 
@@ -725,7 +641,6 @@
     <string name="object_view_file_at">View file @ %1$s</string>
 
     <!-- Gist -->
-    <string name="mine">Mine</string>
     <string name="starred">Starred</string>
     <string name="gists">Snippets</string>
     <string name="gist_title">Snippet %1$s</string>
@@ -738,9 +653,6 @@
     <string name="trend_week">Week</string>
     <string name="trend_month">Month</string>
     <string name="trend_year">Year</string>
-    <string name="trend_stars_today">%1$d today, %2$d total</string>
-    <string name="trend_stars_week">%1$d this week, %2$d total</string>
-    <string name="trend_stars_month">%1$d this month, %2$d total</string>
 
     <!-- GitLab Blog -->
     <string name="blog">GitLab Blog</string>
@@ -817,47 +729,17 @@
     <string name="member">Member</string>
     <string name="owner">Owner</string>
     <string name="copy_number">Copy number</string>
-    <string name="check_failing">%1$d failing</string>
-    <string name="check_pending">%1$d pending</string>
-    <string name="check_successful">%1$d successful</string>
-    <string name="check_pending_description">Waiting for run</string>
-    <string name="check_running_description">Running</string>
-    <string name="check_runtime_description">Finished after %1$s</string>
-    <string name="check_runtime_format_seconds">%3$d s</string>
-    <string name="check_runtime_format_minutes">%2$d min %3$d s</string>
-    <string name="check_runtime_format_hours">%1$d h %2$d min</string>
 
-    <plurals name="checks_summary">
-        <item quantity="one">%1$s check</item>
-        <item quantity="other">%1$s checks</item>
-    </plurals>
 
-    <string name="todo_notifications_title">To-do notifications</string>
-    <string name="todo_notifications_summary">Show a notification when new to-do items need your attention</string>
     <string name="notifications_setting_title">Notifications</string>
     <string name="notifications_setting_summary">Alert when new to-do items need your attention</string>
     <string name="channel_notifications_name">Items that need your attention</string>
     <string name="channel_notifications_description">GitLab to-do items that need your attention.</string>
     <string name="unread_notifications_summary_title">Items that need your attention</string>
-    <plurals name="unread_notifications_summary_text">
-        <item quantity="zero">No pending to-dos</item>
-        <item quantity="one">1 item needs your attention</item>
-        <item quantity="other">%1$d items need your attention</item>
-    </plurals>
-    <plurals name="notification">
-        <item quantity="one">1 notification</item>
-        <item quantity="other">%1$d notifications</item>
-    </plurals>
-    <string name="notification_subject_commit">Commit</string>
-    <string name="notification_subject_issue">Issue</string>
-    <string name="notification_subject_pr">MR</string>
-    <string name="notification_subject_release">Release</string>
-    <string name="notification_subject_discussion">Discussion</string>
     <string name="notification_interval">Sync interval</string>
     <string name="worker_status_category">Notification worker</string>
     <string name="worker_status_title">Worker state</string>
     <string name="worker_state_running">Running (periodic)</string>
-    <string name="worker_state_enqueued">Enqueued (pending first run)</string>
     <string name="worker_state_stopped">Stopped — notifications disabled</string>
     <string name="worker_state_unknown">Unknown</string>
     <string name="worker_last_sync_title">Last synced</string>
@@ -880,8 +762,6 @@
     <string name="open_links_external_browser">Open links in an external browser</string>
 
     <string name="todo_filter_pending">Unread</string>
-    <string name="todo_filter_done">Done</string>
-    <string name="todo_filter_all">All</string>
     <string name="todo_action_all">All</string>
     <string name="todo_action_assigned">Assigned to you</string>
     <string name="todo_action_mentioned">Mentioned</string>
@@ -954,10 +834,8 @@
     <string name="state_expanded">Expanded</string>
     <string name="state_collapsed">Collapsed</string>
     <string name="groups">Groups</string>
-    <string name="group_sort">Sort</string>
     <string name="group_sort_name">Name</string>
     <string name="group_sort_activity">Last activity</string>
-    <string name="no_groups_found">You are not a member of any group.</string>
     <string name="role_owner">Owner</string>
     <string name="role_maintainer">Maintainer</string>
     <string name="role_developer">Developer</string>
@@ -1011,7 +889,6 @@
     <string name="commit_branches_containing">Branches containing commit</string>
     <string name="commit_tags_containing">Tags containing commit</string>
     <string name="commit_no_related_mrs">No related merge requests found</string>
-    <string name="commit_related_mrs">Merge requests</string>
     <!-- #267 -->
     <string name="notify_participating_title">Comments on issues and MRs I\'m in</string>
     <string name="notify_participating_summary">Notify new comments on issues and merge requests you created, are assigned to, review or commented on</string>
@@ -1199,4 +1076,55 @@
     <string name="mr_pipeline_stage_description">%1$s: %2$s</string>
     <string name="mr_pipeline_failed_job_extra">%1$s \u00b7 %2$s</string>
     <string name="mr_pipeline_failed_shown">Showing %1$d of %2$d failed jobs</string>
+    <!-- A merge request's Pipelines tab (#390): GitLab web's words -->
+    <string name="mr_pipelines_tab">Pipelines</string>
+    <string name="mr_pipelines_empty">There are currently no pipelines.</string>
+    <!-- A project's pipelines list (#372): GitLab web's words -->
+    <string name="pipelines_title">Pipelines</string>
+    <string name="pipelines_tab_finished">Finished</string>
+    <string name="pipelines_tab_branches">Branches</string>
+    <string name="pipelines_tab_tags">Tags</string>
+    <string name="pipelines_none_finished">There are currently no finished pipelines.</string>
+    <string name="pipelines_filter_trigger_author">Trigger author</string>
+    <string name="pipelines_filter_any_trigger_author">Any trigger author</string>
+    <string name="pipelines_filter_branch">Branch name</string>
+    <string name="pipelines_filter_any_branch">Any branch</string>
+    <string name="pipelines_filter_tag">Tag name</string>
+    <string name="pipelines_filter_any_tag">Any tag</string>
+    <string name="pipelines_filter_status">Status</string>
+    <string name="pipelines_filter_any_status">Any status</string>
+    <string name="pipelines_filter_source">Source</string>
+    <string name="pipelines_filter_any_source">Any source</string>
+    <!-- A commit row's author line, after the author's name: GitLab web's commit list (#398) -->
+    <string name="commit_row_authored">authored %1$s</string>
+    <!-- A commit's signature badge, GitLab web's words (#398) -->
+    <string name="commit_signature_verified">Verified</string>
+    <string name="commit_signature_unverified">Unverified</string>
+    <!-- A signature badge's details, GitLab web's popover's words (commit/constants.js) (#398) -->
+    <string name="commit_signature_title_verified">Verified commit</string>
+    <string name="commit_signature_title_unverified">Unverified signature</string>
+    <string name="commit_signature_title_other_user">Different user\'s signature</string>
+    <string name="commit_signature_title_key_mismatch">Signature key mismatch</string>
+    <string name="commit_signature_title_multiple">Multiple signatures</string>
+    <string name="commit_signature_description_verified">This commit was signed with a verified signature and the committer email was verified to belong to the same user.</string>
+    <string name="commit_signature_description_system">This commit was created in the GitLab UI, and signed with a GitLab-verified signature.</string>
+    <string name="commit_signature_description_ca">This commit was signed with a certificate issued by top-level group Certificate Authority (CA) and the committer email was verified to belong to the same user.</string>
+    <string name="commit_signature_description_unverified_email">This commit was previously signed with a verified signature and verified committer email address. However the committer email address is no longer verified to the same user.</string>
+    <string name="commit_signature_description_unverified">This commit was signed with an unverified signature.</string>
+    <string name="commit_signature_description_key_mismatch">This commit was signed with a verified signature, but the committer email is not verified.</string>
+    <string name="commit_signature_description_multiple">This commit was signed with multiple signatures.</string>
+    <string name="commit_signature_description_revoked">This commit was signed with a key that was revoked.</string>
+    <string name="commit_signature_description_expired">This commit was signed with a key that has expired.</string>
+    <string name="commit_signature_gpg_key">GPG Key ID:</string>
+    <string name="commit_signature_ssh_key">SSH key fingerprint:</string>
+    <string name="commit_signature_unknown">Unknown</string>
+    <string name="commit_signature_certificate_subject">Certificate Subject</string>
+    <string name="commit_signature_certificate_issuer">Certificate Issuer</string>
+    <string name="commit_signature_key_identifier">Subject Key Identifier:</string>
+    <string name="commit_signature_help_gpg">Learn about signing commits</string>
+    <string name="commit_signature_help_x509">Learn more about X.509 signed commits</string>
+    <string name="commit_signature_help_ssh">Learn about signing commits with SSH keys.</string>
+    <!-- Read out for the release page's badges (#398): "Commit signature verified" -->
+    <string name="release_commit_signature_description">Commit signature %1$s</string>
+    <string name="release_tag_signature_description">Tag signature %1$s</string>
 </resources>

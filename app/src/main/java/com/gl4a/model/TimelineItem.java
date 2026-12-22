@@ -1,7 +1,5 @@
 package com.gl4a.model;
 import com.gl4a.github.model.IssueEvent;
-import com.gl4a.gitlab.model.GitLabEvent;
-import com.gl4a.gitlab.model.GitLabReaction;
 import com.gl4a.gitlab.model.GitLabReactions;
 import com.gl4a.gitlab.model.GitLabReview;
 import com.gl4a.gitlab.model.GitLabComment;
@@ -26,7 +24,6 @@ import java.util.regex.Pattern;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import com.gl4a.gitlab.model.GitLabIssueEventType;
 
 public abstract class TimelineItem {
     public static final Comparator<TimelineItem> COMPARATOR = (lhs, rhs) -> {
@@ -38,14 +35,6 @@ public abstract class TimelineItem {
         }
         return lhs.getCreatedAt().compareTo(rhs.getCreatedAt());
     };
-
-    public static TimelineItem fromIssueEvent(IssueEvent event) {
-        if (GitLabIssueEventType.Commented.equals(event.event())) {
-            return new TimelineComment(event.toComment());
-        } else {
-            return new TimelineEvent(event);
-        }
-    }
 
     public static class TimelineComment extends TimelineItem {
         private static final Pattern PULL_REQUEST_PATTERN =
@@ -182,95 +171,15 @@ public abstract class TimelineItem {
         public Collection<Diff> getDiffHunks() {
             return diffHunksBySpecialId.values();
         }
-
-        /**
-         * Add the specified comment and its matching commit file to correct diff hunk inside of
-         * this review.
-         * NOTE: This method expects to be called first with comments from this review in a sorted
-         * order.
-         *
-         * @param comment The comment to add to this review.
-         * @param file The commit file in which the comment was created.
-         * @param addNewDiffHunk {@code true} if new diff hunk should be created if it's not found.
-         */
-        public void addComment(@NonNull GitLabComment comment, @Nullable GitLabDiff file,
-                boolean addNewDiffHunk) {
-            // Comments are grouped by a special diff hunk id which is a combination of these 3
-            // fields. By using this id we can display comments and their replies together under
-            // a single diff hunk.
-            // NOTE: Using this id is not correct in all of the possible cases (Comments created
-            // with "Start new conversation" are incorrect). Sadly the GitHub API doesn't provide
-            // better information than that so this is all that we can rely on.
-            String id = Diff.getDiffHunkId(comment);
-
-            Diff diffHunk = diffHunksBySpecialId.get(id);
-            if (diffHunk == null) {
-                if (addNewDiffHunk) {
-                    diffHunk = new Diff(new TimelineComment(comment, file));
-                    diffHunksBySpecialId.put(id, diffHunk);
-                }
-            } else {
-                if (diffHunk.isReply()) {
-                    // To match how GitHub web interface works diff hunks with this property set to
-                    // true should display only the initial comments.
-                    return;
-                }
-
-                if (diffHunk.getCreatedAt() != null &&
-                        diffHunk.getCreatedAt().after(comment.createdAtDate())) {
-                    // Because we are adding all of the comments in order based on their creation
-                    // date and also first add only comments from the initial review we know that
-                    // if something comes out of order then our initial comment was a reply.
-                    diffHunk.setIsReply(true);
-                } else {
-                    TimelineComment timelineComment = new TimelineComment(comment, file);
-                    timelineComment.diff = diffHunk;
-                    diffHunk.comments.add(timelineComment);
-                }
-            }
-        }
     }
 
     public static class Diff extends TimelineItem implements Comparable<Diff> {
         @NonNull
         public final List<TimelineComment> comments = new ArrayList<>();
 
-        private boolean mIsReply;
-
-        /**
-         * Returns special id that is used to group comments together with all replies to them
-         * under the same diff hunk.
-         *
-         * @param comment The comment for which to return the special id.
-         */
-        public static String getDiffHunkId(GitLabComment comment) {
-            return comment.originalCommitId() + comment.path() +
-                    comment.originalPosition();
-        }
-
         public Diff(TimelineComment timelineComment) {
             timelineComment.diff = this;
             comments.add(timelineComment);
-        }
-
-        /**
-         * Indicates whether this diff hunk corresponds to an initial review comment which was
-         * created as a reply to different review comment.
-         * <p>
-         * This property is used to match how GitHub web interface works. These comments are special
-         * because for them reply button is not displayed and they are the only comments that should
-         * be visible in the corresponding diff hunk.
-         */
-        public boolean isReply() {
-            return mIsReply;
-        }
-
-        /**
-         * Mark that this diff hunk corresponds to an initial review comment that was created as
-         * reply to different review comment.
-         */
-        public void setIsReply(boolean isReply) {
-            mIsReply = isReply;
         }
 
         @NonNull

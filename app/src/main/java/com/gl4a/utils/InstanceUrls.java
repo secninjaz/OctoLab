@@ -57,6 +57,34 @@ public final class InstanceUrls {
         }
     }
 
+    /**
+     * The exact server {@code url} names, as custom headers are kept for (#381): scheme and
+     * host in lower case, the port (none for the scheme's own), and the path without trailing
+     * slashes; https:// where no scheme is given. Null when it names none.
+     */
+    @Nullable
+    public static String serverKey(@Nullable String url) {
+        String n = normalized(url);
+        if (n == null) return null;
+        try {
+            java.net.URI uri = new java.net.URI(n.contains("://") ? n : "https://" + n);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (scheme == null || host == null) return null;
+            scheme = scheme.toLowerCase(java.util.Locale.ROOT);
+            int port = uri.getPort();
+            if (port == 443 && scheme.equals("https") || port == 80 && scheme.equals("http")) {
+                port = -1;
+            }
+            String path = uri.getRawPath() != null ? uri.getRawPath() : "";
+            while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
+            return scheme + "://" + host.toLowerCase(java.util.Locale.ROOT)
+                    + (port >= 0 ? ":" + port : "") + path;
+        } catch (java.net.URISyntaxException e) {
+            return null;
+        }
+    }
+
     @Nullable
     private static String normalized(@Nullable String url) {
         if (url == null) return null;

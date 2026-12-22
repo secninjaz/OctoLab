@@ -1,6 +1,5 @@
 package com.gl4a.gitlab.service;
 
-import com.gl4a.gitlab.model.GitLabIssue;
 import com.gl4a.gitlab.model.GitLabMilestone;
 
 import java.util.List;
@@ -15,7 +14,6 @@ import retrofit2.http.POST;
 import retrofit2.http.PUT;
 import retrofit2.http.Path;
 import retrofit2.http.Query;
-import retrofit2.http.QueryMap;
 
 /**
  * Project and group milestones alike (#157, #327). {@code scope} is "projects/{encoded path}"

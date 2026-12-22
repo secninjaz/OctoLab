@@ -18,6 +18,11 @@
 
     <!-- context menu items -->
     <item name="select_as_branch_ref" type="id" />
+    <!-- A commit row's long-press actions (#398) -->
+    <item name="commit_copy_sha" type="id" />
+    <item name="commit_browse_files" type="id" />
     <item name="history" type="id" />
     <item name="download" type="id" />
+    <!-- A pipeline row's "where" line, made in code (PipelineAdapter, #390) -->
+    <item name="tv_where" type="id" />
 </resources>

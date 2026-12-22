@@ -12,6 +12,7 @@ import android.database.sqlite.SQLiteQueryBuilder;
 import android.net.Uri;
 import android.provider.BaseColumns;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -36,6 +37,22 @@ public class BookmarksProvider extends ContentProvider {
         // The user's, group's or project's ID and avatar address, for its picture (#265)
         String OBJECT_ID = "object_id";
         String AVATAR_URL = "avatar_url";
+        // An issue's, merge request's, epic's or commit's author, for their picture (#379):
+        // the ID is 0 until known, AUTHOR_NONE once GitLab had none to give (BookmarkAuthors),
+        // AUTHOR_GIT for a commit's git author GitLab links to no account
+        String AUTHOR_ID = "author_id";
+        String AUTHOR_USERNAME = "author_username";
+        String AUTHOR_NAME = "author_name";
+        String AUTHOR_AVATAR_URL = "author_avatar_url";
+
+        /** Asked once, and GitLab gave no author (not found, no access): not asked again. */
+        long AUTHOR_NONE = -1;
+        /**
+         * A commit's git author, GitLab linking the commit to no account (#379): the username
+         * column holds git's email and the name column git's name, as a commit's user() does.
+         * A build before it reads it as AUTHOR_NONE.
+         */
+        long AUTHOR_GIT = -2;
 
         int TYPE_USER = 0;
         int TYPE_REPO = 1;
@@ -52,6 +69,140 @@ public class BookmarksProvider extends ContentProvider {
         int TYPE_PIPELINE = 9;
         int TYPE_JOB = 10;
     }
+
+    /**
+     * A bookmarked issue's, merge request's, epic's or commit's author as stored with it
+     * (#379): whose picture its row shows, a commit's git author ({@link #git}), or
+     * {@link #NONE}, GitLab having none to give.
+     */
+    public static final class Author {
+        /** Asked for, and GitLab gave none: the row keeps its type's icon, never asked again. */
+        public static final Author NONE = new Author(Columns.AUTHOR_NONE, null, null, null);
+
+        public final long id;
+        @Nullable public final String username;
+        @Nullable public final String name;
+        @Nullable public final String avatarUrl;
+
+        public Author(long id, @Nullable String username, @Nullable String name,
+                @Nullable String avatarUrl) {
+            this.id = id;
+            this.username = username;
+            this.name = name;
+            this.avatarUrl = avatarUrl;
+        }
+
+        /** {@code user} as an author; null for no user, or one without an ID (not known). */
+        @Nullable
+        public static Author of(@Nullable com.gl4a.gitlab.model.GitLabUser user) {
+            if (user == null || user.id() <= 0) return null;
+            return new Author(user.id(), user.login(), user.name(), user.avatarUrl());
+        }
+
+        /**
+         * A commit's author, from the commit as its page has it: the account GitLab links it
+         * to, else its git author by name and email; null with neither.
+         */
+        @Nullable
+        public static Author ofCommit(@Nullable com.gl4a.gitlab.model.GitLabCommit commit) {
+            if (commit == null) return null;
+            Author linked = of(commit.authorUser);
+            return linked != null ? linked : git(commit.authorName, commit.authorEmail);
+        }
+
+        /**
+         * A commit's git author GitLab links to no account (#379), shown as every git author
+         * is (AvatarHandler.assignGitAuthorAvatar: the account linked to the email once known,
+         * else Gravatar, else initials); null with neither a name nor an email.
+         * <p>
+         * The email is kept for the Gravatar, as commit rows show it, in the bookmarks
+         * database, which is part of the device backup. It is never logged: no code that
+         * stores, fills or shows a bookmark's author writes it to the log or the debug log.
+         */
+        @Nullable
+        public static Author git(@Nullable String name, @Nullable String email) {
+            boolean noName = name == null || name.trim().isEmpty();
+            boolean noEmail = email == null || email.trim().isEmpty();
+            if (noName && noEmail) return null;
+            return new Author(Columns.AUTHOR_GIT, noEmail ? null : email.trim(),
+                    noName ? null : name.trim(), null);
+        }
+
+        /** The author stored in the cursor's row; null while not known yet. */
+        @Nullable
+        public static Author from(Cursor cursor) {
+            return from(cursor, columns(cursor));
+        }
+
+        /** The cursor's author columns, for {@link #from(Cursor, int[])}: look them up once. */
+        public static int[] columns(Cursor cursor) {
+            return new int[] {
+                    cursor.getColumnIndexOrThrow(Columns.AUTHOR_ID),
+                    cursor.getColumnIndexOrThrow(Columns.AUTHOR_USERNAME),
+                    cursor.getColumnIndexOrThrow(Columns.AUTHOR_NAME),
+                    cursor.getColumnIndexOrThrow(Columns.AUTHOR_AVATAR_URL) };
+        }
+
+        /** The author in the cursor's row, by the columns from {@link #columns}. */
+        @Nullable
+        public static Author from(Cursor cursor, int[] columns) {
+            long id = cursor.getLong(columns[0]);
+            if (id == 0) return null;
+            if (id == Columns.AUTHOR_GIT) {
+                return new Author(id, cursor.getString(columns[1]),
+                        cursor.getString(columns[2]), null);
+            }
+            if (id < 0) return NONE;
+            return new Author(id, cursor.getString(columns[1]), cursor.getString(columns[2]),
+                    cursor.getString(columns[3]));
+        }
+
+        /** Whether there's someone to show: a known author or git author, not {@link #NONE}. */
+        public boolean isKnown() {
+            return id > 0 || isGit();
+        }
+
+        /** A commit's git author GitLab links to no account: {@link #username} is the email. */
+        public boolean isGit() {
+            return id == Columns.AUTHOR_GIT;
+        }
+
+        void putInto(ContentValues cv) {
+            cv.put(Columns.AUTHOR_ID, id);
+            cv.put(Columns.AUTHOR_USERNAME, username);
+            cv.put(Columns.AUTHOR_NAME, name);
+            cv.put(Columns.AUTHOR_AVATAR_URL, avatarUrl);
+        }
+    }
+
+    /** Stores a bookmark's author once found, or {@link Author#NONE} (#379). */
+    public static void setAuthor(Context context, long bookmarkId, Author author) {
+        ContentValues cv = new ContentValues();
+        author.putInto(cv);
+        context.getContentResolver().update(
+                ContentUris.withAppendedId(Columns.CONTENT_URI, bookmarkId), cv, null, null);
+    }
+
+    /**
+     * {@link #setAuthor} for each of {@code authors} (bookmark ID to author), the bookmark
+     * list told once for them all rather than once a bookmark (#379).
+     */
+    public static void setAuthors(Context context, java.util.Map<Long, Author> authors) {
+        if (authors.isEmpty()) return;
+        android.content.ContentResolver resolver = context.getContentResolver();
+        boolean changed = false;
+        for (java.util.Map.Entry<Long, Author> e : authors.entrySet()) {
+            ContentValues cv = new ContentValues();
+            e.getValue().putInto(cv);
+            Uri uri = ContentUris.withAppendedId(Columns.CONTENT_URI, e.getKey()).buildUpon()
+                    .appendQueryParameter(QUIET, "1").build();
+            if (resolver.update(uri, cv, null, null) > 0) changed = true;
+        }
+        if (changed) resolver.notifyChange(Columns.CONTENT_URI, null);
+    }
+
+    /** An update's query parameter: the caller tells the list itself, once (setAuthors). */
+    private static final String QUIET = "quiet";
 
     private static final int MATCH_ALL = 0;
     private static final int MATCH_ID = 1;
@@ -75,6 +226,17 @@ public class BookmarksProvider extends ContentProvider {
     /** @param objectId the user's, group's or project's ID for its picture; 0 if none */
     public static void saveBookmark(Context context, String name, int type, String url,
             String extraData, long objectId, String avatarUrl, boolean showToast) {
+        saveBookmark(context, name, type, url, extraData, objectId, avatarUrl, null, showToast);
+    }
+
+    /**
+     * @param author an issue's, merge request's, epic's or commit's author, from its page
+     *               (#379); null:
+     *               not known, asked for once when the list is shown
+     */
+    public static void saveBookmark(Context context, String name, int type, String url,
+            String extraData, long objectId, String avatarUrl, @Nullable Author author,
+            boolean showToast) {
         ContentResolver cr = context.getContentResolver();
         String account = com.gl4a.Gl4Application.get().getAuthLogin();
 
@@ -87,6 +249,9 @@ public class BookmarksProvider extends ContentProvider {
         cv.put(BookmarksProvider.Columns.ACCOUNT, account != null ? account : "");
         cv.put(BookmarksProvider.Columns.OBJECT_ID, objectId);
         cv.put(BookmarksProvider.Columns.AVATAR_URL, avatarUrl);
+        if (author != null) {
+            author.putInto(cv);
+        }
 
         if (cr.insert(BookmarksProvider.Columns.CONTENT_URI, cv) != null && showToast) {
             Toast.makeText(context, R.string.bookmark_saved, Toast.LENGTH_LONG).show();
@@ -223,7 +388,7 @@ public class BookmarksProvider extends ContentProvider {
                 throw new UnsupportedOperationException("Cannot update that URI: " + uri);
         }
 
-        if (count > 0) {
+        if (count > 0 && uri.getQueryParameter(QUIET) == null) {
             getContext().getContentResolver().notifyChange(Columns.CONTENT_URI, null);
         }
 

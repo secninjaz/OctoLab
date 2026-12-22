@@ -33,16 +33,6 @@ public class IssueStateTrackingFloatingActionButton extends FloatingActionButton
         refreshDrawableState();
     }
 
-    public void setMerged(boolean merged) {
-        mMerged = merged;
-        refreshDrawableState();
-    }
-
-    public void setDraft(boolean draft) {
-        mDraft = draft;
-        refreshDrawableState();
-    }
-
     @Override
     public int[] onCreateDrawableState(int extraSpace) {
         final int[] drawableState = super.onCreateDrawableState(extraSpace + 2);

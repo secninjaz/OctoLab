@@ -120,19 +120,26 @@ public class DownloadUtils {
         final String login = ScreenAccount.loginOf(context);
         // A screen whose account is gone sends nothing
         if (AccountScope.isNone(login)) return;
-        if (!addAuthHeader || !TokenScope.isOnServer(uri.toString(), serverOf(login))) {
+        // With the token as before; a download that never had it goes, behind a proxy that
+        // needs the account's custom headers, with those only, never the token (#381)
+        DownloadAddress.Sending sending = DownloadAddress.sendingFor(addAuthHeader,
+                TokenScope.isOnServer(uri.toString(), serverOf(login)),
+                AccountAuth.hasCustomHeaders(login));
+        if (sending == DownloadAddress.Sending.NOTHING) {
             enqueueResolved(context, uri, fileName, description, mimeType, mediaType, wifiOnly,
-                    false, null);
+                    null, null);
             return;
         }
+        boolean withToken = sending == DownloadAddress.Sending.TOKEN_AND_HEADERS;
         // The download manager sends its headers on every redirect: GitLab's redirects are
         // followed first, and the token only goes with an address on the server (#378)
         final Context app = context.getApplicationContext();
-        io.reactivex.Single.fromCallable(() -> DownloadAddress.resolve(uri.toString(), login))
+        io.reactivex.Single.fromCallable(
+                        () -> DownloadAddress.resolve(uri.toString(), login, withToken))
                 .subscribeOn(io.reactivex.schedulers.Schedulers.io())
                 .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
                 .subscribe(resolved -> enqueueResolved(app, Uri.parse(resolved.url), fileName,
-                                description, mimeType, mediaType, wifiOnly, resolved.onServer,
+                                description, mimeType, mediaType, wifiOnly, resolved.headers(),
                                 login),
                         // Never without the token from the server: it could only fail later
                         error -> android.widget.Toast.makeText(app,
@@ -142,7 +149,9 @@ public class DownloadUtils {
 
     private static void enqueueResolved(Context context, Uri uri, String fileName,
             String description, String mimeType, String mediaType,
-            boolean wifiOnly, boolean addAuthHeader, @androidx.annotation.Nullable String login) {
+            boolean wifiOnly,
+            @androidx.annotation.Nullable java.util.Map<String, String> signInHeaders,
+            @androidx.annotation.Nullable String login) {
         final DownloadManager dm = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
         DownloadManager.Request request = new DownloadManager.Request(uri)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
@@ -154,10 +163,10 @@ public class DownloadUtils {
             request.addRequestHeader("Accept", mediaType);
         }
         // Only the screen's account's, and only to its own server: a release's link can be on
-        // another site (#378); in the header its kind needs (#70)
-        if (addAuthHeader && TokenScope.isOnServer(uri.toString(), serverOf(login))) {
-            for (java.util.Map.Entry<String, String> header
-                    : AccountAuth.storedHeaders(login).entrySet()) {
+        // another site (#378); in the header its kind needs (#70); the token and custom
+        // headers, or the custom headers only (#381), as resolved
+        if (signInHeaders != null && TokenScope.isOnServer(uri.toString(), serverOf(login))) {
+            for (java.util.Map.Entry<String, String> header : signInHeaders.entrySet()) {
                 request.addRequestHeader(header.getKey(), header.getValue());
             }
         }
@@ -194,7 +203,8 @@ public class DownloadUtils {
         if (server != null) {
             AccountAuth.grant(requestBuilder, server,
                     Gl4Application.get().getTokenForLogin(login),
-                    Gl4Application.get().getTokenTypeForLogin(login));
+                    Gl4Application.get().getTokenTypeForLogin(login),
+                    AccountAuth.customHeaders(login));
         }
 
         final Handler handler = new Handler(Looper.getMainLooper());

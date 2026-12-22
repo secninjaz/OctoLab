@@ -211,8 +211,7 @@ public final class MarkdownStyle {
     public static String webViewPage(Context context, String html, String extraCss,
             @androidx.annotation.Nullable String nearViewServer) {
         boolean lazy = nearViewServer != null;
-        String body = html.replaceAll("(?i)<table\\b", "<div class=\"table-scroll\"><table")
-                .replaceAll("(?i)</table>", "</table></div>");
+        String body = HtmlAddresses.withScrollingTables(html);
         // Videos as the app's tile, opening in its player: the web view's own player
         // downloaded each one whole, on every showing (#378)
         body = HtmlAddresses.withVideoTiles(body, lazy);
@@ -361,6 +360,15 @@ public final class MarkdownStyle {
                 .append("img,video{max-width:100%;height:auto}")
                 .append("::-webkit-scrollbar{display:none}");
         return css.toString();
+    }
+
+    /**
+     * {@link #webViewCss}, the look of GitLab content in a web view, for the part of another
+     * page within {@code scope} only (CssScope), e.g. the diff viewer's comments, whose page
+     * keeps its own look for the diff (#392).
+     */
+    public String webViewCssWithin(String scope) {
+        return CssScope.within(webViewCss(), scope);
     }
 
     /**

@@ -4,7 +4,6 @@ import android.os.Parcel;
 import android.os.Parcelable;
 
 import com.squareup.moshi.Json;
-import java.util.ArrayList;
 import java.util.List;
 
 public class GitLabMergeRequest implements Parcelable {
@@ -90,7 +89,6 @@ public class GitLabMergeRequest implements Parcelable {
     public boolean isMerged() { return "merged".equals(state); }
     public boolean isDraft() { return draft || workInProgress; }
     public int comments() { return commentsCount; }
-    public String mergeSha() { return mergeCommitSha; }
 
     public GitLabMRBranch head() {
         if (head != null) return head;

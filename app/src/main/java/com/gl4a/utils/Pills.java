@@ -24,6 +24,37 @@ public final class Pills {
     private Pills() {
     }
 
+    /**
+     * A branch or tag opened from its pill: the repository at it, as the commit page's pills
+     * open theirs (#386) and the commit rows' tags (#398).
+     */
+    public static void openRef(Context context, String owner, String repo, String ref) {
+        context.startActivity(com.gl4a.activities.RepositoryActivity.makeIntent(context, owner,
+                repo, ref));
+    }
+
+    /**
+     * A pill with GitLab's icon before {@code text} (e.g. ci_tag_small), tinted as the commit
+     * page's details' icons, so it shows in both themes (#398).
+     */
+    public static TextView labelWithIcon(Context context, String text, int icon) {
+        return withIcon(context, label(context, text), icon);
+    }
+
+    private static TextView withIcon(Context context, TextView pill, int icon) {
+        Drawable drawable = androidx.core.content.ContextCompat.getDrawable(context, icon);
+        if (drawable != null) {
+            drawable = drawable.mutate();
+            int size = Math.round(pill.getTextSize());
+            drawable.setBounds(0, 0, size, size);
+            drawable.setTint(UiUtils.resolveColor(context, android.R.attr.textColorSecondary));
+            pill.setCompoundDrawablesRelative(drawable, null, null, null);
+            pill.setCompoundDrawablePadding(Math.round(4
+                    * context.getResources().getDisplayMetrics().density));
+        }
+        return pill;
+    }
+
     /** A pill showing {@code text}, in GitLab Sans (#379). */
     public static TextView label(Context context, String text) {
         float density = context.getResources().getDisplayMetrics().density;

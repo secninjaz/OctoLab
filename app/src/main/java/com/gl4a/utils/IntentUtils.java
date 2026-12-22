@@ -147,16 +147,6 @@ public class IntentUtils {
         return createActivityChooserIntent(context, browserIntent, uri);
     }
 
-    public static Intent createViewerOrBrowserIntent(Context context, Uri uri, String mime) {
-        final Uri dummyUri = buildDummyUri(uri);
-        final Intent viewIntent = new Intent(Intent.ACTION_VIEW).setDataAndType(dummyUri, mime);
-        final Intent resolvedViewIntent = createActivityChooserIntent(context, viewIntent, uri);
-        if (resolvedViewIntent != null) {
-            return resolvedViewIntent;
-        }
-        return createBrowserIntent(context, uri);
-    }
-
     public static void openInCustomTabOrBrowser(Activity activity, Uri uri) {
         openInCustomTabOrBrowser(activity, uri, 0);
     }
@@ -203,12 +193,6 @@ public class IntentUtils {
                 .appendPath(repoName);
     }
 
-    public static String createRawFileUrl(String repoOwner, String repoName, String ref, String path) {
-        // GitLab raw file URL: <instance>/<owner>/<repo>/-/raw/<ref>/<path>
-        String instanceUrl = com.gl4a.Gl4Application.get().getInstanceUrl();
-        return instanceUrl + "/" + repoOwner + "/" + repoName + "/-/raw/" + ref + "/" + path;
-    }
-
     /**
      * A comment's link, as GitLab web links it: the web address GitLab gives the issue, merge
      * request or commit it's on, with "#note_" and its id. Null without that address. GitLab's
@@ -233,6 +217,31 @@ public class IntentUtils {
                 (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
         ClipData clipData = ClipData.newPlainText(label, text);
         clipboardManager.setPrimaryClip(clipData);
+    }
+
+    /**
+     * Whether Android itself confirms every copy to the clipboard: from Android 13 (API 33)
+     * on it shows its own copied preview, so the app's own "copied" message only repeats it
+     * (#398). THE one place this is decided.
+     */
+    public static boolean systemConfirmsCopy() {
+        return android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU;
+    }
+
+    /**
+     * {@code text} copied, with the app's short {@code message} on {@code anchor}'s screen
+     * only where Android doesn't confirm the copy itself ({@link #systemConfirmsCopy}: Android
+     * 12 and older), so it's confirmed once everywhere (#398).
+     *
+     * @return whether the app's message was shown
+     */
+    public static boolean copyToClipboard(android.view.View anchor, CharSequence label,
+            CharSequence text, @androidx.annotation.StringRes int message) {
+        copyToClipboard(anchor.getContext(), label, text);
+        if (systemConfirmsCopy()) return false;
+        com.google.android.material.snackbar.Snackbar.make(anchor, message,
+                com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show();
+        return true;
     }
 
     private static Intent createActivityChooserIntent(Context context, Intent intent, Uri uri) {

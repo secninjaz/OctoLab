@@ -10,7 +10,6 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 
 import com.gl4a.R;
-import com.gl4a.utils.StringUtils;
 
 public class ReleaseAssetAdapter extends RootAdapter<GitLabRelease.Asset, ReleaseAssetAdapter.ViewHolder> {
     public ReleaseAssetAdapter(Context context) {
@@ -26,18 +25,21 @@ public class ReleaseAssetAdapter extends RootAdapter<GitLabRelease.Asset, Releas
     @Override
     public void onBindViewHolder(ViewHolder holder, GitLabRelease.Asset asset) {
         // GitLab's icon for its kind, then GitLab web's mark (#386): download on source code,
-        // external content on every other link, as its titled sections
+        // right after its name; external content on every other link, as its titled
+        // sections, at the row's far right, so a long name wraps before it (#393)
         android.text.SpannableStringBuilder title =
                 new android.text.SpannableStringBuilder(asset.name() != null ? asset.name() : "");
-        android.graphics.drawable.Drawable mark = androidx.core.content.ContextCompat
-                .getDrawable(mContext, asset.source
-                        ? R.drawable.release_download_small : R.drawable.external_link_small);
-        if (mark != null) {
-            int at = title.length();
-            title.append("\u2009 ");
-            title.setSpan(new com.gl4a.widget.CenteredIconSpan(mark), at + 1, at + 2, 0);
+        if (asset.source) {
+            android.graphics.drawable.Drawable mark = androidx.core.content.ContextCompat
+                    .getDrawable(mContext, R.drawable.release_download_small);
+            if (mark != null) {
+                int at = title.length();
+                title.append("\u2009 ");
+                title.setSpan(new com.gl4a.widget.CenteredIconSpan(mark), at + 1, at + 2, 0);
+            }
         }
         holder.tvTitle.setText(title);
+        holder.ivExternal.setVisibility(asset.source ? View.GONE : View.VISIBLE);
         holder.ivKind.setImageResource(com.gl4a.utils.ReleaseDetails.iconOf(asset));
         holder.itemView.setContentDescription(asset.name() + ", " + mContext.getString(
                 asset.source ? R.string.download : R.string.release_link_external));
@@ -60,6 +62,7 @@ public class ReleaseAssetAdapter extends RootAdapter<GitLabRelease.Asset, Releas
             super(view);
             tvTitle = view.findViewById(R.id.tv_title);
             ivKind = view.findViewById(R.id.iv_kind);
+            ivExternal = view.findViewById(R.id.iv_external);
             tvDesc = view.findViewById(R.id.tv_desc);
             tvCreatedAt = view.findViewById(R.id.tv_created_at);
             tvSize = view.findViewById(R.id.tv_size);
@@ -68,6 +71,7 @@ public class ReleaseAssetAdapter extends RootAdapter<GitLabRelease.Asset, Releas
 
         private final TextView tvTitle;
         private final android.widget.ImageView ivKind;
+        private final android.widget.ImageView ivExternal;
         private final TextView tvDesc;
         private final TextView tvSize;
         private final TextView tvDownloads;

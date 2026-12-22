@@ -40,6 +40,7 @@
                         android:id="@+id/tv_author"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_toLeftOf="@+id/tv_signature"
                         android:layout_toRightOf="@id/iv_gravatar"
                         android:textAppearance="?android:attr/textAppearanceSmall"
                         android:textColor="?android:attr/textColorPrimary"
@@ -55,6 +56,21 @@
                         android:layout_toRightOf="@id/iv_gravatar"
                         android:textAppearance="@style/TextAppearance.VerySmall"
                         tools:text="yesterday" />
+
+                    <!-- GitLab's signature badge, Verified or Unverified, as GitLab web's commit
+                         page (#398); gone for a commit that isn't signed, so the author's line
+                         is as before -->
+                    <TextView
+                        android:id="@+id/tv_signature"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_alignParentRight="true"
+                        android:layout_alignTop="@id/tv_author"
+                        android:layout_marginLeft="8dp"
+                        android:textAppearance="@style/TextAppearance.VerySmall"
+                        android:visibility="gone"
+                        tools:text="Verified"
+                        tools:visibility="visible" />
 
                 </RelativeLayout>
 

@@ -88,6 +88,10 @@ public class GitLabPickerDialogFragment extends DialogFragment {
     public static final int KIND_STATUS = 3;
     public static final int KIND_ITERATION = 4;
     public static final int KIND_PARENT = 5;
+    // A project's branches and tags by name (#372: the pipelines list's Branch name and Tag
+    // name filters), GitLab's REST lists and search, as labels and milestones
+    public static final int KIND_BRANCH = 6;
+    public static final int KIND_TAG = 7;
 
     private static final int PER_PAGE = 100;
     private static final long SEARCH_DELAY_MS = 400;
@@ -373,6 +377,14 @@ public class GitLabPickerDialogFragment extends DialogFragment {
         if (kind == KIND_MEMBER) {
             return pageOf(ServiceFactory.get(GitLabProjectService.class, false)
                     .getAllMembers(projectId, search, page, PER_PAGE), Item::of);
+        } else if (kind == KIND_BRANCH) {
+            return pageOf(ServiceFactory.get(GitLabProjectService.class, false)
+                    .searchBranches(projectId, search, page, PER_PAGE),
+                    branch -> Item.ofRef(KIND_BRANCH, branch.name));
+        } else if (kind == KIND_TAG) {
+            return pageOf(ServiceFactory.get(GitLabProjectService.class, false)
+                    .searchTags(projectId, search, page, PER_PAGE),
+                    tag -> Item.ofRef(KIND_TAG, tag.name));
         } else if (kind == KIND_MILESTONE) {
             return pageOf(ServiceFactory.get(GitLabIssueService.class, false)
                     .getMilestones(projectId, "active", search, page, PER_PAGE), Item::of);
@@ -611,6 +623,8 @@ public class GitLabPickerDialogFragment extends DialogFragment {
             case KIND_STATUS: return R.string.picker_none_statuses;
             case KIND_ITERATION: return R.string.picker_none_iterations;
             case KIND_PARENT: return R.string.picker_none_parents;
+            case KIND_BRANCH: return R.string.picker_none_branches;
+            case KIND_TAG: return R.string.picker_none_tags;
             default: return R.string.picker_nothing_found;
         }
     }
@@ -889,6 +903,11 @@ public class GitLabPickerDialogFragment extends DialogFragment {
             return new Item(KIND_PARENT, 0, 0, title, null, null, null, null, gid, reference);
         }
 
+        /** A branch or a tag ({@link #KIND_BRANCH}, {@link #KIND_TAG}), by its name. */
+        public static Item ofRef(int kind, String name) {
+            return new Item(kind, 0, 0, name, null, null, null, null, null, null);
+        }
+
         /**
          * The same label, milestone or member: labels and milestones by name, as the filters
          * know them, so a filter's value alone matches its loaded item.
@@ -899,6 +918,8 @@ public class GitLabPickerDialogFragment extends DialogFragment {
             if (kind == KIND_STATUS) return "s:" + gid;
             if (kind == KIND_ITERATION) return "i:" + gid;
             if (kind == KIND_PARENT) return "p:" + gid;
+            if (kind == KIND_BRANCH) return "b:" + name;
+            if (kind == KIND_TAG) return "t:" + name;
             // Usernames are matched as GitLab does, whatever their case
             return "u:" + (username != null ? username.toLowerCase(java.util.Locale.ROOT) : null);
         }

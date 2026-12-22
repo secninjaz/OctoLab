@@ -17,30 +17,50 @@ import okhttp3.Response;
  * hop: a redirect to another address (a file store, another site) gets neither. OkHttp only
  * dropped Authorization on such a redirect, never PRIVATE-TOKEN.
  * <p>
+ * An account's custom headers (#381, {@link CustomHeaders}: a proxy's own sign-in, such as
+ * Cloudflare Access) go with the grant, and are added and taken off exactly like the token.
+ * <p>
  * Plain Java (OkHttp only), so it's tested without a phone.
  */
 public final class TokenScope {
     private TokenScope() {
     }
 
-    /** The header to send, and the only server it may go to. */
+    /** The headers to send, and the only server they may go to. */
     public static final class Grant {
         final String server;
-        final String name;
-        final String value;
+        @Nullable final String name;
+        @Nullable final String value;
+        // The account's custom headers (#381), with the token or without one
+        final CustomHeaders custom;
 
-        Grant(String server, String name, String value) {
+        Grant(String server, @Nullable String name, @Nullable String value,
+                CustomHeaders custom) {
             this.server = server;
             this.name = name;
             this.value = value;
+            this.custom = custom;
         }
     }
 
     /** {@code builder} sent with header {@code name}: {@code value}, to {@code server} only. */
     public static Request.Builder grant(Request.Builder builder, @Nullable String server,
             String name, @Nullable String value) {
-        if (server == null || value == null) return builder.tag(Grant.class, null);
-        return builder.tag(Grant.class, new Grant(server, name, value));
+        return grant(builder, server, name, value, CustomHeaders.EMPTY);
+    }
+
+    /**
+     * {@code builder} sent with header {@code name}: {@code value} (if any) and the account's
+     * custom headers (#381), all to {@code server} only. Without custom headers, exactly
+     * {@link #grant(Request.Builder, String, String, String)}.
+     */
+    public static Request.Builder grant(Request.Builder builder, @Nullable String server,
+            @Nullable String name, @Nullable String value, @Nullable CustomHeaders custom) {
+        CustomHeaders headers = custom != null ? custom : CustomHeaders.EMPTY;
+        if (server == null || ((name == null || value == null) && headers.isEmpty())) {
+            return builder.tag(Grant.class, null);
+        }
+        return builder.tag(Grant.class, new Grant(server, name, value, headers));
     }
 
     /**
@@ -81,8 +101,14 @@ public final class TokenScope {
         Request.Builder builder = request.newBuilder()
                 .removeHeader(AccountAuth.TOKEN_HEADER)
                 .removeHeader(AccountAuth.OAUTH_HEADER);
+        // The custom headers too (#381): a redirect's hop starts from the previous hop's
+        // headers, so they're taken off every hop and added back only on the server
+        if (grant != null) grant.custom.removeFrom(builder);
         if (grant != null && isOnServer(request.url(), grant.server)) {
-            builder.header(grant.name, grant.value);
+            if (grant.name != null && grant.value != null) {
+                builder.header(grant.name, grant.value);
+            }
+            grant.custom.setOn(builder);
         }
         return builder.build();
     }

@@ -68,17 +68,6 @@ public class StringUtils {
         return val == null || val.trim().isEmpty();
     }
 
-    public static String getFirstLine(String input) {
-        if (input == null) {
-            return null;
-        }
-        int pos = input.indexOf('\n');
-        if (pos < 0) {
-            return input;
-        }
-        return input.substring(0, pos);
-    }
-
     /**
      * Format name.
      *
@@ -218,18 +207,6 @@ public class StringUtils {
         builder.setSpan(new ForegroundColorSpan(color), pos, pos + typeLength, 0);
     }
 
-    @Nullable
-    public static int[] findMatchingLines(String input, String match) {
-        int pos = input.indexOf(match);
-        if (pos < 0) {
-            return null;
-        }
-
-        int start = input.substring(0, pos).split("\n").length;
-        int end = start + match.split("\n").length - 1;
-        return new int[] { start, end };
-    }
-
     public static int[] extractDiffHunkLineNumbers(@NonNull String diffHunk) {
         if (!diffHunk.startsWith("@@")) {
             return null;
@@ -261,17 +238,5 @@ public class StringUtils {
     public static Set<String> getEditableStringSetFromPrefs(SharedPreferences prefs, String key) {
         final Set<String> value = prefs.getStringSet(key, null);
         return value != null ? new HashSet<>(value) : new HashSet<>();
-    }
-
-    public static String unescapeCommonHtmlEntities(String sourceText) {
-        return sourceText.replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&amp;", "&")
-                .replaceAll("&(lsquo|#8216);", "‘")
-                .replaceAll("&(rsquo|#8217);", "’")
-                .replaceAll("&(ldquo|#8220);", "“")
-                .replaceAll("&(rdquo|#8221);", "”")
-                .replaceAll("&(ndash|#8211);", "–")
-                .replaceAll("&(mdash|#8212);", "—");
     }
 }

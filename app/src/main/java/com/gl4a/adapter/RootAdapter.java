@@ -133,13 +133,6 @@ public abstract class RootAdapter<T, VH extends RecyclerView.ViewHolder>
         mItemClickListener = listener;
     }
 
-    public void setOnItemLongClickListener(OnItemLongClickListener<T> listener) {
-        if (mHolderCreated) {
-            throw new IllegalStateException("Must not set item long click listener after views are bound");
-        }
-        mItemLongClickListener = listener;
-    }
-
     public void setContextMenuSupported(boolean supported) {
         if (mHolderCreated) {
             throw new IllegalStateException("Must not set context menu state after views are bound");

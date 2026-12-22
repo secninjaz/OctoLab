@@ -117,10 +117,45 @@ public final class ReleaseDetails {
         return 0;
     }
 
-    /** An evidence's SHA, short as GitLab web shows it (its first 8). */
+    /**
+     * The number of the release's assets, as the release page counts them (#386): GitLab's
+     * assets.count, counted from its links and source code archives when it isn't sent; 0
+     * when it has neither, as the page then shows no assets. For the release list's rows
+     * (#393), from the list's own answer.
+     */
+    public static int assetCount(GitLabRelease release) {
+        List<GitLabRelease.Asset> links = release.assets();
+        List<GitLabRelease.Source> sources = release.sourceAssets();
+        int listed = (links != null ? links.size() : 0) + (sources != null ? sources.size() : 0);
+        if (listed == 0) return 0;
+        return release.assets.count > 0 ? release.assets.count : listed;
+    }
+
+    /**
+     * The release's milestones' titles, in GitLab's order, joined by ", "; null when it has
+     * none (GitLab leaves milestones out of the answer then). For the release list's rows
+     * (#393).
+     */
+    @Nullable
+    public static String milestoneTitles(GitLabRelease release) {
+        if (release.milestones == null) return null;
+        StringBuilder titles = new StringBuilder();
+        for (com.gl4a.gitlab.model.GitLabMilestone milestone : release.milestones) {
+            if (milestone == null || milestone.title == null || milestone.title.isEmpty()) {
+                continue;
+            }
+            if (titles.length() > 0) titles.append(", ");
+            titles.append(milestone.title);
+        }
+        return titles.length() > 0 ? titles.toString() : null;
+    }
+
+    /**
+     * An evidence's SHA, short as GitLab web shows it (its first 8), through the app's one
+     * short-ID helper (CommitIds.shortId, #398).
+     */
     @Nullable
     public static String shortSha(@Nullable String sha) {
-        if (sha == null) return null;
-        return sha.length() > 8 ? sha.substring(0, 8) : sha;
+        return CommitIds.shortId(sha);
     }
 }

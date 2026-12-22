@@ -13,7 +13,6 @@ import com.gl4a.gitlab.model.GitLabSnippet;
 import com.gl4a.gitlab.service.GitLabSnippetService;
 import com.gl4a.utils.ApiHelpers;
 
-import java.util.List;
 
 import io.reactivex.Single;
 import retrofit2.Response;

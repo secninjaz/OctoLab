@@ -24,7 +24,6 @@
     <!-- Pajamas blue-200 for interactive links on dark background (10.59:1) -->
     <color name="link_text">#9dc7f1</color>
 
-    <color name="label_fg">@color/label_fg_light</color>
 
     <!-- Issue/MR state colours — lighter variants for dark background -->
     <color name="issue_open">#4aab6e</color><!-- Pajamas green-400 (6.55:1) -->

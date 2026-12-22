@@ -11,8 +11,8 @@
 
     <com.gl4a.widget.LogoImageView
         android:id="@+id/iv_avatar"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="@dimen/list_avatar_size"
+        android:layout_height="@dimen/list_avatar_size"
         android:layout_gravity="center_vertical"
         android:layout_marginRight="12dp"
         tools:src="@drawable/default_avatar" />
@@ -50,6 +50,7 @@
 
         <TextView
             android:id="@+id/tv_desc"
+            style="@style/RowText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
@@ -73,6 +74,7 @@
 
                 <TextView
                     android:id="@+id/tv_private"
+                    style="@style/RowText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginRight="16dp"
@@ -85,6 +87,7 @@
 
                 <TextView
                     android:id="@+id/tv_fork"
+                    style="@style/RowText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginRight="16dp"
@@ -97,6 +100,7 @@
 
                 <TextView
                     android:id="@+id/tv_language"
+                    style="@style/RowText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:drawableLeft="@drawable/language_small"
@@ -106,6 +110,7 @@
 
                 <TextView
                     android:id="@+id/tv_forks"
+                    style="@style/RowText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginLeft="16dp"
@@ -116,6 +121,7 @@
 
                 <TextView
                     android:id="@+id/tv_stars"
+                    style="@style/RowText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginLeft="16dp"
@@ -126,6 +132,7 @@
 
                 <TextView
                     android:id="@+id/tv_size"
+                    style="@style/RowText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginLeft="16dp"

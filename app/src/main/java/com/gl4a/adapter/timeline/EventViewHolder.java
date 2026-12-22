@@ -1,9 +1,7 @@
 package com.gl4a.adapter.timeline;
 import com.gl4a.github.model.IssueEvent;
 import com.gl4a.github.model.Rename;
-import com.gl4a.github.model.Team;
 import com.gl4a.gitlab.model.GitLabIssue;
-import com.gl4a.gitlab.model.GitLabEvent;
 import com.gl4a.gitlab.model.GitLabUser;
 
 import android.content.Context;
@@ -11,7 +9,6 @@ import android.content.Intent;
 import androidx.annotation.StringRes;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
-import android.text.style.TypefaceSpan;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -314,7 +311,7 @@ class EventViewHolder
             }
         }
         boolean isCommitInDifferentRepo = !mRepoOwner.equals(commitRepoOwner) || !mRepoName.equals(commitRepoName);
-        String shortCommitSha = commitId.length() >= 7 ? commitId.substring(0, 7) : commitId;
+        String shortCommitSha = com.gl4a.utils.CommitIds.shortId(commitId);
         String commitText = isCommitInDifferentRepo
                 ? commitRepoOwner + "/" + commitRepoName + "@" + shortCommitSha
                 : shortCommitSha;
@@ -322,9 +319,27 @@ class EventViewHolder
 
         String finalRepoOwner = commitRepoOwner;
         String finalRepoName = commitRepoName;
-        text.setSpan(new IntentSpan(mContext, context ->
-                CommitActivity.makeIntent(context, finalRepoOwner, finalRepoName, commitId)), pos, pos + commitText.length(), 0);
-        text.setSpan(new TypefaceSpan("monospace"), pos, pos + commitText.length(), 0);
+        // A long press offers to copy its ID, as other commit links (#398)
+        text.setSpan(new CommitSpan(mContext, context ->
+                CommitActivity.makeIntent(context, finalRepoOwner, finalRepoName, commitId),
+                commitId), pos, pos + commitText.length(), 0);
+        text.setSpan(com.gl4a.utils.AppFonts.monospaceSpan(), pos, pos + commitText.length(), 0);
+    }
+
+    /** The commit link of an event: opens the commit as before, and gives its SHA (#398). */
+    private static final class CommitSpan extends IntentSpan
+            implements com.gl4a.utils.CommitIds.CommitLink {
+        private final String mSha;
+
+        CommitSpan(Context context, IntentCallback callback, String sha) {
+            super(context, callback);
+            mSha = sha;
+        }
+
+        @Override
+        public String commitSha() {
+            return mSha;
+        }
     }
 
     private void replaceBotPlaceholder(SpannableStringBuilder text) {

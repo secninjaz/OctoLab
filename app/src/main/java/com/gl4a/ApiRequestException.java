@@ -140,13 +140,6 @@ public class ApiRequestException extends RuntimeException {
     }
 
     /**
-     * Returns the parsed error body, or null if the response body could not be parsed.
-     */
-    public ErrorBody getResponse() {
-        return mErrorBody;
-    }
-
-    /**
      * GitLab's own reason for refusing a request, as it words it (e.g. "Label already exists"),
      * when it gave one and it's about the request itself (4xx); null otherwise. Signing-in
      * problems (401) and "too many requests" (429) have their own messages.

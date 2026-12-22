@@ -72,6 +72,11 @@
             android:id="@+id/profile"
             android:title="@string/my_profile"
             android:icon="@drawable/profile" />
+        <!-- The active account's custom headers (#381); hidden for gitlab.com -->
+        <item
+            android:id="@+id/custom_headers_item"
+            android:title="@string/custom_headers"
+            android:icon="@drawable/icon_settings" />
         <item
             android:id="@+id/logout"
             android:title="@string/logout"

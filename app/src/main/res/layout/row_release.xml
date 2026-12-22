@@ -1,35 +1,83 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A release in the list (#393), as the app's issue and commit rows: the author's picture on
+     the left, then the author and date, the name, GitLab's label, and the details line
+     (commit · tag · milestones · assets), all from the list's own answer. One column, so a
+     hidden label takes no space -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
-    android:gravity="center_vertical"
     android:minHeight="?android:attr/listPreferredItemHeight"
-    android:orientation="vertical"
+    android:orientation="horizontal"
     android:padding="@dimen/content_padding">
 
-    <TextView
-        android:id="@+id/tv_title"
-        style="@style/TextAppearance.ItemTitle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        tools:text="Release title" />
+    <com.gl4a.widget.FixedSizeImageView
+        android:id="@+id/iv_gravatar"
+        android:layout_width="@dimen/list_avatar_size"
+        android:layout_height="@dimen/list_avatar_size"
+        android:layout_marginRight="16dp"
+        android:layout_marginTop="8dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        tools:src="@drawable/default_avatar" />
 
-    <TextView
-        android:id="@+id/tv_type"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:textAppearance="?android:attr/textAppearanceSmall"
-        tools:text="Release type" />
+        android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/tv_created_at"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textAppearance="@style/TextAppearance.VerySmall"
-        tools:text="Created yesterday" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content">
+
+            <TextView
+                android:id="@+id/tv_author"
+                style="@style/RowText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textAppearance="?android:attr/textAppearanceSmall"
+                android:textColor="?android:attr/textColorPrimary"
+                tools:ignore="InefficientWeight"
+                tools:text="Author name" />
+
+            <TextView
+                android:id="@+id/tv_created_at"
+                style="@style/RowText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="16dp"
+                android:textAppearance="@style/TextAppearance.VerySmall"
+                tools:text="Released yesterday" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tv_title"
+            style="@style/TextAppearance.ItemTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            tools:text="Release title" />
+
+        <TextView
+            android:id="@+id/tv_type"
+            style="@style/RowText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            tools:text="Release type" />
+
+        <TextView
+            android:id="@+id/tv_details"
+            style="@style/RowText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            tools:text="5babdc6d · v1.6.7 · 1.6.7 · Assets (5)" />
+
+    </LinearLayout>
 
 </LinearLayout>

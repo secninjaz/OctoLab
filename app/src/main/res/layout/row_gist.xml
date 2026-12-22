@@ -19,6 +19,7 @@
 
         <TextView
             android:id="@+id/tv_private"
+            style="@style/RowText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="4dp"
@@ -31,6 +32,7 @@
 
         <TextView
             android:id="@+id/tv_files"
+            style="@style/RowText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:drawableLeft="@drawable/files_small"
@@ -42,6 +44,7 @@
 
     <TextView
         android:id="@+id/tv_creator"
+        style="@style/RowText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentLeft="true"
@@ -54,6 +57,7 @@
 
     <TextView
         android:id="@+id/tv_timestamp"
+        style="@style/RowText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignBaseline="@id/tv_creator"
@@ -75,6 +79,7 @@
 
     <TextView
         android:id="@+id/tv_sha"
+        style="@style/RowText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentLeft="true"

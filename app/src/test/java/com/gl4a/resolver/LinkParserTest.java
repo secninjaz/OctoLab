@@ -69,6 +69,21 @@ public class LinkParserTest {
     }
 
     @Test
+    public void pipelinesList__opensTheList() {
+        // The list itself, with or without its tab and filters (#372)
+        List<String> parts = parts("/g/sub/p/-/pipelines");
+        assertTrue(CiLinks.isList(parts, parts.indexOf("-")));
+        // Not a pipeline, a new pipeline or the charts
+        for (String other : new String[] { "/g/p/-/pipelines/12", "/g/p/-/pipelines/new",
+                "/g/p/-/pipelines/charts", "/g/p/-/jobs" }) {
+            List<String> p = parts(other);
+            assertFalse(other, CiLinks.isList(p, p.indexOf("-")));
+        }
+        List<String> noDash = parts("/g/p/pipelines");
+        assertFalse(CiLinks.isList(noDash, noDash.indexOf("-")));
+    }
+
+    @Test
     public void jobLink__opensJob() {
         CiLinks.Target target = parse("/testg/octolab/-/jobs/50518");
         assertNotNull(target);

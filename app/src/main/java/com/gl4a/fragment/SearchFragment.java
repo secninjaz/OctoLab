@@ -770,6 +770,35 @@ public class SearchFragment extends PagedDataBaseFragment<Object> implements
             java.util.Collection<Object> data) {
         super.onAddData(adapter, data);
         if (data.contains(SearchAdapter.PENDING)) startAllSections();
+        fillPipelineStatuses(data);
+    }
+
+    /** The merge request rows' pipeline statuses (#372): one request per page. */
+    private final com.gl4a.utils.MergeRequestListPipelines mRowPipelines =
+            new com.gl4a.utils.MergeRequestListPipelines();
+
+    /**
+     * The merge requests among rows just shown (the Merge requests tab's page, All's
+     * section): their head pipelines' statuses, one query across their projects, appear in
+     * their rows when they come (MergeRequestListPipelines, #372); rows already asked about
+     * aren't asked again.
+     */
+    private void fillPipelineStatuses(java.util.Collection<Object> rows) {
+        mRowPipelines.fill(rows, found -> {
+            if (mAdapter != null && isAdded()) {
+                com.gl4a.adapter.IssueAdapter.pipelineStatusesFound(mAdapter, found);
+            }
+        });
+    }
+
+    /**
+     * A new search or pull to refresh asks the rows' statuses again (#372); a switch of kind
+     * shows what this search already has, as it was (#337).
+     */
+    @Override
+    public void onRefresh() {
+        if (!mReuseKept) mRowPipelines.reset();
+        super.onRefresh();
     }
 
     /**
@@ -845,6 +874,8 @@ public class SearchFragment extends PagedDataBaseFragment<Object> implements
         }
         mAdapter.clear();
         mAdapter.addAll(items);
+        // All's merge requests' pipeline statuses, once its section is in (#372)
+        fillPipelineStatuses(items);
         if (finished && items.isEmpty() && refused != null) {
             // Not "nothing found": GitLab didn't search
             handleLoadFailure(new com.gl4a.ApiRequestException(refused));
@@ -856,6 +887,7 @@ public class SearchFragment extends PagedDataBaseFragment<Object> implements
     @Override
     public void onDestroyView() {
         if (mAllSections != null) mAllSections.dispose();
+        mRowPipelines.cancel();
         super.onDestroyView();
     }
 

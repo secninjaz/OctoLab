@@ -7,15 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.Resources;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
@@ -29,9 +21,7 @@ import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
-import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
-import android.text.style.TextAppearanceSpan;
 import android.util.Log;
 
 import com.gl4a.R;
@@ -177,35 +167,6 @@ public class NotificationsWorker extends Worker {
         notificationManager.createNotificationChannel(channel);
     }
 
-    /** Marks all accounts' notifications as seen. Pass {@code cancelAll=true} when the user
-     *  opens the app (clears every system notification); pass {@code false} when called from
-     *  a per-notification action so other projects' system notifications are not dismissed. */
-    public static void markNotificationsAsSeen(Context context, boolean cancelAll) {
-        if (cancelAll) {
-            NotificationManager notificationManager =
-                    (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (notificationManager != null) notificationManager.cancelAll();
-        }
-
-        synchronized (sPrefsLock) {
-            SharedPreferences prefs = getPrefs(context);
-            long now = System.currentTimeMillis();
-            SharedPreferences.Editor editor = prefs.edit();
-            // Update seen timestamp for every known account so the worker knows
-            // the user has viewed the notifications and won't re-alert for them.
-            java.util.Set<String> logins = prefs.getStringSet("logins", new java.util.HashSet<>());
-            for (String login : logins) {
-                editor.putLong(keyLastSeen(login), now);
-                editor.remove(keyShownIds(login));
-                editor.remove(keyShownSummaries(login));
-            }
-            // Also update legacy global key for any older code paths.
-            editor.putLong(KEY_LAST_NOTIFICATION_SEEN, now);
-            editor.putStringSet(KEY_LAST_SHOWN_PROJECT_IDS, null);
-            editor.apply();
-        }
-    }
-
     /**
      * The To-dos list was opened: to-dos in it from now on won't be notified, but notifications
      * already showing are left as they are, and still tracked so that they go once their to-do
@@ -222,14 +183,6 @@ public class NotificationsWorker extends Worker {
             editor.putLong(KEY_LAST_NOTIFICATION_SEEN, now);
             editor.apply();
         }
-    }
-
-    public static long getLastCheckTimestamp(Context context) {
-        SharedPreferences prefs = getPrefs(context);
-        if (!prefs.getBoolean(SettingsFragment.KEY_NOTIFICATIONS, true)) {
-            return 0;
-        }
-        return prefs.getLong(KEY_LAST_NOTIFICATION_CHECK, 0);
     }
 
     private static String keyLastCheck(String login) {

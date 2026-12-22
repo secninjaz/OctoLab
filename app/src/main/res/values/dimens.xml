@@ -10,6 +10,21 @@
     <!-- The feed row (#287): its avatar, and where the timeline line runs through it -->
     <dimen name="feed_avatar_size">32dp</dimen>
     <dimen name="feed_side_padding">16dp</dimen>
+    <!-- THE avatar or logo of a list row: work items, merge requests, commits, releases,
+         projects, users and bookmarks (#379) -->
+    <dimen name="list_avatar_size">40dp</dimen>
+    <!-- A type's icon in a list row's picture place, centred (AvatarHandler.showIcon): every
+         type's icon at the size bookmark rows showed it at, whatever its own size (#379) -->
+    <dimen name="list_type_icon_size">24dp</dimen>
+    <!-- THE avatar's type badge (#288, AvatarTypeBadge style): the feed row's, and, in the
+         same proportion to its picture (22 of 32), a list row's for its list_avatar_size
+         picture (the bookmark row's, #379) -->
+    <dimen name="avatar_type_badge_size">22dp</dimen>
+    <dimen name="avatar_type_badge_padding">3dp</dimen>
+    <dimen name="avatar_type_badge_offset">-5dp</dimen>
+    <dimen name="avatar_type_badge_list_size">28dp</dimen>
+    <dimen name="avatar_type_badge_list_padding">4dp</dimen>
+    <dimen name="avatar_type_badge_list_offset">-6dp</dimen>
     <dimen name="timeline_content_gap">8dp</dimen>
     <dimen name="overview_item_spacing">12dp</dimen>
     <dimen name="overview_header_spacing">4dp</dimen>
@@ -52,4 +67,11 @@
     <dimen name="pipeline_stage_row_height">28dp</dimen>
     <dimen name="pipeline_stage_icon_size">20dp</dimen>
     <dimen name="pipeline_failed_row_height">36dp</dimen>
+    <!-- A release's asset rows (#393), from the evidence rows': the evidence name's
+         textAppearanceSmall (14sp) bigger (16sp, #379), a little more room between a long
+         name's lines than the evidence's single line (2dp at 15sp, in proportion at 16sp),
+         and the 16dp icons centred on the first line (2.5dp from its top at 16sp, #379) -->
+    <dimen name="release_asset_text_size">16sp</dimen>
+    <dimen name="release_asset_line_spacing">2.13dp</dimen>
+    <dimen name="release_asset_icon_top">2.5dp</dimen>
 </resources>

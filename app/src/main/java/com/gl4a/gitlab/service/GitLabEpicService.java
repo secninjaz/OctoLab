@@ -125,20 +125,4 @@ public interface GitLabEpicService {
             @Query("page") int page,
             @Query("per_page") int perPage
     );
-
-    @POST("groups/{groupId}/epics/{iid}/notes/{noteId}/award_emoji")
-    Single<Response<GitLabAwardEmoji>> addNoteAwardEmoji(
-            @Path("groupId") long groupId,
-            @Path("iid") int iid,
-            @Path("noteId") long noteId,
-            @Body Map<String, Object> body
-    );
-
-    @DELETE("groups/{groupId}/epics/{iid}/notes/{noteId}/award_emoji/{awardId}")
-    Single<Response<Void>> deleteNoteAwardEmoji(
-            @Path("groupId") long groupId,
-            @Path("iid") int iid,
-            @Path("noteId") long noteId,
-            @Path("awardId") long awardId
-    );
 }

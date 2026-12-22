@@ -59,6 +59,12 @@ public class MediaViewerActivity extends BaseActivity implements
     private boolean mHorizontalVideo;
     private ImageButton mFullScreenButton;
     private OnBackPressedCallback mExitFullScreenOnBack;
+    /** The address look-ups under way, let go when the screen is (#389). */
+    private final io.reactivex.disposables.CompositeDisposable mResolving =
+            new io.reactivex.disposables.CompositeDisposable();
+    /** The player the view prepared last, for seeking to the exact frame (#395). */
+    @Nullable private MediaPlayer mPlayer;
+    private MediaController mController;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -86,7 +92,11 @@ public class MediaViewerActivity extends BaseActivity implements
             mFullScreenByRotation = false;
             setFullScreen(!mFullScreen);
         });
-        MediaController controller = new MediaController(this) {
+        // Back while the controls are shown goes on to the screen, as the screen's own Back
+        // key does (BaseActivity.onBackPressed); they keep the focus while shown and time
+        // their own hiding (#395)
+        MediaController controller = mController = new com.gl4a.utils.PlayerControls.Controls(
+                this, MediaViewerActivity.this::onBackPressed) {
             @Override
             public void setAnchorView(View view) {
                 super.setAnchorView(view);
@@ -96,6 +106,13 @@ public class MediaViewerActivity extends BaseActivity implements
                             FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
                     addView(mFullScreenButton, lp);
                 }
+            }
+
+            @Override
+            public void setMediaPlayer(MediaPlayerControl player) {
+                // The seek bar goes to the frame chosen, not the key frame before it (#395)
+                super.setMediaPlayer(com.gl4a.utils.VideoSeek.exactSeeking(player,
+                        MediaViewerActivity.this::seekExactly));
             }
         };
         controller.setAnchorView(root);
@@ -110,14 +127,12 @@ public class MediaViewerActivity extends BaseActivity implements
                 controller.show();
             }
         };
+        // Only on a tap: any lifted finger toggled them, so a swipe, a drag or a long press
+        // did too (#395). Each view's click (also TalkBack's) toggles once
         root.setOnClickListener(toggleControls);
-        mVideoView.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
-                v.performClick();
-                toggleControls.onClick(v);
-            }
-            return true;
-        });
+        root.setOnTouchListener(com.gl4a.utils.PlayerControls.tapToggles(root));
+        mVideoView.setOnClickListener(toggleControls);
+        mVideoView.setOnTouchListener(com.gl4a.utils.PlayerControls.tapToggles(mVideoView));
         mExitFullScreenOnBack = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
@@ -147,7 +162,8 @@ public class MediaViewerActivity extends BaseActivity implements
         }
         // The player sends its headers on every redirect: GitLab's redirects are followed
         // first, and the account's token (#70) only goes with an address on its server (#378)
-        io.reactivex.Single.fromCallable(() -> com.gl4a.utils.DownloadAddress.resolve(url, login))
+        mResolving.add(io.reactivex.Single.fromCallable(
+                        () -> com.gl4a.utils.DownloadAddress.resolve(url, login))
                 .subscribeOn(io.reactivex.schedulers.Schedulers.io())
                 .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
                 .subscribe(resolved -> {
@@ -158,11 +174,23 @@ public class MediaViewerActivity extends BaseActivity implements
                     if (isFinishing() || isDestroyed()) return;
                     // Never without the token from the server: as when it can't be played
                     onError(null, 0, 0);
-                });
+                }));
+    }
+
+    /**
+     * Seeks the prepared video to {@code msec} exactly (VideoSeek, #395); false while it isn't
+     * prepared (opening, or let go when the screen was left), for the view's own seek, which
+     * it keeps for when it's prepared.
+     */
+    private boolean seekExactly(int msec) {
+        // The view's duration is only known while its player is prepared
+        if (mPlayer == null || mVideoView.getDuration() < 0) return false;
+        return com.gl4a.utils.VideoSeek.seekExactly(mPlayer, msec);
     }
 
     @Override
     public void onPrepared(MediaPlayer mp) {
+        mPlayer = mp;
         mProgress.setVisibility(View.GONE);
         // Audio has no picture: no full-screen button
         boolean hasPicture = mp.getVideoWidth() > 0 && mp.getVideoHeight() > 0;
@@ -173,7 +201,7 @@ public class MediaViewerActivity extends BaseActivity implements
             applyOrientation(getResources().getConfiguration().orientation);
             setFullScreen(mFullScreen);
         }
-        if (mResumePosition > 0) {
+        if (mResumePosition > 0 && !seekExactly(mResumePosition)) {
             mVideoView.seekTo(mResumePosition);
         }
         mVideoView.start();
@@ -219,6 +247,7 @@ public class MediaViewerActivity extends BaseActivity implements
 
     @Override
     public boolean onError(MediaPlayer mp, int what, int extra) {
+        mPlayer = null;
         if (mUrlIndex + 1 < mUrls.length) {
             mUrlIndex++;
             play();
@@ -248,6 +277,11 @@ public class MediaViewerActivity extends BaseActivity implements
 
     @Override
     protected void onDestroy() {
+        mResolving.dispose();
+        mPlayer = null;
+        // Closed another way (Up, the account gone) with the controls shown: they aren't left
+        // on the screen
+        if (mController != null) mController.hide();
         mVideoView.stopPlayback();
         super.onDestroy();
     }

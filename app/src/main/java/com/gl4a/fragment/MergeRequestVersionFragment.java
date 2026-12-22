@@ -5,7 +5,6 @@ import android.text.SpannableStringBuilder;
 import android.view.View;
 import android.widget.TextView;
 
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
 import com.gl4a.gitlab.model.GitLabCommit;
@@ -134,7 +133,7 @@ public class MergeRequestVersionFragment extends CommitFragment {
             if (sha == null) continue;
             text.append('\n');
             int start = text.length();
-            text.append(commit.shortId != null ? commit.shortId : sha.substring(0, 8));
+            text.append(com.gl4a.utils.CommitIds.shortId(commit.shortId, sha));
             if (commitBase != null) {
                 text.setSpan(new LinkSpan(commitBase + sha), start, text.length(), 0);
             }

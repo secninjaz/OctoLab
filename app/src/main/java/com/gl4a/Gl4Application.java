@@ -33,7 +33,6 @@ public class Gl4Application extends Application implements
     private com.gl4a.utils.SecureTokenStore mTokenStore;
 
     private static final int THEME_DARK = 0;
-    private static final int THEME_LIGHT = 1;
     private static final int THEME_SYSTEM = 2;
 
     // Pre-GitLab-port name, still the live file on upgrading installs. migrateLegacyPrefsIfNeeded()
@@ -74,6 +73,14 @@ public class Gl4Application extends Application implements
         mTokenStore = new com.gl4a.utils.SecureTokenStore(this);
         for (String login : getAllLogins()) {
             mTokenStore.migrateIfNeeded(prefs, login);
+            // Custom headers kept before they had a server are for the account's own (#381)
+            mTokenStore.bindCustomHeaders(login, getInstanceUrlForLogin(login));
+        }
+        // Custom headers of a sign-in that never finished aren't kept (#381), unless an OAuth
+        // sign-in is still in the browser: its answer may restart the app, and its code
+        // exchange needs them. Nothing is written when there's nothing to forget
+        if (mTokenStore.hasPendingSignInHeaders() && !com.gl4a.utils.OAuthLogin.isPending(this)) {
+            mTokenStore.putSignInHeaders(null, null);
         }
 
         prefs.registerOnSharedPreferenceChangeListener(this);
@@ -261,6 +268,10 @@ public class Gl4Application extends Application implements
         // This account's per-account server slot
         String currentUrl = instanceUrl;
         mTokenStore.putToken(login, token, tokenType);
+        // The custom headers entered at this sign-in become the account's (#381); signing in
+        // again without entering any keeps the ones it has
+        mTokenStore.adoptSignInHeaders(login, instanceUrl);
+        cacheCustomHeaders(login, instanceUrl);
         prefs.edit()
                 .putString(KEY_INSTANCE_URL, currentUrl)
                 .putString(KEY_ACTIVE_LOGIN, login)
@@ -320,20 +331,6 @@ public class Gl4Application extends Application implements
         return getPrefs().getString(KEY_PREFIX_USERNAME + login, login);
     }
 
-
-    public String getAuthTokenType() {
-        String login = getAuthLogin();
-        if (login == null) return TOKEN_TYPE_PAT;
-        String type = mTokenStore.getTokenType(login);
-        // If no type stored, sniff: OAuth2 tokens are longer (40+ chars), PATs have glpat- prefix
-        if (type == null) {
-            String token = mTokenStore.getToken(login);
-            type = (token != null && (token.startsWith("glpat-") || token.startsWith("glgat-")
-                    || token.startsWith("gldt-") || token.startsWith("glsoat-")))
-                    ? TOKEN_TYPE_PAT : TOKEN_TYPE_OAUTH;
-        }
-        return type;
-    }
 
     public GitLabUser getCurrentAccountInfoForAvatar() {
         String login = getAuthLogin();
@@ -399,9 +396,12 @@ public class Gl4Application extends Application implements
         if (TOKEN_TYPE_OAUTH.equals(mTokenStore.getTokenType(login))
                 && mTokenStore.getRefreshToken(login) != null) {
             com.gl4a.utils.AccountAuth.revokeInBackground(getInstanceUrlForLogin(login),
-                    mTokenStore.getToken(login), mTokenStore.getRefreshToken(login));
+                    mTokenStore.getToken(login), mTokenStore.getRefreshToken(login),
+                    mTokenStore.getCustomHeaders(login, getInstanceUrlForLogin(login)));
         }
         mTokenStore.removeToken(login);
+        // Its custom headers went with it (#381)
+        cacheCustomHeaders(login);
         // Its participating notifications go with it (#280)
         com.gl4a.utils.ParticipatingInbox.get(this).deleteAccount(login);
         // ...and the git authors' accounts it learnt (#322)
@@ -496,6 +496,59 @@ public class Gl4Application extends Application implements
             long expiresAt) {
         mTokenStore.putOAuthTokens(login, accessToken, TOKEN_TYPE_OAUTH, refreshToken,
                 expiresAt);
+    }
+
+    /** {@code login}'s custom headers (#381), secrets like its token; none if it has none. */
+    public com.gl4a.utils.CustomHeaders getCustomHeadersForLogin(String login) {
+        if (login == null) return com.gl4a.utils.CustomHeaders.EMPTY;
+        // Read and checked once per account, not for every request (proceedAsAccount)
+        com.gl4a.utils.CustomHeaders headers = mCustomHeaders.get(login);
+        if (headers == null) {
+            headers = mTokenStore.getCustomHeaders(login, getInstanceUrlForLogin(login));
+            // Only if nothing was written meanwhile: a read begun before a change never
+            // replaces the new headers with the old ones
+            com.gl4a.utils.CustomHeaders written = mCustomHeaders.putIfAbsent(login, headers);
+            if (written != null) headers = written;
+        }
+        return headers;
+    }
+
+    /** Keeps {@code login}'s headers as just written, after the store was (#381). */
+    private void cacheCustomHeaders(String login) {
+        cacheCustomHeaders(login, getInstanceUrlForLogin(login));
+    }
+
+    /** {@link #cacheCustomHeaders(String)}, for the account on {@code server} (#381). */
+    private void cacheCustomHeaders(String login, String server) {
+        mCustomHeaders.put(login, mTokenStore.getCustomHeaders(login, server));
+    }
+
+    // Each account's custom headers as last read (#381); replaced whenever they're written
+    private final java.util.concurrent.ConcurrentHashMap<String, com.gl4a.utils.CustomHeaders>
+            mCustomHeaders = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Changes {@code login}'s custom headers (#381); none removes them. Every request reads
+     * them when it's sent, so the next one already goes with the new ones.
+     */
+    public void setCustomHeadersForLogin(String login, com.gl4a.utils.CustomHeaders headers) {
+        mTokenStore.putCustomHeaders(login, getInstanceUrlForLogin(login), headers);
+        cacheCustomHeaders(login);
+    }
+
+    /** The custom headers entered for the sign-in under way, any server: for the log (#381). */
+    public com.gl4a.utils.CustomHeaders getPendingSignInHeaders() {
+        return mTokenStore.getPendingSignInHeaders();
+    }
+
+    /** The custom headers entered for a sign-in on {@code server}, if any (#381). */
+    public com.gl4a.utils.CustomHeaders getSignInHeaders(String server) {
+        return mTokenStore.getSignInHeaders(server);
+    }
+
+    /** Keeps the custom headers entered for a sign-in on {@code server}; none clears (#381). */
+    public void setSignInHeaders(String server, com.gl4a.utils.CustomHeaders headers) {
+        mTokenStore.putSignInHeaders(server, headers);
     }
 
     public String getTokenTypeForLogin(String login) {

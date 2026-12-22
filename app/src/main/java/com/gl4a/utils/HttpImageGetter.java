@@ -255,6 +255,8 @@ public class HttpImageGetter {
         boolean mStoredHtmlPending;
         // Where its rendering is kept for when the screen is made again (#366)
         String mRenderedKey;
+        // Where the text it shows last came from (FROM_*), for the debug log only (#376)
+        String mShownFrom;
         private ImageGetterAsyncTask mTask;
         private boolean mHasStartedImageLoad;
         private boolean mResumed = true;
@@ -290,11 +292,11 @@ public class HttpImageGetter {
                 mHasStartedImageLoad = true;
             }
         }
-        void encodeAndLoadImages(Context context, String html) {
-            applyEncodedAndLoadImages(HtmlUtils.encode(context, html, this));
-        }
 
-        /** Like {@link #encodeAndLoadImages}, for text already converted off the main thread. */
+        /**
+         * Shows text already converted off the main thread (HtmlUtils.encode) and loads its
+         * images.
+         */
         void applyEncodedAndLoadImages(CharSequence encoded) {
             if (encoded == null) return;
             if (mTask != null) {
@@ -724,6 +726,38 @@ public class HttpImageGetter {
         findOrCreateInfo(id).bind(view, html);
     }
 
+    // Where a note's shown text came from, for the debug log (#376)
+    static final String FROM_STORED = "stored HTML";
+    static final String FROM_KEPT = "kept rendering";
+    static final String FROM_FRESH = "fresh render";
+    static final String FROM_LOCAL = "app rendering";
+    /** No rendering applied yet: it's on its way (the spinner, or the moment before). */
+    static final String FROM_NONE = "not rendered";
+    /** GitLab's rendering couldn't be had, and nothing formatted is shown. */
+    static final String FROM_FAILED = "render failed";
+
+    /**
+     * A rendering given up on (failed, or all attempts used): said so for the debug log
+     * (#376), unless the note already shows an earlier one. The app's own rendering, if it
+     * comes next, says so in turn.
+     */
+    private static void gaveUp(ObjectInfo info) {
+        if (info.mHtml == null && info.mServerHtml == null) {
+            info.mShownFrom = FROM_FAILED;
+        }
+    }
+
+    /**
+     * Where the text shown for {@code id} last came from: GitLab's stored HTML, a kept
+     * rendering, a fresh render or the app's own; {@link #FROM_NONE} before any, and
+     * {@link #FROM_FAILED} once given up with nothing shown. For the debug
+     * log only (#376).
+     */
+    public String shownFrom(Object id) {
+        ObjectInfo info = mObjectInfos.get(id);
+        return info != null && info.mShownFrom != null ? info.mShownFrom : FROM_NONE;
+    }
+
     public void bindMarkdown(final TextView view, final String markdown, final Object id) {
         bindMarkdown(view, markdown, id, null);
     }
@@ -824,6 +858,7 @@ public class HttpImageGetter {
                 && !mMarkdownApiInProgress.contains(id)) {
             // GitLab couldn't format it, every time: the app's own rendering instead, made off
             // the main thread (a long note's blocked it, #186)
+            gaveUp(info);
             showLoading(view);
             showLocalRendering(info, markdown);
             return;
@@ -908,6 +943,7 @@ public class HttpImageGetter {
             CharSequence encoded = HtmlUtils.encode(mContext, kept.html, info);
             if (!android.text.TextUtils.isEmpty(encoded)) {
                 info.mServerRendered = true;
+                info.mShownFrom = FROM_KEPT;
                 info.applyEncodedAndLoadImages(encoded);
                 storedHtmlWins(info, kept.storedHtml != null, id, true);
                 return true;
@@ -926,7 +962,7 @@ public class HttpImageGetter {
         if (server() == null) return io.reactivex.Single.just(false);
         mMarkdownApiInProgress.add(id);
         return applyServerHtml(info, io.reactivex.Single.just(kept.html), id, false,
-                server(), kept.storedHtml != null)
+                server(), kept.storedHtml != null, FROM_KEPT)
                 // On the main thread, as applyServerHtml ends there
                 .flatMap(applied -> applied || mDestroyed
                         ? io.reactivex.Single.just(applied)
@@ -992,12 +1028,14 @@ public class HttpImageGetter {
                     }
                     // Its images stay placeholders: their addresses may be relative, which
                     // only GitLab's rendering resolves
+                    info.mShownFrom = FROM_LOCAL;
                     info.applyEncoded(encoded);
                 }, error -> {
                     Log.w(Gl4Application.LOG_TAG, "Local markdown rendering failed", error);
                     if (mDestroyed || info.mHtml != null || info.mServerHtml != null) {
                         return;
                     }
+                    info.mShownFrom = FROM_LOCAL;
                     for (TextView view : info.views()) {
                         hideLoading(view);
                         view.setText(markdown);
@@ -1135,6 +1173,7 @@ public class HttpImageGetter {
                 // On the main thread, as applyServerHtml ends there
                 .doOnSuccess(applied -> {
                     if (!applied) {
+                        gaveUp(info);
                         showLocalRendering(info, markdown);
                     }
                 });
@@ -1149,6 +1188,14 @@ public class HttpImageGetter {
     private io.reactivex.Single<Boolean> applyServerHtml(ObjectInfo info,
             io.reactivex.Single<String> rawHtmlSingle, Object id, boolean embedImages,
             String instanceUrl, boolean stored) {
+        return applyServerHtml(info, rawHtmlSingle, id, embedImages, instanceUrl, stored,
+                stored ? FROM_STORED : FROM_FRESH);
+    }
+
+    /** {@link #applyServerHtml}, {@code from} saying where the HTML came from (#376). */
+    private io.reactivex.Single<Boolean> applyServerHtml(ObjectInfo info,
+            io.reactivex.Single<String> rawHtmlSingle, Object id, boolean embedImages,
+            String instanceUrl, boolean stored, String from) {
         return rawHtmlSingle
                 .map(rawHtml -> {
                     // Runs on IO thread — safe to do blocking image fetches here.
@@ -1213,6 +1260,7 @@ public class HttpImageGetter {
                         return false;
                     }
                     info.mServerRendered = true;
+                    info.mShownFrom = from;
                     // Kept, to show at once as it is now when the screen is made again (#366)
                     if (info.mRenderedKey != null
                             && html.length() <= MAX_KEPT_RENDERING_CHARS) {
@@ -1263,6 +1311,7 @@ public class HttpImageGetter {
                     Log.w(Gl4Application.LOG_TAG, "Markdown rendering failed for note " + id,
                             error);
                     mMarkdownApiInProgress.remove(id);
+                    gaveUp(info);
                     return false;
                 })
                 // Pre-rendering is cancelled on reload; let a later bind render the note
@@ -1712,7 +1761,7 @@ public class HttpImageGetter {
     private Drawable loadVideoThumbnail(String videoUrl) {
         Bitmap frame;
         try {
-            frame = mDestroyed ? null : VideoFrames.firstFrame(mClient, videoUrl,
+            frame = mDestroyed ? null : VideoFrames.firstFrame(mClient, mAccount, videoUrl,
                     VideoFrames.frameWidth());
         } catch (java.io.IOException e) {
             // No answer: the plain tile, as before

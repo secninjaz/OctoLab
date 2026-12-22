@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
-import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -19,7 +18,6 @@ import com.gl4a.BaseActivity;
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
 import com.gl4a.gitlab.model.GitLabGroup;
-import com.gl4a.gitlab.model.GitLabProject;
 import com.gl4a.gitlab.service.GitLabGroupService;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;
@@ -29,10 +27,8 @@ import com.gl4a.utils.UiUtils;
 import com.gl4a.widget.GroupTree;
 import com.gl4a.widget.SwipeRefreshLayout;
 
-import java.util.ArrayList;
 import java.util.List;
 
-import io.reactivex.Single;
 
 /**
  * Group overview (#103): name, path, description, links to the group's projects and members,
@@ -48,7 +44,6 @@ public class GroupActivity extends BaseActivity implements
 
     private static final int ID_LOADER_GROUP = 0;
     private static final int ID_LOADER_SUBGROUPS = 1;
-    private static final int TREE_PAGE_SIZE = 100;
 
     private String mGroupPath;
     private GitLabGroup mGroup;

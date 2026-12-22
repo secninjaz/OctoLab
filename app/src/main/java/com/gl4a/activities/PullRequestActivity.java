@@ -16,7 +16,6 @@
 package com.gl4a.activities;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -50,7 +49,6 @@ import com.gl4a.utils.UiUtils;
 import com.gl4a.widget.BottomSheetCompatibleScrollingViewBehavior;
 import com.gl4a.widget.IssueStateTrackingFloatingActionButton;
 import com.google.android.material.appbar.AppBarLayout;
-import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.HashMap;
 import java.util.Locale;
@@ -61,10 +59,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.view.ContextThemeWrapper;
-import androidx.coordinatorlayout.widget.CoordinatorLayout;
-import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.Fragment;
 import io.reactivex.Single;
 import io.reactivex.schedulers.Schedulers;
@@ -90,6 +85,11 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
     public static final int PAGE_CONVERSATION = 0;
     public static final int PAGE_COMMITS = 1;
     public static final int PAGE_FILES = 2;
+    /**
+     * GitLab web's Pipelines tab (#390), after the others, so the tabs' positions links open
+     * stay as they were; only where the user may see the project's pipelines.
+     */
+    public static final int PAGE_PIPELINES = 3;
 
     private final ActivityResultLauncher<Intent> mEditIssueLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -105,6 +105,8 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
     private int mInitialPage;
     private IntentUtils.InitialCommentMarker mInitialComment;
     private Boolean mIsCollaborator;
+    /** Whether the Pipelines tab is there (#390): CI/CD on and the role may see pipelines. */
+    private boolean mCanSeePipelines;
 
     private GitLabMergeRequest mMergeRequest;
     private PullRequestConversationFragment mConversationFragment;
@@ -124,6 +126,10 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
 
     private static final int[] TITLES = new int[]{
             R.string.pull_request_conversation, R.string.commits, R.string.pull_request_files
+    };
+    private static final int[] TITLES_WITH_PIPELINES = new int[]{
+            R.string.pull_request_conversation, R.string.commits, R.string.pull_request_files,
+            R.string.mr_pipelines_tab
     };
 
     @Override
@@ -207,8 +213,10 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
         if (mMergeRequest == null || mMergeRequest.htmlUrl() == null) return null;
         String project = mRepoOwner != null && mRepoName != null
                 ? mRepoOwner + "/" + mRepoName : "";
+        // With its author, for their picture in the bookmark list, at no request (#379)
         return com.gl4a.utils.BookmarkActions.Target.mergeRequest(mMergeRequest.htmlUrl(),
-                mMergeRequest.title(), project, mMergeRequest.number());
+                mMergeRequest.title(), project, mMergeRequest.number())
+                .withAuthor(mMergeRequest.user());
     }
 
     @Override
@@ -225,7 +233,8 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
             GitLabMergeRequest mergeRequest = mMergeRequest;
             if (com.gl4a.utils.Subscriptions.onMenuItemSelected(this, item,
                     mergeRequest.projectId, mergeRequest.number(), true, mergeRequest.subscribed,
-                    "MR !" + mergeRequest.number(), subscribed -> {
+                    "MR " + com.gl4a.utils.TargetTypes.mergeRequestReference(
+                            mergeRequest.number()), subscribed -> {
                         mergeRequest.subscribed = subscribed;
                         supportInvalidateOptionsMenu();
                     })) {
@@ -286,7 +295,8 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
 
     @Override
     protected int[] getTabTitleResIds() {
-        return mMergeRequest != null && mIsCollaborator != null ? TITLES : null;
+        if (mMergeRequest == null || mIsCollaborator == null) return null;
+        return mCanSeePipelines ? TITLES_WITH_PIPELINES : TITLES;
     }
 
     @Override
@@ -309,12 +319,36 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
         } else if (position == PAGE_FILES) {
             return PullRequestFilesFragment.newInstance(mRepoOwner, mRepoName,
                     mMergeRequestNumber, mMergeRequest.sha);
+        } else if (position == PAGE_PIPELINES) {
+            // The shared paged pipelines list, as a project's, by the merge request's project's
+            // path (#390)
+            return com.gl4a.fragment.PipelineListFragment.newMergeRequestInstance(
+                    mRepoOwner + "/" + mRepoName, mMergeRequestNumber);
         } else {
             Fragment f = PullRequestConversationFragment.newInstance(mMergeRequest,
                     mRepoOwner, mRepoName, null, mIsCollaborator, mInitialComment);
             mInitialComment = null;
             return f;
         }
+    }
+
+    /**
+     * The stored HTML of the comments on {@code path}'s lines that the Overview has loaded, to
+     * hand to the diff viewer from the Changes tab (#392); empty when it hasn't.
+     */
+    public java.util.HashMap<Long, String> storedHtmlOfDiffNotes(String path) {
+        return mConversationFragment != null
+                ? mConversationFragment.storedHtmlOfDiffNotes(path)
+                : new java.util.HashMap<>();
+    }
+
+    /**
+     * The comments on the merge request's lines that the Overview has loaded, all of them,
+     * for the Changes tab (#392); null when it hasn't.
+     */
+    @Nullable
+    public java.util.List<com.gl4a.gitlab.model.GitLabComment> loadedDiffNotes() {
+        return mConversationFragment != null ? mConversationFragment.loadedDiffNotes() : null;
     }
 
     @Override
@@ -516,11 +550,27 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
         String projectPath = mRepoOwner + "%2F" + mRepoName;
         // Use project path as encoded ID (GitLab supports this)
         // We call a helper that looks up the project first, then fetches the MR.
-        SingleFactory.getMergeRequest(mRepoOwner, mRepoName, mMergeRequestNumber, force)
+        Single<GitLabMergeRequest> mergeRequestSingle =
+                SingleFactory.getMergeRequest(mRepoOwner, mRepoName, mMergeRequestNumber, force);
+        // Whether there's a Pipelines tab (#390), from the project the page has just looked up
+        // (ProjectLookup keeps it, so no request of its own): CI/CD on and a role that may see
+        // pipelines (ProjectAccess)
+        Single<Boolean> canSeePipelinesSingle = com.gl4a.utils.ProjectLookup
+                .byPath(android.net.Uri.encode(mRepoOwner + "/" + mRepoName), false)
+                .map(r -> com.gl4a.utils.ProjectAccess.canSeePipelines(
+                        r.isSuccessful() ? r.body() : null))
+                // Without the project's answer, as the other rules: shown, GitLab decides
+                .onErrorReturnItem(true)
+                .subscribeOn(Schedulers.io());
+
+        mergeRequestSingle
                 .subscribeOn(Schedulers.io())
                 .zipWith(isCollaboratorSingle, Pair::create)
+                .zipWith(canSeePipelinesSingle, Pair::create)
                 .compose(makeLoaderSingle(0, force))
-                .subscribe(result -> {
+                .subscribe(both -> {
+                    Pair<GitLabMergeRequest, Boolean> result = both.first;
+                    mCanSeePipelines = both.second;
                     mMergeRequest = result.first;
                     mIsCollaborator = result.second;
                     useCurrentProjectPath(mMergeRequest.webUrl);
@@ -532,7 +582,7 @@ public static Intent makeIntent(Context context, String repoOwner, String repoNa
                     updateFabVisibility();
                     supportInvalidateOptionsMenu();
 
-                    if (mInitialPage >= 0 && mInitialPage < TITLES.length) {
+                    if (mInitialPage >= 0 && mInitialPage < getTabTitleResIds().length) {
                         selectInitialPage(mInitialPage);
                         mInitialPage = -1;
                     }

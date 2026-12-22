@@ -28,4 +28,14 @@ public interface GitLabReleaseService {
             @Path("tagName") String tagName,
             @Query("include_html_description") boolean includeHtmlDescription
     );
+
+    /**
+     * A tag's signature (#398): 404 when it isn't signed. Read generically (TagSignatures):
+     * documented for X.509 today.
+     */
+    @GET("projects/{id}/repository/tags/{tag}/signature")
+    Single<Response<java.util.Map<String, Object>>> getTagSignature(
+            @Path("id") long projectId,
+            @Path("tag") String tag
+    );
 }

@@ -70,12 +70,58 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
             holder.tvComments.setVisibility(View.GONE);
         }
 
-        // GitLab's pipeline status, in a project's merge request list (#351)
+        bindPipelineStatus(holder, issue);
+    }
+
+    /**
+     * GitLab's pipeline status, in a project's merge request list (#351), a milestone's (#382)
+     * and the lists that span projects (#372): the icon where GitLab gave one; in a list that
+     * spans projects, its place kept while it's asked (GitLabIssue.pipelinePending), so the
+     * row doesn't move when it comes, and kept after it with no icon when the answer has no
+     * pipeline, was refused or failed (GitLabIssue.pipelinePlaceKept); else none.
+     */
+    static void bindPipelineStatus(ViewHolder holder, GitLabIssue issue) {
         if (issue.pipelineStatus != null) {
             holder.ivPipelineStatus.setVisibility(View.VISIBLE);
             CiStatus.bindIcon(holder.ivPipelineStatus, issue.pipelineStatus);
+        } else if (issue.pipelinePending || issue.pipelinePlaceKept) {
+            // Its place only: nothing of another row's status left in the reused view
+            holder.ivPipelineStatus.setImageDrawable(null);
+            holder.ivPipelineStatus.setContentDescription(null);
+            holder.ivPipelineStatus.setVisibility(View.INVISIBLE);
         } else {
             holder.ivPipelineStatus.setVisibility(View.GONE);
+        }
+    }
+
+    /** Asks a row to bind only its pipeline's status again (#372). */
+    static final Object PAYLOAD_PIPELINE = new Object();
+
+    @Override
+    public void onBindViewHolder(RecyclerView.ViewHolder holder, int position,
+            java.util.List<Object> payloads) {
+        if (holder instanceof ViewHolder && payloads.contains(PAYLOAD_PIPELINE)) {
+            bindPipelineStatus((ViewHolder) holder, getItemFromAdapterPosition(position));
+            return;
+        }
+        super.onBindViewHolder(holder, position, payloads);
+    }
+
+    /**
+     * These rows' pipeline statuses came after they were shown (MergeRequestListPipelines,
+     * #372): only their status icons are bound again, in the rows as they are, in this list
+     * or a list that shows these rows with IssueAdapter's (Search's).
+     */
+    public static void pipelineStatusesFound(RootAdapter<?, ?> adapter,
+            java.util.Collection<GitLabIssue> rows) {
+        for (GitLabIssue row : rows) {
+            for (int i = 0; i < adapter.getCount(); i++) {
+                if (adapter.getItem(i) == row) {
+                    adapter.notifyItemChanged(adapter.getAdapterPositionForIndex(i),
+                            PAYLOAD_PIPELINE);
+                    break;
+                }
+            }
         }
     }
 
@@ -133,7 +179,7 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
      * The milestone icon's shape fills 64% of its box (GitLab's 16 units with a margin, in
      * 20), the due icon's 83% (20 in 24): drawn this much larger, they look the same size.
      */
-    private static final float MILESTONE_ICON_SCALE = 0.83f / 0.64f;
+    private static final float MILESTONE_ICON_SCALE = CenteredIconSpan.BOXED_ICON_SCALE;
 
     @androidx.annotation.Nullable
     private CenteredIconSpan milestoneIcon() {
@@ -152,19 +198,15 @@ public class IssueAdapter extends RootAdapter<GitLabIssue, IssueAdapter.ViewHold
         return mDueIcon != null ? new CenteredIconSpan(mDueIcon) : null;
     }
 
-    /** " · ", the icon centred on the text, and the value; nothing without a value. */
+    /**
+     * " · ", the icon centred on the text, and the value; nothing without a value. The
+     * shared helper's (#393); the line always starts with the number here, so " · " comes
+     * first, as before.
+     */
     private static boolean appendIconValue(SpannableStringBuilder line,
             @androidx.annotation.Nullable CenteredIconSpan icon,
             @androidx.annotation.Nullable String value) {
-        if (TextUtils.isEmpty(value)) return false;
-        line.append(" \u00b7 ");
-        if (icon != null) {
-            int at = line.length();
-            line.append("\u2009 ");
-            line.setSpan(icon, at, at + 1, 0);
-        }
-        line.append(value);
-        return true;
+        return CenteredIconSpan.appendIconValue(line, icon, value);
     }
 
     @Override

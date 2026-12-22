@@ -139,6 +139,11 @@ public final class TargetTypes {
         return "#";
     }
 
+    /** A merge request's reference as GitLab writes it: "!12". */
+    public static String mergeRequestReference(long iid) {
+        return referencePrefix(MERGE_REQUEST) + iid;
+    }
+
     /** "AlertManagement::Alert" → "alert", "KeyResult" → "key result": the last part, in words. */
     static String words(String type) {
         String last = type.substring(type.lastIndexOf(':') + 1);

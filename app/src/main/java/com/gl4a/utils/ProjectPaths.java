@@ -3,7 +3,6 @@ package com.gl4a.utils;
 import androidx.annotation.Nullable;
 import androidx.collection.LruCache;
 
-import com.gl4a.Gl4Application;
 import com.gl4a.gitlab.model.GitLabProject;
 
 /**

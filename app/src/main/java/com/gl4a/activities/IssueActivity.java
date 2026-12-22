@@ -39,7 +39,6 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 
-import android.util.Pair;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -273,8 +272,9 @@ public class IssueActivity extends BaseActivity implements
         if (mIssue == null || mIssue.htmlUrl() == null) return null;
         String project = mRepoOwner != null && mRepoName != null
                 ? mRepoOwner + "/" + mRepoName : "";
+        // With its author, for their picture in the bookmark list, at no request (#379)
         return com.gl4a.utils.BookmarkActions.Target.issue(mIssue.htmlUrl(), mIssue.title(),
-                project, mIssueNumber);
+                project, mIssueNumber).withAuthor(mIssue.user());
     }
 
     @Override

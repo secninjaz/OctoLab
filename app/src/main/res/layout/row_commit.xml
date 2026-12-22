@@ -10,8 +10,8 @@
 
     <com.gl4a.widget.FixedSizeImageView
         android:id="@+id/iv_gravatar"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="@dimen/list_avatar_size"
+        android:layout_height="@dimen/list_avatar_size"
         android:layout_marginRight="16dp"
         android:layout_marginTop="8dp"
         android:background="?attr/selectableItemBackgroundBorderless"
@@ -37,6 +37,7 @@
 
         <TextView
             android:id="@+id/tv_comments"
+            style="@style/RowText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:drawableLeft="@drawable/comments"
@@ -55,6 +56,7 @@
 
         <TextView
             android:id="@+id/tv_extra"
+            style="@style/RowText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -67,6 +69,7 @@
 
         <TextView
             android:id="@+id/tv_timestamp"
+            style="@style/RowText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginLeft="16dp"
@@ -87,15 +90,79 @@
         android:maxLines="2"
         tools:text="Commit title" />
 
+    <!-- Anchored on its left only: anchored on both sides, RelativeLayout stretched it to the
+         right column and left the tags after it no width (#398). The commit icon and short
+         ID, the shared row element (RowMeta), as the release rows': the row's narrower text,
+         the ID itself fixed-width at full width (#379, #398) -->
     <TextView
         android:id="@+id/tv_sha"
+        style="@style/RowText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignWithParentIfMissing="true"
         android:layout_below="@id/tv_desc"
-        android:layout_toLeftOf="@id/info"
         android:layout_toRightOf="@id/iv_gravatar"
+        android:maxLines="1"
         android:textAppearance="?android:attr/textAppearanceSmall"
-        tools:text="ad65d46d38d" />
+        tools:text="ad65d46d" />
+
+    <!-- GitLab's signature badge, Unverified (#398), after the short ID, at the line's
+         height, so the row's height never changes when it comes after the row; gone for a
+         commit that isn't signed, and for a Verified one, drawn on the short ID itself
+         (RowMeta), the tags then after the short ID as before (a gone anchor passes on to
+         its own) -->
+    <TextView
+        android:id="@+id/tv_signature"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignBottom="@id/tv_sha"
+        android:layout_alignTop="@id/tv_sha"
+        android:layout_marginLeft="8dp"
+        android:layout_toRightOf="@id/tv_sha"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:textAppearance="@style/TextAppearance.VerySmall"
+        android:visibility="gone"
+        tools:text="Verified"
+        tools:visibility="visible" />
+
+    <!-- The commit's tags, as GitLab web's commit rows (#398): " · ", the tag icon and one
+         tag's name, or "N tags", the shared row element (RowMeta), as the release rows';
+         after the short ID, ending before the pipeline icon's place; the line's height, so
+         nothing moves when they come after the row; between the short ID and the right
+         column, so a long name is cut short, never pushing it; gone without tags -->
+    <TextView
+        android:id="@+id/tags"
+        style="@style/RowText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignBottom="@id/tv_sha"
+        android:layout_alignTop="@id/tv_sha"
+        android:layout_marginRight="22dp"
+        android:layout_toLeftOf="@id/info"
+        android:layout_toRightOf="@id/tv_signature"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:singleLine="true"
+        android:textAppearance="?android:attr/textAppearanceSmall"
+        android:visibility="gone"
+        tools:text=" · v1.6.7"
+        tools:visibility="visible" />
+
+    <!-- The commit's newest pipeline's status (#398), as GitLab web's commit rows, at the merge
+         request rows' size (#351), opening the pipeline. On the SHA's line at the right, and
+         nothing else is laid out against it, so when it appears after the row is shown no
+         other text moves -->
+    <ImageView
+        android:id="@+id/iv_pipeline_status"
+        android:layout_width="14dp"
+        android:layout_height="wrap_content"
+        android:layout_alignBottom="@id/tv_sha"
+        android:layout_alignTop="@id/tv_sha"
+        android:layout_toLeftOf="@id/info"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:scaleType="fitCenter"
+        android:visibility="gone"
+        tools:visibility="visible" />
 
 </RelativeLayout>

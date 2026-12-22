@@ -6,6 +6,7 @@ import okhttp3.HttpUrl;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -136,5 +137,27 @@ public class DebugLoggingInterceptorTest {
                 answer(200).cacheResponse(answer(200).build()).build()));
         // Neither (an answer the app made itself)
         assertEquals("", DebugLoggingInterceptor.storeNote(answer(504).build()));
+    }
+
+    /**
+     * The GraphQL errors check the interceptor runs on a 200 answer (#389): it reads the answer
+     * again only for GitLab's "errors" key, never for a commit message saying "error".
+     */
+    @Test
+    public void errorsCheck_onTheErrorsKeyOnly() {
+        String refused = "{\"errors\":[{\"message\":\"Too many requests\"}]}";
+        assertTrue(GraphQLErrors.mayHaveErrors(refused));
+        assertEquals("Too many requests", GraphQLErrors.errors(refused));
+        // In a mutation's payload, with spaces as some servers send it
+        String payload = "{\"data\": {\"awardEmojiAdd\": {\"errors\" : [\"Not allowed\"]}}}";
+        assertTrue(GraphQLErrors.mayHaveErrors(payload));
+        assertEquals("Not allowed", GraphQLErrors.errors(payload));
+        // Commit messages and titles mentioning errors: not read again
+        String commits = "{\"data\":{\"project\":{\"repository\":{\"commits\":{\"nodes\":["
+                + "{\"title\":\"fix: error handling\",\"message\":\"Handle \\\"errors\\\" and"
+                + " error_count\"}]}}}}}";
+        assertFalse(GraphQLErrors.mayHaveErrors(commits));
+        assertNull(GraphQLErrors.errors(commits));
+        assertFalse(GraphQLErrors.mayHaveErrors(null));
     }
 }

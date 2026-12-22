@@ -286,6 +286,41 @@ test:redaction:
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/'
 
+# Every unit test through Gradle (#389): plain JUnit and Robolectric, the whole test source set.
+# The build jobs' image, SDK setup and cache; no signing key or OAuth secrets needed. Like
+# test:redaction it starts at once, but it isn't allow_failure: a failing test stops the
+# pipeline on purpose, so a release can't go out with one. 30 minutes at most, so a hung
+# test fails the job rather than holding the pipeline.
+test:unit:
+  image: eclipse-temurin:21-jdk-jammy
+  stage: test
+  tags:
+    - docker
+  needs: []
+  interruptible: true
+  timeout: 30m
+  before_script:
+    - !reference [.android_sdk_setup, before_script]
+  script:
+    - chmod +x ./gradlew
+    - ./gradlew :app:testCommunityDebugUnitTest --no-daemon
+  # Read only: the build jobs keep writing the shared cache as before
+  cache:
+    key: android-gradle-v1
+    policy: pull
+    paths:
+      - /opt/android-sdk
+      - /root/.gradle/caches
+      - /root/.gradle/wrapper
+  artifacts:
+    when: always
+    reports:
+      junit: app/build/test-results/testCommunityDebugUnitTest/TEST-*.xml
+    expire_in: 1 week
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+
 verify:reproducible:
   stage: security
   image: eclipse-temurin:21-jdk-jammy

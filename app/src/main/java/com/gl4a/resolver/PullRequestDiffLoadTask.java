@@ -1,7 +1,6 @@
 package com.gl4a.resolver;
 
 import com.gl4a.gitlab.model.GitLabDiff;
-import com.gl4a.gitlab.model.GitLabMergeRequest;
 import com.gl4a.gitlab.service.GitLabMergeRequestService;
 
 import android.content.Intent;

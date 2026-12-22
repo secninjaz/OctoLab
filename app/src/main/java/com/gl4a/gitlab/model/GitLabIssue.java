@@ -5,7 +5,6 @@ import android.os.Parcelable;
 
 import com.squareup.moshi.Json;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -47,6 +46,20 @@ public class GitLabIssue implements Parcelable {
      * which Moshi skips) nor in the parcel.
      */
     public transient com.gl4a.utils.CiStatus.Status pipelineStatus;
+    /**
+     * In a merge request list that spans projects (#372, MergeRequestListPipelines): its row
+     * was asked about, and the answer hasn't come yet, so the row keeps the status icon's place.
+     * Both only in memory, as {@link #pipelineStatus}; false in every other list.
+     */
+    public transient boolean pipelineAsked;
+    public transient boolean pipelinePending;
+    /**
+     * In a merge request list that spans projects (#372): the status icon's place stays kept,
+     * also when the answer has no pipeline, was refused or failed, or the server isn't asked,
+     * and the title never wraps again. Only in memory; false in every
+     * other list, where a row without a status has no icon's place, as before.
+     */
+    public transient boolean pipelinePlaceKept;
 
     // GitHub SDK compatible methods
     public long id() { return id; }

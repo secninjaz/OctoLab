@@ -106,6 +106,53 @@ public final class PictureAddresses {
         return match.apiUrl;
     }
 
+    // An upload's API address, after the server's own path: projects or groups, by id or
+    // full path, its secret and file name
+    private static final Pattern API_UPLOAD = Pattern.compile(
+            "/api/v4/(projects|groups)/[^/]+/uploads/([0-9a-fA-F]{10,64})/([^/]+)");
+
+    /**
+     * THE one name of an upload on {@code server}, whichever of its addresses {@code url} is
+     * (#395): the web address in a form {@link #match} knows, or the API address, by the
+     * project's or group's id or full path ({@code /-/project/7/uploads/…},
+     * {@code /group/project/uploads/…}, {@code /api/v4/projects/group%2Fproject/uploads/…}).
+     * An upload there is named by the server, project or group, its secret and its file name:
+     * GitLab makes the secret at random for each upload. So the same video, linked by the
+     * project's path in one place and by its id in another, is one video. Anything else,
+     * and anything not on {@code server} (another site's files are never taken as one):
+     * {@code url} as it is.
+     */
+    public static String uploadIdentity(String url, @Nullable String server) {
+        if (url == null || server == null || !TokenScope.isOnServer(url, server)) return url;
+        HttpUrl parsed = HttpUrl.parse(url);
+        HttpUrl base = HttpUrl.parse(server.trim());
+        if (parsed == null || base == null) return url;
+        String basePath = base.encodedPath();
+        while (basePath.endsWith("/")) basePath = basePath.substring(0, basePath.length() - 1);
+        String path = parsed.encodedPath();
+        if (!path.startsWith(basePath + "/")) return url;
+        String api;
+        if (path.substring(basePath.length()).startsWith("/api/")) {
+            api = path.substring(basePath.length());
+        } else {
+            // A web address: as its API address, if it's an upload's
+            Match match = match(url, server);
+            if (match == null || !(UPLOADS_CAPABILITY.equals(match.capability)
+                    || GROUP_UPLOADS_CAPABILITY.equals(match.capability))) {
+                return url;
+            }
+            HttpUrl apiUrl = HttpUrl.parse(match.apiUrl);
+            if (apiUrl == null) return url;
+            api = apiUrl.encodedPath().substring(basePath.length());
+        }
+        Matcher m = API_UPLOAD.matcher(api);
+        if (!m.matches()) return url;
+        String query = parsed.encodedQuery();
+        return parsed.scheme() + "://" + hostPort(parsed) + basePath + " " + m.group(1)
+                + " upload " + m.group(2).toLowerCase(java.util.Locale.ROOT) + "/"
+                + decodeSegment(m.group(3)) + (query != null ? "?" + query : "");
+    }
+
     /** Whether a GitLab answer's body says there's no such API address at all (old server). */
     public static boolean isMissingRoute(int code, @Nullable String body) {
         return code == 404 && body != null

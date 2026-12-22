@@ -17,7 +17,6 @@ package com.gl4a.fragment;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import androidx.annotation.NonNull;
@@ -47,8 +46,6 @@ import com.gl4a.activities.IssueListActivity;
 import com.gl4a.activities.ReleaseListActivity;
 import com.gl4a.activities.RepositoryActivity;
 import com.gl4a.activities.StargazerListActivity;
-import com.gl4a.activities.UserActivity;
-import com.gl4a.activities.WatcherListActivity;
 import com.gl4a.activities.WikiListActivity;
 import com.gl4a.gitlab.model.GitLabProject;
 import com.gl4a.gitlab.service.GitLabProjectService;
@@ -56,7 +53,6 @@ import com.gl4a.gitlab.service.GitLabRepositoryService;
 import com.gl4a.gitlab.service.GitLabMergeRequestService;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AppFonts;
-import com.gl4a.utils.HtmlUtils;
 import com.gl4a.utils.HttpImageGetter;
 import com.gl4a.utils.IntentUtils;
 import com.gl4a.utils.RxUtils;
@@ -97,6 +93,9 @@ public class RepositoryFragment extends LoadingFragmentBase implements
     private static final String STATE_KEY_IS_README_LOADED = "is_readme_loaded";
 
     private GitLabProject mRepository;
+    // The last commit's pipeline status (#398): one status request, after the row shows
+    private final com.gl4a.utils.CommitPipelines mPipelines =
+            new com.gl4a.utils.CommitPipelines();
     private View mContentView;
     private OverviewRow mWatcherRow;
     private OverviewRow mStarsRow;
@@ -133,6 +132,7 @@ public class RepositoryFragment extends LoadingFragmentBase implements
     @Override
     public void onDestroyView() {
         if (mContentView != null) mContentView.removeCallbacks(mRevealContent);
+        mPipelines.cancel();
         super.onDestroyView();
         mImageGetter.destroy();
         mImageGetter = null;
@@ -140,6 +140,8 @@ public class RepositoryFragment extends LoadingFragmentBase implements
 
     @Override
     public void onRefresh() {
+        // The role may have changed; the status is asked again with the last commit
+        mPipelines.reset();
         if (mReadmeView != null) {
             mReadmeView.setVisibility(View.GONE);
         }
@@ -367,6 +369,14 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         milestonesRow.setClickIntent(com.gl4a.activities.IssueMilestoneListActivity.makeIntent(
                 getActivity(), owner, name, false));
 
+        // Pipelines, only where CI/CD is on and the role may see them (#372), from what
+        // GitLab sent with the project
+        OverviewRow pipelinesRow = mContentView.findViewById(R.id.pipelines_row);
+        pipelinesRow.setVisibility(com.gl4a.utils.ProjectAccess.canSeePipelines(mRepository)
+                ? View.VISIBLE : View.GONE);
+        pipelinesRow.setClickIntent(com.gl4a.activities.PipelineListActivity.makeIntent(
+                getActivity(), owner + "/" + name));
+
         mContentView.findViewById(R.id.readme_card).setVisibility(
                 com.gl4a.utils.ProjectAccess.canReadCode(mRepository) ? View.VISIBLE : View.GONE);
 
@@ -578,7 +588,15 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         long projectId = mRepository.id();
 
         // From the overview when it has it, else GitLab's count of the list as before (#350)
-        overview(force).<Integer>flatMap(overview -> overview.openMergeRequests != null
+        overview(force)
+                // When the tab gets it, for the debug log (#398): no value in the line
+                .doOnSuccess(overview -> {
+                    if (com.gl4a.utils.ProjectOverview.debugTimings()) {
+                        com.gl4a.utils.ProjectOverview.logTiming("About tab: project overview"
+                                + " received (merge requests count, star)");
+                    }
+                })
+                .<Integer>flatMap(overview -> overview.openMergeRequests != null
                 ? Single.just(overview.openMergeRequests)
                 : service.listMergeRequests(projectId, "opened", null, null, null, null, 1, 1,
                         null, null, null, false)
@@ -774,6 +792,11 @@ public class RepositoryFragment extends LoadingFragmentBase implements
                     if (commits.isEmpty()) {
                         throw new java.io.IOException("No commits on " + ref);
                     }
+                    // The page the last commit comes with: its status is asked with the
+                    // Commits tab's first page, the same commits, in one shared request (#398)
+                    mLastCommitPage = commits;
+                    mLastCommitRef = ref;
+                    mLastCommitForce = force;
                     return commits.get(0);
                 })
                 .compose(makeLoaderSingle(ID_LOADER_LAST_COMMIT, true))
@@ -799,8 +822,7 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         avatar.setOnClickListener(v ->
                 com.gl4a.utils.AvatarHandler.openGitAuthorProfile(getActivity(), commit));
         ((TextView) mContentView.findViewById(R.id.tv_last_commit_title)).setText(commit.title);
-        String shortId = commit.shortId != null ? commit.shortId
-                : commit.sha().substring(0, Math.min(8, commit.sha().length()));
+        String shortId = com.gl4a.utils.CommitIds.shortId(commit);
         CharSequence when = StringUtils.formatRelativeTime(getContext(),
                 commit.committedDate != null ? commit.committedDate : commit.createdAt, true);
         TextView meta = mContentView.findViewById(R.id.tv_last_commit_meta);
@@ -818,6 +840,61 @@ public class RepositoryFragment extends LoadingFragmentBase implements
         row.setOnClickListener(v -> startActivity(com.gl4a.activities.CommitActivity.makeIntent(
                 getActivity(), owner, name, commit.sha())));
         row.setVisibility(View.VISIBLE);
+        showLastCommitPipeline(commit);
+    }
+
+    /**
+     * The last commit's newest pipeline's status at the row's end, as GitLab web's last commit
+     * box, opening the pipeline (#398). The row shows at once; the icon appears when GitLab
+     * answers, from the status request the Commits tab's first page shares
+     * (CommitPipelines.fillFirstPage: one request for both, whichever asks first), only where
+     * the role may see pipelines; without one, the row stays as it is.
+     */
+    // The last commit's page, branch and whether it was a refresh, for its status (#398)
+    private java.util.List<com.gl4a.gitlab.model.GitLabCommit> mLastCommitPage;
+    private String mLastCommitRef;
+    private boolean mLastCommitForce;
+
+    private void showLastCommitPipeline(com.gl4a.gitlab.model.GitLabCommit commit) {
+        android.widget.ImageView icon = mContentView.findViewById(R.id.iv_last_commit_pipeline);
+        icon.setVisibility(View.GONE);
+        if (icon.getTag(R.id.iv_last_commit_pipeline) == null) {
+            // A 48dp touch area around the 14dp icon, as the commit rows' (#398)
+            com.gl4a.utils.TouchTargets.atLeastMinimum(icon);
+            icon.setTag(R.id.iv_last_commit_pipeline, Boolean.TRUE);
+        }
+        String project = mRepository.pathWithNamespace;
+        String ref = mLastCommitRef != null ? mLastCommitRef
+                : mRef != null ? mRef : mRepository.defaultBranch();
+        // With the Commits tab's first page when the last commit came with it (the overview):
+        // the same commits, so the two share one status request; else the commit alone
+        java.util.List<com.gl4a.gitlab.model.GitLabCommit> page =
+                mLastCommitPage != null && mLastCommitPage.contains(commit)
+                ? mLastCommitPage : java.util.Collections.singletonList(commit);
+        mPipelines.fillFirstPage(project, ref, page, mLastCommitForce, found -> {
+            if (found.contains(commit)) bindLastCommitPipeline(icon, commit);
+        });
+        mLastCommitForce = false;
+        // Already kept (the Commits tab asked): at once
+        bindLastCommitPipeline(icon, commit);
+    }
+
+    private void bindLastCommitPipeline(android.widget.ImageView icon,
+            com.gl4a.gitlab.model.GitLabCommit commit) {
+        com.gl4a.utils.Pipelines.Summary pipeline = commit.pipeline;
+        if (mContentView == null || !isAdded() || pipeline == null
+                || pipeline.detailedStatus == null) {
+            return;
+        }
+        com.gl4a.utils.CiStatus.bindIcon(icon, pipeline.detailedStatus);
+        icon.setOnClickListener(v -> {
+            String url = com.gl4a.utils.Pipelines.webUrl(pipeline.path);
+            if (url != null && getActivity() != null) {
+                com.gl4a.utils.IntentUtils.openLinkInternallyOrExternally(getActivity(),
+                        android.net.Uri.parse(url));
+            }
+        });
+        icon.setVisibility(View.VISIBLE);
     }
 
     /**

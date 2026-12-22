@@ -32,7 +32,6 @@ import com.gl4a.activities.RepositoryActivity;
 import com.gl4a.adapter.RepositoryAdapter;
 import com.gl4a.adapter.RootAdapter;
 
-import java.util.HashMap;
 
 import io.reactivex.Single;
 import retrofit2.Response;

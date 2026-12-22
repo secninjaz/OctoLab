@@ -8,7 +8,6 @@ import android.database.sqlite.SQLiteOpenHelper;
 import android.os.Handler;
 import android.os.Looper;
 
-import androidx.annotation.Nullable;
 
 import com.gl4a.ServiceFactory;
 import com.gl4a.gitlab.model.GitLabTodo;
@@ -166,22 +165,6 @@ public final class ParticipatingInbox extends SQLiteOpenHelper {
             }
         }
         return counts;
-    }
-
-    public int unreadCount(@Nullable String login) {
-        Integer count = login != null ? unreadCounts().get(login) : null;
-        return count != null ? count : 0;
-    }
-
-    /** Unread entries of every account but {@code login}, by its exact key (#374). */
-    public int unreadCountOthers(@Nullable String login) {
-        int total = 0;
-        for (Map.Entry<String, Integer> e : unreadCounts().entrySet()) {
-            if (login == null || !login.equals(e.getKey())) {
-                total += e.getValue();
-            }
-        }
-        return total;
     }
 
     /** Marks a comment read, by its note ID (the to-do's -id). */

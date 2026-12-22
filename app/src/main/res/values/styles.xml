@@ -56,6 +56,29 @@
         <item name="android:textScaleX">0.92</item>
     </style>
 
+    <!-- Every other text in a list row (author and date lines, numbers, statuses, counts,
+         descriptions…) as narrow as the titles (#379): THE row text style. A row's text views
+         use it as their style and keep their own text appearance; AppFonts.setRowText gives
+         the same to one the layout can't style. Not for fixed-width text (AppFonts.setMonospace
+         and AppFonts.monospaceSpan stay at full width) nor pills -->
+    <style name="RowText">
+        <item name="android:textScaleX">0.92</item>
+    </style>
+
+    <!-- A row's info line under its title ("!47014 on group/project" in work item and merge
+         request rows, a bookmark's "group/project!47014", a pipeline's "#12 · branch · Push"
+         and who and when, a milestone's "group / project"): row text in the small size
+         (#379). In code: AppFonts.setRowInfoText -->
+    <style name="RowInfoText" parent="RowText">
+        <item name="android:textAppearance">?android:attr/textAppearanceSmall</item>
+    </style>
+
+    <!-- A page's text at full width, for a row layout a page shows as its own content (the
+         merge request page's pipeline widget): AppFonts.setPageText (#379) -->
+    <style name="PageText">
+        <item name="android:textScaleX">1.0</item>
+    </style>
+
     <style name="TextAppearance.Header" parent="TextAppearance.AppCompat.Body1">
         <!-- Use theme text primary (dark #1F1E24) — was abc_primary_text_material_dark (white) -->
         <item name="android:textColor">?android:attr/textColorPrimary</item>
@@ -104,6 +127,16 @@
         <item name="android:textAppearance">@style/TextAppearance.ItemTitle</item>
         <!-- As its text appearance's title (#379) -->
         <item name="android:textScaleX">0.92</item>
+    </style>
+
+    <!-- A link of its own, outside text: the sign-in screen's "Create a token on …" (#169)
+         and the signature details' "Learn about signing commits" (#398) -->
+    <style name="TextLink">
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:paddingTop">6dp</item>
+        <item name="android:paddingBottom">6dp</item>
+        <item name="android:textAppearance">?android:attr/textAppearanceSmall</item>
+        <item name="android:textColor">@color/link_text</item>
     </style>
 
     <style name="HeaderLabel">
@@ -250,6 +283,41 @@
         <item name="android:textAppearance">?android:attr/textAppearanceSmall</item>
         <item name="android:textColor">?android:attr/textColorSecondary</item>
         <item name="android:textSize">12sp</item>
+    </style>
+
+    <!-- THE avatar with its type icon in the corner (#288): Activity's and To-dos' rows, and,
+         in proportion to its larger picture, a bookmark's row (#379). The avatar and the
+         badge sit in a container styled AvatarTypeBadge.Container, the badge after the
+         avatar; AvatarTypeBadge.show binds it.
+         On a badge from the theme, in the theme's icon colour: WCAG 3:1 at least (#288). It
+         hangs over the avatar's corner: nothing clips it (clipChildren on the container and
+         the row), and the icon sits fully inside the badge. -->
+    <style name="AvatarTypeBadge">
+        <item name="android:layout_width">@dimen/avatar_type_badge_size</item>
+        <item name="android:layout_height">@dimen/avatar_type_badge_size</item>
+        <item name="android:layout_gravity">end|bottom</item>
+        <item name="android:layout_marginBottom">@dimen/avatar_type_badge_offset</item>
+        <item name="android:layout_marginEnd">@dimen/avatar_type_badge_offset</item>
+        <item name="android:background">@drawable/feed_type_badge</item>
+        <item name="android:padding">@dimen/avatar_type_badge_padding</item>
+        <item name="android:tint">?attr/colorControlNormal</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <!-- A list row's (the bookmark row's, #379): Activity's badge for the list_avatar_size
+         picture, in proportion -->
+    <style name="AvatarTypeBadge.List">
+        <item name="android:layout_width">@dimen/avatar_type_badge_list_size</item>
+        <item name="android:layout_height">@dimen/avatar_type_badge_list_size</item>
+        <item name="android:layout_marginBottom">@dimen/avatar_type_badge_list_offset</item>
+        <item name="android:layout_marginEnd">@dimen/avatar_type_badge_list_offset</item>
+        <item name="android:padding">@dimen/avatar_type_badge_list_padding</item>
+    </style>
+
+    <!-- The avatar and its badge's container: the badge hangs over its corner unclipped -->
+    <style name="AvatarTypeBadge.Container" parent="">
+        <item name="android:clipChildren">false</item>
     </style>
 
     <!-- A milestone chart's choices (Burndown / Burnup, Count / Weight) as small text buttons,

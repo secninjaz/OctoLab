@@ -32,13 +32,14 @@
             android:textStyle="bold"
             tools:text="1.6.5" />
 
+        <!-- The info line under the title, as other lists' (RowInfoText, #379) -->
         <TextView
             android:id="@+id/tv_container"
+            style="@style/RowInfoText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textAppearance="@style/TextAppearance.VerySmall"
             android:textColor="?android:attr/textColorSecondary"
             tools:text="testG / OctoLab" />
 
@@ -51,6 +52,7 @@
 
             <TextView
                 android:id="@+id/tv_dates"
+                style="@style/RowText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginRight="8dp"
@@ -75,6 +77,7 @@
 
         <TextView
             android:id="@+id/tv_counts"
+            style="@style/RowText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"

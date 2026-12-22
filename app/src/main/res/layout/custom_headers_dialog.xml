@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom HTTP headers of an account, or of a sign-in (#381): one "Name: value" per line -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/content_padding">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/custom_headers_summary"
+            android:textAppearance="?android:attr/textAppearanceSmall" />
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/custom_headers_wrapper"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="@string/custom_headers_hint"
+            style="@style/OctoLab.TextInputLayout.OutlinedBox"
+            app:boxStrokeColor="@color/link_text"
+            app:hintTextColor="@color/theme_hint">
+
+            <!-- No textVisiblePassword: on common keyboards it turns Enter into Done, so a
+                 second header line couldn't be typed -->
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/custom_headers"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:gravity="top|start"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textNoSuggestions"
+                android:minLines="3"
+                android:scrollHorizontally="false" />
+
+        </com.google.android.material.textfield.TextInputLayout>
+
+    </LinearLayout>
+
+</ScrollView>

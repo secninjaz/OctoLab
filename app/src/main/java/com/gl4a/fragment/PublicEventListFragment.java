@@ -3,13 +3,11 @@ import com.gl4a.gitlab.service.GitLabUserService;
 import com.gl4a.gitlab.model.GitLabEvent;
 import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.gitlab.model.GitLabPage;
-import com.gl4a.utils.SingleFactory;
 
 import android.os.Bundle;
 
 import com.gl4a.ServiceFactory;
 
-import java.util.List;
 
 import io.reactivex.Single;
 import retrofit2.Response;

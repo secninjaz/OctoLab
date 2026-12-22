@@ -135,6 +135,23 @@ public class LinkHandlingTextView extends AppCompatTextView {
      */
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (mLinkMenuShown && (event.getActionMasked() == MotionEvent.ACTION_UP
+                || event.getActionMasked() == MotionEvent.ACTION_CANCEL)) {
+            // The touch whose long press showed a link's actions (#398) ends as cancelled:
+            // it doesn't also open the link (the movement method opens it on the touch's end),
+            // and the link's press highlight goes
+            mLinkMenuShown = false;
+            CharSequence text = getText();
+            if (text instanceof Spannable) Selection.removeSelection((Spannable) text);
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            try {
+                super.onTouchEvent(cancel);
+            } finally {
+                cancel.recycle();
+            }
+            return true;
+        }
         if (event.getActionMasked() == MotionEvent.ACTION_UP && !isFocused()
                 && isFocusableInTouchMode() && isOnLink(event)) {
             setFocusableInTouchMode(false);
@@ -162,6 +179,11 @@ public class LinkHandlingTextView extends AppCompatTextView {
     // constructor runs, which may already call the methods below (e.g. setText, focus)
     private final TouchScrollGuard mGuard =
             new TouchScrollGuard(this, TouchScrollGuard.APP_TEXT);
+
+    // The touch under way's start, and whether its long press showed a link's actions (#398)
+    private float mDownX;
+    private float mDownY;
+    private boolean mLinkMenuShown;
 
     /**
      * The text, focused by a touch (a long press, a tap), doesn't make the page scroll for that
@@ -215,6 +237,20 @@ public class LinkHandlingTextView extends AppCompatTextView {
             TouchScrollGuard.log(TouchScrollGuard.APP_TEXT + ": long press"
                     + (isFocused() ? " on focused text" : " on unfocused text"));
         }
+        // A long press on a link with long-press actions, e.g. a commit link's "Copy short
+        // ID" / "Copy full ID" (#398, LinkLongPress), shows them instead of selecting text;
+        // elsewhere it selects as before. Only for a touch: the text isn't focused for it, so
+        // it asks no scroll.
+        if (mGuard != null && mGuard.isTouching()
+                && LinkLongPress.showAt(this, mDownX, mDownY)) {
+            mLinkMenuShown = true;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            if (com.gl4a.BuildConfig.DEBUG) {
+                TouchScrollGuard.log(TouchScrollGuard.APP_TEXT
+                        + ": long press on a link, its actions shown");
+            }
+            return true;
+        }
         if (!isFocused() && isTextSelectable() && isFocusableInTouchMode()
                 && mGuard != null && mGuard.isTouching()) {
             requestFocus();
@@ -260,6 +296,12 @@ public class LinkHandlingTextView extends AppCompatTextView {
     public boolean dispatchTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         if (mGuard != null) mGuard.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_DOWN) {
+            // Where a long press would be (#398): a long press needs the finger to stay put
+            mDownX = event.getX();
+            mDownY = event.getY();
+            mLinkMenuShown = false;
+        }
         int startSelection = getSelectionStart();
         int endSelection = getSelectionEnd();
         if (startSelection != endSelection && action == MotionEvent.ACTION_DOWN) {

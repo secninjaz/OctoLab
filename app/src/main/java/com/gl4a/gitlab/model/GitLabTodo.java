@@ -61,7 +61,7 @@ public class GitLabTodo {
      * /groups/…/-/epics/ or /-/work_items/.
      */
     public boolean isEpic() {
-        if ("Epic".equals(targetType)) return true;
+        if (com.gl4a.utils.TargetTypes.isEpic(targetType)) return true;
         // A work item whose type GitLab gives as "EPIC" (#377)
         if (target != null && com.gl4a.utils.WorkItemFeatures.isEpicType(target.type)) {
             return true;
@@ -93,7 +93,7 @@ public class GitLabTodo {
     }
 
     private String shortSha() {
-        return commitSha != null ? commitSha.substring(0, Math.min(8, commitSha.length())) : null;
+        return com.gl4a.utils.CommitIds.shortId(commitSha);
     }
 
     /** "#34", "!3", or a commit's short SHA; null without a number. */

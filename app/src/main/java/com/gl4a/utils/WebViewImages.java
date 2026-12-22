@@ -65,6 +65,8 @@ public final class WebViewImages {
     private static final Map<WebView, Runnable> sPending = new WeakHashMap<>();
     // How often each picture of a web view's page was asked again after a wait
     private static final Map<WebView, Map<String, Integer>> sAttempts = new WeakHashMap<>();
+    // Each web view's page's comment authors whose avatar it couldn't get (#392)
+    private static final Map<WebView, Set<String>> sFailedAvatars = new WeakHashMap<>();
     /** A picture is asked again after a wait this often per page, at most (#378). */
     static final int MAX_ASKING_AGAIN = 3;
 
@@ -108,6 +110,7 @@ public final class WebViewImages {
         synchronized (sWaiting) {
             sWaiting.remove(view);
             sAttempts.remove(view);
+            sFailedAvatars.remove(view);
             pending = sPending.remove(view);
         }
         if (pending != null) view.removeCallbacks(pending);
@@ -123,6 +126,7 @@ public final class WebViewImages {
             sListeners.remove(view);
             sWaiting.remove(view);
             sAttempts.remove(view);
+            sFailedAvatars.remove(view);
             pending = sPending.remove(view);
         }
         if (pending != null) view.removeCallbacks(pending);
@@ -143,6 +147,19 @@ public final class WebViewImages {
         if (AccountScope.isNone(login)) {
             // A screen whose account is gone: nothing is asked, nor by the web view itself
             return empty(403);
+        }
+        if (AvatarHandler.isWebAvatar(url)) {
+            // A comment card's avatar (WebCommentCards, #392): as a row shows it, for this
+            // screen's account, never asked for at its made-up address
+            Set<String> failed;
+            synchronized (sWaiting) {
+                failed = sFailedAvatars.get(view);
+                if (failed == null) {
+                    failed = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+                    sFailedAvatars.put(view, failed);
+                }
+            }
+            return AvatarHandler.webAvatar(view.getContext(), url, login, failed);
         }
         String video = HtmlAddresses.videoOfTile(url);
         if (video != null) {
@@ -187,7 +204,8 @@ public final class WebViewImages {
         try {
             // Kept at the same width whichever way the phone is turned (#378)
             frame = VideoFrames.firstFrame(
-                    ServiceFactory.getImageHttpClient(login), videoUrl, VideoFrames.frameWidth());
+                    ServiceFactory.getImageHttpClient(login), login, videoUrl,
+                    VideoFrames.frameWidth());
         } catch (java.io.IOException e) {
             // No answer came (no connection, broken off), e.g. when asked again right after
             // a wait: the loading picture, and asked again when it next comes near the view,

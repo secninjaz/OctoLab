@@ -67,6 +67,15 @@ public class GitLabNoteReactionsResponse {
         // GitLab's stored rendering of the note (#199)
         @Json(name = "bodyHtml") public String bodyHtml;
         @Json(name = "lastEditedBy") public User lastEditedBy;
+        // What GitLab lets the user do with the note, where asked (an issue's or merge
+        // request's notes, a group's own work item's); null where not asked (#386)
+        @Json(name = "userPermissions") public NotePermissions userPermissions;
+    }
+
+    public static class NotePermissions {
+        // Whether the user may resolve the note's thread, as GitLab says (its resolve_note
+        // permission; GitLab checks it on the thread's first note); null: not said
+        @Json(name = "resolveNote") public Boolean resolveNote;
     }
 
     public static class AwardEmojiConnection {

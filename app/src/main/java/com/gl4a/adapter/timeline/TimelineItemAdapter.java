@@ -39,6 +39,8 @@ public class TimelineItemAdapter
     private static final int VIEW_TYPE_REPLY = CUSTOM_VIEW_TYPE_START + 5;
     private static final int VIEW_TYPE_SYSTEM_NOTE = CUSTOM_VIEW_TYPE_START + 6;
 
+    // The rows' picture loader; none for an adapter without rows (withoutRows, #392)
+    @androidx.annotation.Nullable
     private final HttpImageGetter mImageGetter;
     private final String mRepoOwner;
     private final String mRepoName;
@@ -158,8 +160,10 @@ public class TimelineItemAdapter
 
         @Override
         public boolean canResolveThread(TimelineItem.TimelineComment comment) {
-            // Any comment of a resolvable thread, like GitLab web; GitLab checks permission,
-            // and where it said it (a group's work item) only offered when it allows (#378)
+            // Any comment of a resolvable thread, like GitLab web, where GitLab says the user
+            // may resolve it (userPermissions.resolveNote of the thread's first note: an
+            // issue's, merge request's or group work item's, #378, #386); where it didn't say
+            // (REST only, GraphQL unavailable), offered as before and GitLab checks
             GitLabComment note = comment.comment();
             return !mLocked && note.resolvable && note.discussionId() != null
                     && !note.isSystemNote() && !Boolean.FALSE.equals(note.userCanResolve);
@@ -248,14 +252,41 @@ public class TimelineItemAdapter
 
     public TimelineItemAdapter(Context context, String repoOwner, String repoName, int issueNumber,
             boolean isPullRequest, boolean displayReviewDetails, OnCommentAction callback) {
+        this(context, repoOwner, repoName, issueNumber, isPullRequest, displayReviewDetails,
+                callback, true);
+    }
+
+    private TimelineItemAdapter(Context context, String repoOwner, String repoName,
+            int issueNumber, boolean isPullRequest, boolean displayReviewDetails,
+            OnCommentAction callback, boolean withRows) {
         super(context);
-        mImageGetter = new HttpImageGetter(context);
+        mImageGetter = withRows ? new HttpImageGetter(context) : null;
         mRepoOwner = repoOwner;
         mRepoName = repoName;
         mIssueNumber = issueNumber;
         mIsPullRequest = isPullRequest;
         mDisplayReviewDetails = displayReviewDetails;
         mActionCallback = callback;
+    }
+
+    /**
+     * An adapter that shows no rows, only for its comment card behaviour ({@link
+     * #commentCallback}) on cards drawn elsewhere, e.g. the diff viewer's (#392): no picture
+     * loader is made for it. It must never be given to a list.
+     */
+    public static TimelineItemAdapter withoutRows(Context context, String repoOwner,
+            String repoName, boolean isPullRequest, OnCommentAction callback) {
+        return new TimelineItemAdapter(context, repoOwner, repoName, 0, isPullRequest, false,
+                callback, false);
+    }
+
+    /**
+     * The Discussion tab's comment card behaviour (its ⋯ menu's items and actions, replies
+     * collapsed, reactions), for a card of a comment shown elsewhere, e.g. the diff viewer's
+     * (WebNoteCards, #392), so it behaves exactly as here.
+     */
+    public CommentViewHolder.Callback commentCallback() {
+        return mCommentCallback;
     }
 
     public void setLocked(boolean locked) {
@@ -281,11 +312,11 @@ public class TimelineItemAdapter
     /** The project the notes belong to, for linking their references (#197). */
     public void setProjectPath(String projectPath) {
         mProjectPath = projectPath;
-        mImageGetter.setProjectPath(projectPath);
+        if (mImageGetter != null) mImageGetter.setProjectPath(projectPath);
     }
 
     public void destroy() {
-        mImageGetter.destroy();
+        if (mImageGetter != null) mImageGetter.destroy();
         mReactionDetailsCache.destroy();
     }
 
@@ -311,7 +342,7 @@ public class TimelineItemAdapter
                         note.storedHtml()));
             }
         }
-        mImageGetter.prerenderMarkdown(notes);
+        if (mImageGetter != null) mImageGetter.prerenderMarkdown(notes);
     }
 
     /**
@@ -336,11 +367,11 @@ public class TimelineItemAdapter
     }
 
     public void pause() {
-        mImageGetter.pause();
+        if (mImageGetter != null) mImageGetter.pause();
     }
 
     public void resume() {
-        mImageGetter.resume();
+        if (mImageGetter != null) mImageGetter.resume();
     }
 
     public void suppressCacheClearOnNextClear() {
@@ -361,7 +392,7 @@ public class TimelineItemAdapter
     @Override
     public void clear() {
         super.clear();
-        if (!mDontClearCacheOnClear) {
+        if (!mDontClearCacheOnClear && mImageGetter != null) {
             mImageGetter.clearHtmlCache();
         }
     }
@@ -509,11 +540,6 @@ public class TimelineItemAdapter
 
     private static final Object PAYLOAD_THREAD_TOGGLE = new Object();
 
-    /** Whether a timeline row is a reply inside a comment thread (#123). */
-    public static boolean isThreadReplyRow(RecyclerView.ViewHolder holder) {
-        return holder instanceof CommentViewHolder && ((CommentViewHolder) holder).isThreadReply();
-    }
-
     private boolean shouldFadeReplyGroup(TimelineItem item) {
         long replyCommentId = mActionCallback.getSelectedReplyCommentId();
         if (replyCommentId == 0) {
@@ -570,6 +596,23 @@ public class TimelineItemAdapter
     }
 
     /**
+     * The length of what a resource event's text is made from (its label names, milestone or
+     * state), for the debug log only (#376).
+     */
+    static int eventSourceLength(com.gl4a.gitlab.model.GitLabComment.EventInfo info) {
+        int length = 0;
+        for (com.gl4a.gitlab.model.GitLabLabel label : info.added) {
+            length += label.name != null ? label.name.length() : 0;
+        }
+        for (com.gl4a.gitlab.model.GitLabLabel label : info.removed) {
+            length += label.name != null ? label.name.length() : 0;
+        }
+        length += info.milestone != null ? info.milestone.length() : 0;
+        length += info.state != null ? info.state.length() : 0;
+        return length;
+    }
+
+    /**
      * Text for a resource event, like GitLab web: "Jay added [New App] [waiting-on-response]
      * labels and removed [bug] label", "set milestone to v1.4", "closed via commit abc12345".
      */
@@ -622,7 +665,7 @@ public class TimelineItemAdapter
                 String state = info.state != null ? info.state : "";
                 text.append(state);
                 if (info.sourceCommit != null && info.sourceCommit.length() >= 8) {
-                    String shortSha = info.sourceCommit.substring(0, 8);
+                    String shortSha = com.gl4a.utils.CommitIds.shortId(info.sourceCommit);
                     text.append(' ');
                     int start = text.length();
                     text.append(context.getString(R.string.event_via_commit, shortSha));
@@ -770,11 +813,24 @@ public class TimelineItemAdapter
                 mImageGetter.unbindView(tvNote);
                 tvNote.setText(eventText(tvNote.getContext(), item.getUser(),
                         item.comment().eventInfo, mAdapter.mProjectPath));
+                // Debug log only: a blank entry noted (#376)
+                if (com.gl4a.utils.BlankTextLog.on()) {
+                    GitLabComment.EventInfo info = item.comment().eventInfo;
+                    com.gl4a.utils.BlankTextLog.watch(tvNote, info.kind + " event",
+                            -item.comment().id() / 4, eventSourceLength(info), false, null);
+                }
             } else {
                 mImageGetter.bindMarkdown(tvNote,
                         systemNoteMarkdown(item.getUser(), item.comment().body()),
                         item.comment().id(),
                         systemNoteHtml(item.getUser(), item.comment().storedHtml()));
+                // Debug log only: a blank entry noted (#376)
+                if (com.gl4a.utils.BlankTextLog.on()) {
+                    com.gl4a.utils.BlankTextLog.watch(tvNote, "system note",
+                            item.comment().id(), com.gl4a.utils.BlankTextLog.sourceLength(
+                                    item.comment().storedHtml(), item.comment().body()),
+                            false, mImageGetter);
+                }
             }
             java.util.Date createdAt = item.getCreatedAt();
             tvTimestamp.setText(com.gl4a.utils.StringUtils.formatRelativeTime(

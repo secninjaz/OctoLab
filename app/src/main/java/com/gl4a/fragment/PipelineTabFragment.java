@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.gl4a.R;
 import com.gl4a.activities.PipelineActivity;
 import com.gl4a.activities.UserActivity;
+import com.gl4a.adapter.PipelineAdapter;
 import com.gl4a.resolver.CiLinks;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AppFonts;
@@ -291,7 +292,10 @@ public class PipelineTabFragment extends LoadingListFragmentBase {
                 case TYPE_NOTE: layout = R.layout.row_ci_note; break;
                 default: layout = R.layout.row_ci_job; break;
             }
-            return new Holder(inflater.inflate(layout, parent, false));
+            View view = inflater.inflate(layout, parent, false);
+            // A job's row as the pipeline lists' rows: other lists' title and info line (#379)
+            if (layout == R.layout.row_ci_job) PipelineAdapter.setListRowText(view);
+            return new Holder(view);
         }
 
         @Override
@@ -413,15 +417,14 @@ public class PipelineTabFragment extends LoadingListFragmentBase {
         }
 
         TextView commit = view.findViewById(R.id.tv_commit);
-        String shortId = p.commitShortId != null ? p.commitShortId
-                : p.sha != null && p.sha.length() > 8 ? p.sha.substring(0, 8) : p.sha;
+        String shortId = com.gl4a.utils.CommitIds.shortId(p.commitShortId, p.sha);
         if (shortId != null) {
             commit.setVisibility(View.VISIBLE);
             android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder(
                     getString(R.string.pipeline_for_commit, ""));
             int start = text.length();
             text.append(shortId);
-            text.setSpan(new android.text.style.TypefaceSpan("monospace"), start,
+            text.setSpan(AppFonts.monospaceSpan(), start,
                     text.length(), 0);
             text.setSpan(new android.text.style.ForegroundColorSpan(
                     com.gl4a.utils.UiUtils.resolveColor(context, android.R.attr.textColorLink)),
@@ -429,6 +432,9 @@ public class PipelineTabFragment extends LoadingListFragmentBase {
             if (!TextUtils.isEmpty(p.commitTitle)) text.append(' ').append(p.commitTitle);
             commit.setText(text);
             commit.setOnClickListener(v -> openPath(p.commitWebPath));
+            // A long press: copy its short or full ID (#398)
+            com.gl4a.utils.CommitIds.copyOnLongPress(commit,
+                    p.commitSha != null ? p.commitSha : p.sha);
         } else {
             commit.setVisibility(View.GONE);
         }

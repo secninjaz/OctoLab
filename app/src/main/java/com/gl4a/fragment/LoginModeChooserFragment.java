@@ -17,7 +17,6 @@ import android.widget.RadioGroup;
 import com.gl4a.Gl4Application;
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
-import com.gl4a.activities.GitLabLoginActivity;
 import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.gitlab.service.GitLabUserService;
 import com.gl4a.utils.ApiHelpers;
@@ -50,9 +49,6 @@ public class LoginModeChooserFragment extends DialogFragment implements
         return new LoginModeChooserFragment();
     }
 
-    // GitLab OAuth scopes
-    public static final String SCOPES = "api read_user read_repository write_repository openid";
-
     private RadioGroup mModeGroup;
     private View mOauthContainer;
     private View mTokenContainer;
@@ -62,6 +58,16 @@ public class LoginModeChooserFragment extends DialogFragment implements
     private android.widget.TextView mCreateTokenLink;
     private Button mOkButton;
     private ParentCallback mCallback;
+    // Custom headers for this sign-in (#381), always bound to the server shown when they
+    // were set (filled in from the active account, or saved in the editor): none while the
+    // server field shows anything else, back when it shows that exact server again, never
+    // carried across servers (SignInHeaders)
+    private android.widget.TextView mCustomHeadersLink;
+    private com.gl4a.utils.SignInHeaders mHeaders = com.gl4a.utils.SignInHeaders.NONE;
+    // An OAuth sign-in went to the browser: its headers stay for the code exchange
+    private boolean mOauthStarted;
+    private static final String STATE_HEADERS = "custom_headers";
+    private static final String STATE_HEADERS_BOUND_TO = "custom_headers_bound_to";
 
     @Override
     public void onAttach(Context context) {
@@ -70,6 +76,76 @@ public class LoginModeChooserFragment extends DialogFragment implements
             throw new IllegalArgumentException("Activity must implement ParentCallback");
         }
         mCallback = (ParentCallback) context;
+    }
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            mHeaders = com.gl4a.utils.SignInHeaders.boundTo(
+                    savedInstanceState.getString(STATE_HEADERS_BOUND_TO),
+                    com.gl4a.utils.CustomHeaders.fromStored(
+                            savedInstanceState.getString(STATE_HEADERS)));
+        } else {
+            // Signing in again on the active account's server (e.g. after its token
+            // expired) starts with its headers, for that server only: behind the proxy
+            // nothing works without them
+            Gl4Application app = Gl4Application.get();
+            String login = app.getAuthLogin();
+            if (login != null) {
+                mHeaders = com.gl4a.utils.SignInHeaders.boundTo(
+                        com.gl4a.utils.InstanceUrls.typed(app.getInstanceUrlForLogin(login)),
+                        app.getCustomHeadersForLogin(login));
+            }
+        }
+        getChildFragmentManager().setFragmentResultListener(
+                CustomHeadersDialogFragment.RESULT_KEY, this, (key, result) -> {
+                    // Bound to the server shown now
+                    mHeaders = com.gl4a.utils.SignInHeaders.boundTo(enteredInstanceUrl(),
+                            com.gl4a.utils.CustomHeaders.fromStored(
+                                    result.getString(CustomHeadersDialogFragment.RESULT_TEXT)));
+                    updateCustomHeadersLink();
+                });
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        // As the token field keeps its text when the phone is turned
+        outState.putString(STATE_HEADERS, mHeaders.headers().toText());
+        outState.putString(STATE_HEADERS_BOUND_TO, mHeaders.server());
+    }
+
+    /** The custom headers this sign-in sends (#381): none on gitlab.com or another server. */
+    private com.gl4a.utils.CustomHeaders signInHeaders() {
+        return mHeaders.forServer(enteredInstanceUrl());
+    }
+
+    /**
+     * The server field changed (#381): the headers stay bound to their server, shown and sent
+     * only while the field shows exactly that server again.
+     */
+    private void onServerChanged() {
+        updateCustomHeadersLink();
+    }
+
+    /**
+     * The "Custom headers" row: how many are set, for both the token login and the OAuth
+     * sign-in; hidden for gitlab.com (#381).
+     */
+    private void updateCustomHeadersLink() {
+        if (mCustomHeadersLink == null) return;
+        boolean gitLabCom = com.gl4a.utils.InstanceUrls.isGitLabCom(enteredInstanceUrl());
+        mCustomHeadersLink.setVisibility(gitLabCom ? View.GONE : View.VISIBLE);
+        int count = signInHeaders().size();
+        mCustomHeadersLink.setText(count == 0 ? getString(R.string.custom_headers_none)
+                : getResources().getQuantityString(R.plurals.custom_headers_count, count,
+                        count));
+    }
+
+    /** Keeps this sign-in's headers for its requests, on {@code server} only (#381). */
+    private void keepSignInHeaders(String server) {
+        Gl4Application.get().setSignInHeaders(server, mHeaders.forServer(server));
     }
 
     @NonNull
@@ -113,8 +189,16 @@ public class LoginModeChooserFragment extends DialogFragment implements
                 super.afterTextChanged(s);
                 updateCreateTokenLink();
                 updateOauthAvailability();
+                onServerChanged();
             }
         };
+        mCustomHeadersLink = view.findViewById(R.id.custom_headers_link);
+        mCustomHeadersLink.setOnClickListener(v -> {
+            if (getChildFragmentManager().findFragmentByTag("custom_headers") == null) {
+                CustomHeadersDialogFragment.forSignIn(signInHeaders().toText())
+                        .show(getChildFragmentManager(), "custom_headers");
+            }
+        });
         mCreateTokenLink = view.findViewById(R.id.create_token_link);
         mCreateTokenLink.setOnClickListener(v -> IntentUtils.openInCustomTabOrBrowser(
                 requireActivity(), Uri.parse(enteredInstanceUrl()
@@ -128,6 +212,7 @@ public class LoginModeChooserFragment extends DialogFragment implements
         // The active account's server, or where the app starts without one (#378)
         if (urlEdit != null) urlEdit.setText(Gl4Application.get().getInstanceUrl());
         updateCreateTokenLink();
+        updateCustomHeadersLink();
 
         mModeGroup.check(R.id.token_button);
         updateOauthAvailability();
@@ -158,7 +243,19 @@ public class LoginModeChooserFragment extends DialogFragment implements
     @Override
     public void onCancel(@NonNull DialogInterface dialog) {
         super.onCancel(dialog);
+        // No sign-in under way: its custom headers aren't kept (#381)
+        Gl4Application.get().setSignInHeaders(null, null);
         mCallback.onLoginCanceled();
+    }
+
+    @Override
+    public void onDestroy() {
+        // The screen closes with the dialog open, no OAuth sign-in in the browser: its
+        // custom headers aren't kept (#381)
+        if (!mOauthStarted && getActivity() != null && getActivity().isFinishing()) {
+            Gl4Application.get().setSignInHeaders(null, null);
+        }
+        super.onDestroy();
     }
 
     /**
@@ -184,6 +281,10 @@ public class LoginModeChooserFragment extends DialogFragment implements
         if (mModeGroup.getCheckedRadioButtonId() == R.id.oauth_button) {
             // gitlab.com is named at sign-in; the server setting isn't changed meanwhile (#70)
             updateContainerVisibility(true);
+            // For the code exchange and the /user check after the browser, on the server it's
+            // made with (#381); the browser step itself can't send them
+            keepSignInHeaders(com.gl4a.utils.OAuthLogin.instanceFor(enteredInstanceUrl()));
+            mOauthStarted = true;
             mCallback.onLoginStartOauth(enteredInstanceUrl());
             dismissAllowingStateLoss();
             return;
@@ -191,6 +292,8 @@ public class LoginModeChooserFragment extends DialogFragment implements
         // Checked against the server typed, kept with the check: no setting shared with the
         // active account or another window, which could change before it ends (#378)
         String server = enteredInstanceUrl();
+        // The token check, the first request, already goes with them (#381)
+        keepSignInHeaders(server);
         updateContainerVisibility(true);
         // Deferred so a malformed instance URL (Retrofit rejects the base URL) is reported
         // like any other login error instead of crashing (#168).
@@ -203,6 +306,9 @@ public class LoginModeChooserFragment extends DialogFragment implements
             mCallback.onLoginFinished(pair.first, pair.second, server);
             dismissAllowingStateLoss();
         }, error -> {
+            // The check is over: its custom headers aren't kept; trying again keeps them
+            // again (#381)
+            Gl4Application.get().setSignInHeaders(null, null);
             // Keep the dialog open and say what went wrong, instead of closing it silently.
             updateContainerVisibility(false);
             mToken.showError(describeLoginError(error, server));
@@ -226,6 +332,10 @@ public class LoginModeChooserFragment extends DialogFragment implements
     private String describeLoginError(Throwable error, String instance) {
         String host = Uri.parse(instance).getHost();
         if (host == null) host = instance;
+        // Refused by a proxy in front of the server, not by GitLab (#381)
+        if (error instanceof com.gl4a.utils.ProxyRefusal) {
+            return getString(R.string.login_error_proxy_refused, host);
+        }
         if (error instanceof com.gl4a.ApiRequestException) {
             int status = ((com.gl4a.ApiRequestException) error).getStatus();
             if (status == 401) return getString(R.string.login_error_token_rejected, host);

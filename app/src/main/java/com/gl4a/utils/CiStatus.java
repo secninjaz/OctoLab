@@ -88,6 +88,15 @@ public final class CiStatus {
      * room for {@link #FIELDS} (a milestone's merge requests, #382): GitLab's Pipeline.status
      * ("SUCCESS") and whether it has warnings, neither deprecated, on every GitLab the app
      * supports, so no older way to fall back to. Read with {@link Status#ofPipeline}.
+     * <p>
+     * Asked 25 times in the commit pages' status query (Pipelines.commitStatusesQuery), only
+     * signed in, as warnings don't fit the limit of 200 without a token (#398). Measured on
+     * gitlab.com on 19 Dec 2026, for 25 commits: alone 204 with warnings, 179 without; with
+     * CommitPages' tags and signatures 216 of 250 signed in, 191 of 200 signed out (without
+     * warnings). A request that goes without a token while the app is signed in is refused as
+     * too complex with warnings; it's asked again without them, and the account's later pages
+     * too (Pipelines.commitStatusesWithWarnings). Re-measure that query before adding a field
+     * here.
      */
     public static final String PIPELINE_FIELDS = "status warnings";
 
@@ -162,6 +171,18 @@ public final class CiStatus {
             String name = "SUCCESS".equals(status) && Boolean.TRUE.equals(map.get("warnings"))
                     ? "SUCCESS_WITH_WARNINGS" : status;
             return new Status(null, pipelineText(name), null, null, name, false);
+        }
+
+        /**
+         * From a pipeline's REST status ("success", as a commit's last_pipeline has it, #398):
+         * named as GitLab's GraphQL names it, so it looks as the lists' ({@link #iconOf}), with
+         * GitLab's text ({@link #pipelineText}) and label ({@link #restLabel}). Null without one.
+         */
+        @Nullable
+        public static Status ofRest(@Nullable String status) {
+            if (status == null || status.trim().isEmpty()) return null;
+            String name = status.trim().toUpperCase(java.util.Locale.ROOT);
+            return new Status(null, pipelineText(name), restLabel(status), null, name, false);
         }
 
         /** GitLab's icon for the status ({@link #iconOf}), e.g. "status_success". */
@@ -251,6 +272,25 @@ public final class CiStatus {
             case "MANUAL": return "Blocked";
             case "SCHEDULED": return "Delayed";
             default: return null;
+        }
+    }
+
+    /**
+     * GitLab's label for a pipeline's REST status, as its ci_label_for_status writes it
+     * (app/helpers/ci/status_helper.rb, #398): "passed", "waiting for manual action", "waiting
+     * for delayed job", else the status itself, in words. Null for none.
+     */
+    @Nullable
+    public static String restLabel(@Nullable String status) {
+        if (status == null || status.trim().isEmpty()) return null;
+        String s = status.trim().toLowerCase(java.util.Locale.ROOT);
+        switch (s) {
+            case "success": return "passed";
+            case "success_with_warnings":
+            case "success-with-warnings": return "passed with warnings";
+            case "manual": return "waiting for manual action";
+            case "scheduled": return "waiting for delayed job";
+            default: return s.replace('_', ' ').replace('-', ' ');
         }
     }
 
@@ -376,6 +416,31 @@ public final class CiStatus {
     }
 
     /**
+     * GitLab's mini graph: a status icon per stage, in GitLab's order, added to {@code row}
+     * (a horizontal row), each described as "build: Passed". The merge request's pipeline box
+     * (#351) and a project's pipelines list (#372) alike.
+     */
+    public static void addStageIcons(android.view.ViewGroup row,
+            java.util.List<Pipelines.Stage> stages) {
+        Context context = row.getContext();
+        Resources res = context.getResources();
+        int size = res.getDimensionPixelSize(R.dimen.pipeline_stage_icon_size);
+        int gap = Math.round(4 * res.getDisplayMetrics().density);
+        for (Pipelines.Stage stage : stages) {
+            ImageView icon = new ImageView(context);
+            android.widget.LinearLayout.LayoutParams params =
+                    new android.widget.LinearLayout.LayoutParams(size, size);
+            params.rightMargin = gap;
+            icon.setLayoutParams(params);
+            bindIcon(icon, stage.detailedStatus);
+            icon.setContentDescription(context.getString(R.string.mr_pipeline_stage_description,
+                    stage.name != null ? stage.name : "",
+                    stage.detailedStatus != null ? stage.detailedStatus.displayText() : ""));
+            row.addView(icon);
+        }
+    }
+
+    /**
      * The status with its text as GitLab's badge (CiIcon with show-status-text): a pill in the
      * variant's colours with the icon first. The pill's shape as the app's other status badges
      * (Milestones.bindStatusBadge); filled, as GitLab's.
@@ -405,10 +470,34 @@ public final class CiStatus {
         view.setText(text);
         view.setTextColor(ContextCompat.getColor(context, textColor(variant)));
         GradientDrawable pill = new GradientDrawable();
-        pill.setCornerRadius(dp(context, 10));
+        pill.setCornerRadius(dp(context, BADGE_RADIUS_DP));
         pill.setColor(ContextCompat.getColor(context, badgeColor(variant)));
         view.setBackground(pill);
-        view.setPaddingRelative(dp(context, 8), dp(context, 2), dp(context, 8), dp(context, 2));
+        view.setPaddingRelative(dp(context, BADGE_PADDING_X_DP), dp(context, BADGE_PADDING_Y_DP),
+                dp(context, BADGE_PADDING_X_DP), dp(context, BADGE_PADDING_Y_DP));
+    }
+
+    // The badge's corner radius and padding (bindBadge), also its span's (badgeSpan)
+    private static final int BADGE_RADIUS_DP = 10;
+    private static final int BADGE_PADDING_X_DP = 8;
+    private static final int BADGE_PADDING_Y_DP = 2;
+
+    /**
+     * {@link #bindBadge}'s badge as a span around text inside a line (#398): its colours in the
+     * variant, the text size of the badges in rows (TextAppearance.VerySmall), its padding and
+     * corner radius, read out with {@code description}.
+     */
+    public static com.gl4a.widget.BadgePillSpan badgeSpan(Context context, Variant variant,
+            @Nullable CharSequence description) {
+        android.content.res.TypedArray a = context.obtainStyledAttributes(
+                R.style.TextAppearance_VerySmall, new int[] { android.R.attr.textSize });
+        float textSize = a.getDimension(0, 0f);
+        a.recycle();
+        return new com.gl4a.widget.BadgePillSpan(
+                ContextCompat.getColor(context, badgeColor(variant)),
+                ContextCompat.getColor(context, textColor(variant)), textSize,
+                dp(context, BADGE_PADDING_X_DP), dp(context, BADGE_PADDING_Y_DP),
+                dp(context, BADGE_RADIUS_DP), description);
     }
 
     // ---------------------------------------------------------------------------------------

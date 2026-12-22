@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.SpannableStringBuilder;
-import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StrikethroughSpan;
 import android.view.LayoutInflater;
@@ -20,13 +19,12 @@ import androidx.activity.result.contract.ActivityResultContracts;
 
 import com.gl4a.Gl4Application;
 import com.gl4a.R;
+import com.gl4a.activities.CommitActivity;
 import com.gl4a.activities.CommitDiffViewerActivity;
 import com.gl4a.activities.FileViewerActivity;
-import com.gl4a.activities.UserActivity;
 import com.gl4a.gitlab.model.GitLabComment;
 import com.gl4a.gitlab.model.GitLabCommit;
 import com.gl4a.gitlab.model.GitLabDiff;
-import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.utils.ActivityResultHelpers;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AppFonts;
@@ -215,14 +213,17 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
                         new SpannableStringBuilder(getString(R.string.commit_parent));
                 text.append("  ");
                 int start = text.length();
-                text.append(parent.substring(0, Math.min(8, parent.length())));
+                text.append(com.gl4a.utils.CommitIds.shortId(parent));
                 text.setSpan(new android.text.style.ForegroundColorSpan(UiUtils.resolveColor(
                         context, android.R.attr.textColorLink)), start, text.length(), 0);
-                text.setSpan(new android.text.style.TypefaceSpan("monospace"),
+                text.setSpan(AppFonts.monospaceSpan(),
                         start, text.length(), 0);
-                container.addView(detailRow(context, R.drawable.commit, text, null,
+                View parentRow = detailRow(context, R.drawable.commit, text, null,
                         v -> startActivity(com.gl4a.activities.CommitActivity.makeIntent(
-                                requireContext(), owner, repo, parent))));
+                                requireContext(), owner, repo, parent)));
+                // A long press: copy its short or full ID (#398)
+                com.gl4a.utils.CommitIds.copyOnLongPress(parentRow, parent);
+                container.addView(parentRow);
             }
         }
 
@@ -255,7 +256,8 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
                     getString(R.string.commit_no_related_mrs), null, null));
         } else {
             for (com.gl4a.gitlab.model.GitLabIssue mr : mergeRequests) {
-                String line = "!" + mr.iid + " " + (mr.title != null ? mr.title : "");
+                String line = com.gl4a.utils.TargetTypes.mergeRequestReference(mr.iid) + " "
+                        + (mr.title != null ? mr.title : "");
                 // The whole row opens the MR, with the ripple of the app's other rows; it
                 // flashed the platform's old yellow selector (#384)
                 container.addView(detailRow(context, R.drawable.pull_request, line, null,
@@ -264,8 +266,49 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
                                         android.net.Uri.parse(mr.webUrl))));
             }
         }
+        // The commit's newest pipeline, last, as GitLab web's commit box (#398): from the
+        // commit's own answer (last_pipeline, which GitLab sends only to a user who may see
+        // it), no request of its own; opening the pipeline's page
+        View pipeline = pipelineRow(context);
+        if (pipeline != null) container.addView(pipeline);
         mContentView.findViewById(R.id.card_details).setVisibility(
                 container.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * "Pipeline #12 passed on main" with GitLab's status icon, as the merge request's pipeline
+     * box words it (#351), opening the pipeline wherever GitLab says it is; null without one.
+     */
+    @androidx.annotation.Nullable
+    private View pipelineRow(android.content.Context context) {
+        com.gl4a.gitlab.model.GitLabMergeRequest.HeadPipeline p =
+                mCommit != null ? mCommit.lastPipeline : null;
+        if (p == null || p.id <= 0) return null;
+        com.gl4a.utils.CiStatus.Status status = com.gl4a.utils.CiStatus.Status.ofRest(p.status);
+        String label = status != null && status.label != null ? status.label : "";
+        String text = getString(R.string.mr_pipeline_title,
+                getString(R.string.mr_pipeline_kind_pipeline), p.id, label).trim();
+        if (!android.text.TextUtils.isEmpty(p.ref) && !p.ref.startsWith("refs/")) {
+            text = text + " " + getString(R.string.mr_pipeline_on, p.ref);
+        }
+        float density = context.getResources().getDisplayMetrics().density;
+        android.graphics.drawable.Drawable icon = com.gl4a.utils.CiStatus.icon(context,
+                status != null ? status.iconName() : null, Math.round(18 * density));
+        icon.setBounds(0, 0, Math.round(18 * density), Math.round(18 * density));
+        String path = p.path();
+        View row = detailRow(context, icon, text, null, path == null ? null
+                : v -> {
+                    String url = com.gl4a.utils.Pipelines.webUrl(path);
+                    if (url != null && getActivity() != null) {
+                        com.gl4a.utils.IntentUtils.openLinkInternallyOrExternally(
+                                getActivity(), android.net.Uri.parse(url));
+                    }
+                });
+        if (status != null) {
+            row.setContentDescription(text + ", " + getString(R.string.ci_status_description,
+                    status.displayText()));
+        }
+        return row;
     }
 
     /**
@@ -276,6 +319,20 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
      * the files' rows.
      */
     private View detailRow(android.content.Context context, int icon, CharSequence text,
+            @androidx.annotation.Nullable View below,
+            @androidx.annotation.Nullable View.OnClickListener onTap) {
+        float density = context.getResources().getDisplayMetrics().density;
+        android.graphics.drawable.Drawable drawable =
+                androidx.core.content.ContextCompat.getDrawable(context, icon).mutate();
+        int size = Math.round(18 * density);
+        drawable.setBounds(0, 0, size, size);
+        drawable.setTint(UiUtils.resolveColor(context, android.R.attr.textColorSecondary));
+        return detailRow(context, drawable, text, below, onTap);
+    }
+
+    /** {@link #detailRow}'s row with an icon as given, e.g. GitLab's status icon (#398). */
+    private View detailRow(android.content.Context context,
+            android.graphics.drawable.Drawable drawable, CharSequence text,
             @androidx.annotation.Nullable View below,
             @androidx.annotation.Nullable View.OnClickListener onTap) {
         float density = context.getResources().getDisplayMetrics().density;
@@ -296,11 +353,6 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
         AppFonts.setTextAppearance(label, android.R.style.TextAppearance_Small);
         label.setTextColor(UiUtils.resolveColor(context, android.R.attr.textColorPrimary));
         label.setText(text);
-        android.graphics.drawable.Drawable drawable =
-                androidx.core.content.ContextCompat.getDrawable(context, icon).mutate();
-        int size = Math.round(18 * density);
-        drawable.setBounds(0, 0, size, size);
-        drawable.setTint(UiUtils.resolveColor(context, android.R.attr.textColorSecondary));
         label.setCompoundDrawablesRelative(drawable, null, null, null);
         label.setCompoundDrawablePadding(Math.round(8 * density));
         label.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -354,8 +406,7 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
     /** A branch or tag: the repository at it, as a tag opens on the release page (#386). */
     private void openRef(String owner, String repo, String ref) {
         if (getActivity() == null) return;
-        startActivity(com.gl4a.activities.RepositoryActivity.makeIntent(getActivity(), owner,
-                repo, ref));
+        com.gl4a.utils.Pills.openRef(getActivity(), owner, repo, ref);
     }
 
     /**
@@ -400,6 +451,17 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
         }
     }
 
+    /** A signature known only by its status (a commit handed over before #398's details). */
+    @androidx.annotation.Nullable
+    private static com.gl4a.utils.CommitSignatures.Details statusOnly(
+            com.gl4a.gitlab.model.GitLabCommit commit) {
+        if (commit.signatureStatus == null) return null;
+        com.gl4a.utils.CommitSignatures.Details d =
+                new com.gl4a.utils.CommitSignatures.Details();
+        d.status = commit.signatureStatus;
+        return d;
+    }
+
     private void fillHeader() {
         final Activity activity = getActivity();
         final Gl4Application app = Gl4Application.get();
@@ -433,6 +495,11 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
         AppFonts.setMonospace(tvMessage);
         tvTitle.setVisibility(StringUtils.isBlank(title) ? View.GONE : View.VISIBLE);
         tvMessage.setVisibility(StringUtils.isBlank(message) ? View.GONE : View.VISIBLE);
+
+        // GitLab's signature badge, from the commit's own query (#398)
+        // Tapped: GitLab's details, as its signature popover
+        com.gl4a.utils.CommitSignatures.bind(mContentView.findViewById(R.id.tv_signature),
+                mCommit.signature != null ? mCommit.signature : statusOnly(mCommit), 0);
 
         TextView tvAuthor = mContentView.findViewById(R.id.tv_author);
         tvAuthor.setText(ApiHelpers.getAuthorName(app, mCommit));
@@ -483,9 +550,18 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
         tvSummary.setText("");
 
         adjustVisibility(R.id.card_added, 0);
-        adjustVisibility(R.id.card_changed, 0);
         adjustVisibility(R.id.card_renamed, 0);
         adjustVisibility(R.id.card_deleted, 0);
+        // The files come after the commit (all their pages, #272): until then the "Files
+        // changed" card holds the app's loading spinner (InlineLoading), so the page doesn't
+        // show an empty space or no files; their rows replace it (fillStatsFromDiffs) (#398)
+        showFilesLoading(llChanged);
+    }
+
+    /** The "Files changed" card with only the app's spinner, until the files are in. */
+    private void showFilesLoading(LinearLayout llChanged) {
+        mContentView.findViewById(R.id.card_changed).setVisibility(View.VISIBLE);
+        com.gl4a.utils.InlineLoading.showIn(llChanged);
     }
 
     public void fillStatsFromDiffs(List<GitLabDiff> diffs, List<GitLabComment> comments) {
@@ -664,11 +740,32 @@ public class CommitFragment extends LoadingFragmentBase implements OnClickListen
             intent = FileViewerActivity.makeIntent(getActivity(), mRepoOwner, mRepoName,
                     mObjectSha, diff.filename());
         } else {
+            // The comments on the commit's lines its Comments tab loaded, with their stored
+            // HTML, so the diff viewer needn't ask GitLab for them (#392); else as before
+            List<GitLabComment> diffNotes = getActivity() instanceof CommitActivity
+                    ? ((CommitActivity) getActivity()).loadedDiffNotes() : null;
             intent = CommitDiffViewerActivity.makeIntent(getActivity(), mRepoOwner, mRepoName,
                     mObjectSha, diff.filename(), diff.patch(),
-                    commentsForFile(diff), -1, -1, false, null);
+                    diffNotes != null ? notesOnFile(diffNotes, diff) : commentsForFile(diff),
+                    -1, -1, false, null);
+            if (diffNotes != null) {
+                com.gl4a.activities.DiffViewerActivity.putStoredHtml(intent,
+                        com.gl4a.utils.DiffComments.storedHtmlOf(diffNotes, diff.filename()));
+            }
         }
         mDiffViewerLauncher.launch(intent);
+    }
+
+    /** The comments on {@code diff}'s file's lines (#392). */
+    private static ArrayList<GitLabComment> notesOnFile(List<GitLabComment> notes,
+            GitLabDiff diff) {
+        ArrayList<GitLabComment> onFile = new ArrayList<>();
+        for (GitLabComment note : notes) {
+            if (diff.filename() != null && diff.filename().equals(note.path())) {
+                onFile.add(note);
+            }
+        }
+        return onFile;
     }
 
     private ArrayList<GitLabComment> commentsForFile(GitLabDiff diff) {

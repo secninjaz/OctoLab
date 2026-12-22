@@ -342,6 +342,16 @@ public final class HtmlAddresses {
                 + nearViewScript(gitLabCom) + "</script>";
     }
 
+    /**
+     * THE wrapping of a web view's tables (#248): each in a {@code .table-scroll} box, so only
+     * a table wider than the screen scrolls sideways, in its box, and it's never cut off; for
+     * the shared page (MarkdownStyle.webViewPage) and the diff viewer's comments (#392).
+     */
+    public static String withScrollingTables(String html) {
+        return html.replaceAll("(?i)<table\\b", "<div class=\"table-scroll\"><table")
+                .replaceAll("(?i)</table>", "</table></div>");
+    }
+
     // ── Videos in a web view (#378) ─────────────────────────────────────────────
 
     /** The made-up address a web view asks for a video's tile at; answered by the app. */

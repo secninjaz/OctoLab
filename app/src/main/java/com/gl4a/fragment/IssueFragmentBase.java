@@ -62,7 +62,6 @@ import com.gl4a.utils.UiUtils;
 import com.gl4a.widget.EditorBottomSheet;
 import com.gl4a.widget.ReactionBar;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -72,28 +71,12 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.recyclerview.widget.RecyclerView;
 import io.reactivex.Single;
 import retrofit2.Response;
-import com.gl4a.gitlab.model.GitLabIssueEventType;
 
 public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineItem> implements
         View.OnClickListener, TimelineItemAdapter.OnCommentAction,
         ConfirmationDialogFragment.Callback,
         EditorBottomSheet.Callback, EditorBottomSheet.Listener,
         ReactionBar.Callback, ReactionBar.Item, ReactionBar.ReactionDetailsCache.Listener {
-    protected static final List<String> INTERESTING_EVENTS = Arrays.asList(
-            GitLabIssueEventType.Closed, GitLabIssueEventType.Reopened, GitLabIssueEventType.Merged,
-            GitLabIssueEventType.Referenced, GitLabIssueEventType.Assigned, GitLabIssueEventType.Unassigned,
-            GitLabIssueEventType.Labeled, GitLabIssueEventType.Unlabeled, GitLabIssueEventType.Locked,
-            GitLabIssueEventType.Unlocked, GitLabIssueEventType.Milestoned, GitLabIssueEventType.Demilestoned,
-            GitLabIssueEventType.Renamed, GitLabIssueEventType.HeadRefDeleted, GitLabIssueEventType.HeadRefRestored,
-            GitLabIssueEventType.HeadRefForcePushed, GitLabIssueEventType.AutoMergeDisabled,
-            GitLabIssueEventType.AutoMergeEnabled, GitLabIssueEventType.AutoRebaseEnabled,
-            GitLabIssueEventType.AutoSquashEnabled, GitLabIssueEventType.AddedToMergeQueue,
-            GitLabIssueEventType.RemovedFromMergeQueue, GitLabIssueEventType.CommentDeleted,
-            GitLabIssueEventType.ReviewRequested, GitLabIssueEventType.ReviewRequestRemoved,
-            GitLabIssueEventType.ConvertToDraft, GitLabIssueEventType.ReadyForReview,
-            GitLabIssueEventType.ReviewDismissed, GitLabIssueEventType.CrossReferenced,
-            GitLabIssueEventType.Transferred, GitLabIssueEventType.Commented
-    );
 
     protected View mListHeaderView;
     protected GitLabIssue mIssue;
@@ -1457,16 +1440,17 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
         if (comment.discussionId() == null) {
             return;
         }
-        ServiceFactory.get(com.gl4a.gitlab.service.GitLabIssueService.class, false)
-                .resolveDiscussion(mIssue.projectId,
+        // The shared request, as the file view's comment cards make it (#392)
+        com.gl4a.utils.MergeRequestNotes.resolveThread(mIssue.projectId,
                         isMergeRequestView() ? "merge_requests" : "issues", mIssue.number(),
                         comment.discussionId(), resolve)
-                .map(ApiHelpers::mapToBooleanOrThrowOnFailure)
                 .compose(RxUtils.wrapForBackgroundTask(getBaseActivity(),
                         R.string.resolving_thread_msg, R.string.error_resolve_thread))
-                // Reloaded, so the thread collapses or opens and shows "Resolved by" (#206)
-                .subscribe(result -> reloadEvents(false),
-                        error -> handleActionFailure("Updating the thread failed", error));
+                // Reloaded, so the thread collapses or opens and shows "Resolved by" (#206);
+                // not once the page has gone (#389)
+                .subscribe(result -> {
+                    if (isAdded()) reloadEvents(false);
+                }, error -> handleActionFailure("Updating the thread failed", error));
     }
 
     private void handleDeleteComment(GitLabComment comment) {
@@ -1475,6 +1459,8 @@ public abstract class IssueFragmentBase extends ListDataBaseFragment<TimelineIte
                 .compose(RxUtils.wrapForBackgroundTask(getBaseActivity(),
                         R.string.deleting_msg, R.string.error_delete_comment))
                 .subscribe(result -> {
+                    // Not once the page has gone: getActivity() is null then (#389)
+                    if (!isAdded()) return;
                     reloadEvents(false);
                     getActivity().setResult(Activity.RESULT_OK);
                 }, error -> handleActionFailure("Deleting comment failed", error));

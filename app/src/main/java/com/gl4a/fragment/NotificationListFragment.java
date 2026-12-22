@@ -1,7 +1,6 @@
 package com.gl4a.fragment;
 
 import android.content.Context;
-import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Parcelable;
@@ -23,7 +22,6 @@ import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.RxUtils;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -38,14 +36,9 @@ public class NotificationListFragment extends LoadingListFragmentBase implements
         ConfirmationDialogFragment.Callback,
         NotificationAdapter.OnNotificationActionCallback {
 
-    public static final String EXTRA_INITIAL_REPO_OWNER = "initial_notification_repo_owner";
-    public static final String EXTRA_INITIAL_REPO_NAME = "initial_notification_repo_name";
-
     public static NotificationListFragment newInstance() {
         return new NotificationListFragment();
     }
-
-    private static final int ID_LOADER_TODOS = 0;
 
     // Filter modes — each maps to a specific state+action API call:
     // UNREAD  → state=pending, action=null  (all unread/pending items)

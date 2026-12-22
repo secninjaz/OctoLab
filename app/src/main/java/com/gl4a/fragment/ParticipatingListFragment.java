@@ -22,9 +22,7 @@ import com.gl4a.utils.RxUtils;
 import com.gl4a.worker.NotificationsWorker;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import io.reactivex.Single;
 

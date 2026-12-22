@@ -157,6 +157,18 @@
 
                     </LinearLayout>
 
+                    <!-- The last commit's pipeline status, as GitLab web's last commit box
+                         (#398): shown when GitLab answers, opening the pipeline -->
+                    <ImageView
+                        android:id="@+id/iv_last_commit_pipeline"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginLeft="8dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:scaleType="fitCenter"
+                        android:visibility="gone"
+                        tools:visibility="visible" />
+
                 </LinearLayout>
 
                 <Space
@@ -204,6 +216,16 @@
                     android:layout_height="wrap_content"
                     app:rowIcon="@drawable/icon_milestone"
                     app:rowText="@string/issue_milestones" />
+
+                <!-- The project's pipelines, as GitLab's Build > Pipelines, only where the role
+                     may see them (#372) -->
+                <com.gl4a.widget.OverviewRow
+                    android:id="@+id/pipelines_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone"
+                    app:rowIcon="@drawable/icon_pipeline"
+                    app:rowText="@string/pipelines_title" />
 
                 <com.gl4a.widget.OverviewRow
                     android:id="@+id/forks_row"

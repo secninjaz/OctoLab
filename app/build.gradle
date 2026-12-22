@@ -34,9 +34,13 @@ android {
     compileSdk 36
     defaultConfig {
         minSdkVersion 23
+        // Raising this to 36 turns on Android's back callbacks: the video player's controls
+        // (PlayerControls.Controls) then need an OnBackInvokedCallback of their own, at
+        // PRIORITY_OVERLAY, hiding them and going back (PlayerControls.backToScreen, #395), or
+        // Back only hides them again, before #259's leaving full screen and closing
         targetSdkVersion 35
-        versionCode 232
-        versionName "1.6.7"
+        versionCode 233
+        versionName "1.6.8"
         applicationId "com.secninjaz.octolab"
         resourceConfigurations += ['en']
 
@@ -105,6 +109,14 @@ android {
     namespace 'com.gl4a'
     buildFeatures {
         buildConfig true
+    }
+
+    // The app's layouts and styles in Robolectric tests, so a row's layout can be measured
+    // (#393); every test still runs with a plain Application (src/test/resources)
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
     }
 
     dependenciesInfo {

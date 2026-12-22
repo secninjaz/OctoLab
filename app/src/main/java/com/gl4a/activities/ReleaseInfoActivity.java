@@ -63,11 +63,25 @@ public class ReleaseInfoActivity extends BaseActivity implements
     }
 
     private static final int ID_LOADER_RELEASE = 0;
+    // The commit's and the tag's signature statuses (#398), kept with the page, so turning
+    // the phone asks for neither again ("" for none, a 404 too)
+    private static final int ID_LOADER_COMMIT_SIGNATURE = 1;
+    private static final int ID_LOADER_TAG_SIGNATURE = 2;
 
     private GitLabRelease mRelease;
     private String mRepoOwner;
     private String mRepoName;
     private String mTagName;
+    private long mProjectId;
+    private static final String STATE_PROJECT_ID = "release_project_id";
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putLong(STATE_PROJECT_ID, mProjectId);
+    }
+    // A refresh asks for the signatures again, with the release
+    private boolean mForceSignatures;
 
     private View mRootView;
     private HttpImageGetter mImageGetter;
@@ -75,6 +89,10 @@ public class ReleaseInfoActivity extends BaseActivity implements
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // The project's ID, for the tag's signature, which a turned page has without asking
+        if (savedInstanceState != null) {
+            mProjectId = savedInstanceState.getLong(STATE_PROJECT_ID);
+        }
 
         setContentView(R.layout.release);
 
@@ -212,24 +230,30 @@ public class ReleaseInfoActivity extends BaseActivity implements
         // Its commit, opened in the app as GitLab web links it (#386); not tappable without
         // an address
         TextView commit = findViewById(R.id.tv_releasecommit);
-        if (mRelease.commit != null && mRelease.commit.shortId != null) {
-            commit.setText(mRelease.commit.shortId);
+        // GitLab's short ID, else the SHA's first 8, as the release list's row (#398)
+        final String shown = com.gl4a.utils.CommitIds.shortId(mRelease.commit);
+        if (shown != null) {
+            commit.setText(shown);
             com.gl4a.utils.AppFonts.setMonospace(commit);
             commit.setVisibility(View.VISIBLE);
             // Read as "Commit 5babdc6d"; a long tap copies its SHA, as the evidence's (#386)
-            commit.setContentDescription(getString(R.string.commit) + " "
-                    + mRelease.commit.shortId);
+            commit.setContentDescription(getString(R.string.commit) + " " + shown);
             final String sha = mRelease.commit.id != null
                     ? mRelease.commit.id : mRelease.commit.shortId;
-            commit.setOnLongClickListener(v -> {
-                IntentUtils.copyToClipboard(this, "Commit SHA", sha);
-                Snackbar.make(getRootLayout(), R.string.release_commit_sha_copied,
-                        Snackbar.LENGTH_SHORT).show();
-                return true;
-            });
             if (commitUrl() != null) {
                 commit.setOnClickListener(this);
+                // A long press: copy the short or the full ID, as every tappable commit ID
+                // (#398); without GitLab's full SHA, only the short one
+                com.gl4a.utils.CommitIds.copyOnLongPress(commit, mRelease.commit.id,
+                        mRelease.commit.shortId);
             } else {
+                // Not tappable: its long press copies the SHA, as before
+                commit.setOnLongClickListener(v -> {
+                    // The message only where Android doesn't confirm the copy (#398)
+                    IntentUtils.copyToClipboard(getRootLayout(), "Commit SHA", sha,
+                            R.string.release_commit_sha_copied);
+                    return true;
+                });
                 commit.setOnClickListener(null);
                 commit.setBackground(null);
                 commit.setTextColor(UiUtils.resolveColor(this,
@@ -244,6 +268,7 @@ public class ReleaseInfoActivity extends BaseActivity implements
         tag.setText(mRelease.tagName());
         tag.setContentDescription(getString(R.string.release_tag, mRelease.tagName()));
         tag.setOnClickListener(this);
+        loadSignatures();
 
         TextView body = findViewById(R.id.tv_release_notes);
         String releaseMarkdown = mRelease.body();
@@ -295,9 +320,9 @@ public class ReleaseInfoActivity extends BaseActivity implements
             row.findViewById(R.id.tv_evidence).setOnClickListener(v -> openEvidence(evidence));
             sha.setOnLongClickListener(v -> {
                 if (evidence.sha == null) return false;
-                IntentUtils.copyToClipboard(this, "Evidence SHA", evidence.sha);
-                Snackbar.make(getRootLayout(), R.string.release_evidence_sha_copied,
-                        Snackbar.LENGTH_SHORT).show();
+                // The message only where Android doesn't confirm the copy (#398)
+                IntentUtils.copyToClipboard(getRootLayout(), "Evidence SHA", evidence.sha,
+                        R.string.release_evidence_sha_copied);
                 return true;
             });
             list.addView(row);
@@ -325,9 +350,8 @@ public class ReleaseInfoActivity extends BaseActivity implements
         }
         card.setVisibility(View.VISIBLE);
         TextView title = findViewById(R.id.downloads_title);
-        // GitLab's count; counted here when it isn't sent
-        int count = mRelease.assets.count > 0 ? mRelease.assets.count
-                : (links != null ? links.size() : 0) + (sources != null ? sources.size() : 0);
+        // GitLab's count, counted when it isn't sent: the shared count, as the list's rows (#393)
+        int count = com.gl4a.utils.ReleaseDetails.assetCount(mRelease);
         title.setText(getString(R.string.release_assets, count));
 
         ReleaseAssetAdapter adapter = new ReleaseAssetAdapter(this);
@@ -495,8 +519,55 @@ public class ReleaseInfoActivity extends BaseActivity implements
         IntentUtils.openLinkInternallyOrExternally(this, Uri.parse(address));
     }
 
+    /**
+     * The commit's and the tag's signature badges, Verified or Unverified as the commit page's
+     * (CommitSignatures), next to each, a nice extra beyond GitLab web's release page (#398).
+     * Asked after the page shows, at most one request each, kept with the page (loaders):
+     * <ul>
+     * <li>the commit: the commit page's own query (CommitAuthors.attachSignatureOnly), a server
+     * without Commit.signature remembered per server and then asked nothing;</li>
+     * <li>the tag: TagSignatures (GraphQL's Tag.signature where a server has it, else REST's
+     * tag signature, read generically).</li>
+     * </ul>
+     * None when not signed or unknown; nothing else on the page changes.
+     */
+    private void loadSignatures() {
+        TextView commitBadge = findViewById(R.id.tv_releasecommit_signature);
+        TextView tagBadge = findViewById(R.id.tv_releasetag_signature);
+        commitBadge.setVisibility(View.GONE);
+        tagBadge.setVisibility(View.GONE);
+        boolean force = mForceSignatures;
+        mForceSignatures = false;
+        final com.gl4a.gitlab.model.GitLabCommit commit = mRelease.commit;
+        if (commit != null && commit.id != null && commit.webUrl != null) {
+            io.reactivex.Single.fromCallable(() -> {
+                        // Only its signature: no author-only query on an older server
+                        com.gl4a.utils.CommitAuthors.attachSignatureOnly(commit);
+                        // With its key, for the badge's details (#398)
+                        return commit.signature != null ? commit.signature
+                                : new com.gl4a.utils.CommitSignatures.Details();
+                    })
+                    .compose(makeLoaderSingle(ID_LOADER_COMMIT_SIGNATURE, force))
+                    .subscribe(details -> com.gl4a.utils.CommitSignatures.bind(commitBadge,
+                            details, R.string.release_commit_signature_description),
+                            error -> { });
+        }
+        final String tag = mRelease.tagName();
+        final String project = mRepoOwner + "/" + mRepoName;
+        if (tag == null || mRepoOwner == null || mRepoName == null) return;
+        // The tag's signature: whoever can see the release can ask (a page they can't see
+        // never opens), so no check of its own
+        final long projectId = mProjectId;
+        com.gl4a.utils.TagSignatures.loadDetails(project, projectId, tag)
+                .compose(makeLoaderSingle(ID_LOADER_TAG_SIGNATURE, force))
+                .subscribe(details -> com.gl4a.utils.CommitSignatures.bind(tagBadge,
+                        details, R.string.release_tag_signature_description), error -> { });
+    }
+
     private void loadRelease(boolean force) {
+        mForceSignatures = force;
         SingleFactory.getProjectId(mRepoOwner, mRepoName)
+                .doOnSuccess(id -> mProjectId = id)
                 .flatMap(projectId -> {
                     GitLabReleaseService service =
                             ServiceFactory.get(GitLabReleaseService.class, force);

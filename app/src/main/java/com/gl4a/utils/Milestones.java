@@ -487,7 +487,7 @@ public final class Milestones {
     /** What a milestone's page shows, loaded when it opens (#157). */
     public static final class PageData {
         public final GitLabMilestone milestone;
-        /** The sections' first pages by key ({@link #SECTION_KEYS}). */
+        /** The sections' first pages by key ({@link #SECTIONS}). */
         public final Map<String, ItemsPage> sections;
         /** The first {@link #PEOPLE_AND_LABELS_FIRST} work items, with labels and assignees. */
         public final ItemsPage items;
@@ -643,7 +643,6 @@ public final class Milestones {
      * unassigned), Ongoing (open and assigned), Completed (closed); merge requests Work in
      * progress, Waiting for merge, Rejected, Merged. Alias, kind, state, assignee wildcard.
      */
-    public static final String[] SECTION_KEYS = { "u", "o", "d", "ru", "ro", "rc", "rm" };
     private static final String[][] SECTIONS = {
         { "u", "workItems", "opened", "NONE" },
         { "o", "workItems", "opened", "ANY" },
@@ -735,7 +734,7 @@ public final class Milestones {
 
     /** Whether GitLab refused a query over its complexity ("Query has complexity of 261…"). */
     static boolean isTooComplex(@Nullable String errors) {
-        return errors != null && errors.contains("Query has complexity of");
+        return GraphQLLimits.isTooComplex(errors);
     }
 
     // For Participants (assignees, as GitLab web's) and Labels (with descriptions); the
@@ -1050,7 +1049,7 @@ public final class Milestones {
                 + " } }";
     }
 
-    /** A section by its key ({@link #SECTION_KEYS}); package-private for its test. */
+    /** A section by its key ({@link #SECTIONS}); package-private for its test. */
     static String[] sectionOf(String key) {
         for (String[] s : SECTIONS) {
             if (s[0].equals(key)) return s;
@@ -1108,8 +1107,7 @@ public final class Milestones {
         // A section's rows: its filter; else work items say OPEN / CLOSED, merge requests
         // opened / closed / merged
         Object state = sectionState != null ? sectionState : node.get("state");
-        issue.state = "CLOSED".equals(state) || "closed".equals(state) ? "closed"
-                : "merged".equals(state) ? "merged" : "opened";
+        issue.state = ItemStates.forRow(state);
         issue.webUrl = string(node, "webUrl");
         issue.createdAt = string(node, "createdAt");
         Integer discussions = number(node, "userDiscussionsCount");

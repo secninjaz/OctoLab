@@ -3,7 +3,6 @@ package com.gl4a.utils;
 import android.net.Uri;
 import android.os.SystemClock;
 
-import com.gl4a.Gl4Application;
 import com.gl4a.ServiceFactory;
 import com.gl4a.gitlab.model.GitLabProject;
 import com.gl4a.gitlab.service.GitLabProjectService;

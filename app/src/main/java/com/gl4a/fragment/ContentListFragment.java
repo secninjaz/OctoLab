@@ -44,7 +44,6 @@ import com.gl4a.gitlab.service.GitLabRepositoryService;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.DownloadUtils;
 import com.gl4a.utils.FileUtils;
-import com.gl4a.utils.IntentUtils;
 import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.StringUtils;
 import com.gl4a.widget.ContextMenuAwareRecyclerView;
@@ -324,6 +323,13 @@ public class ContentListFragment extends ListDataBaseFragment<GitLabTreeItem> im
         // The root from the project's overview, shared with About and Commits, when it has
         // it (#350); folders below are asked for as before
         return com.gl4a.utils.ProjectOverview.get(mRepository, ref, bypassCache)
+                // When the tab gets it, for the debug log (#398): no value in the line
+                .doOnSuccess(overview -> {
+                    if (com.gl4a.utils.ProjectOverview.debugTimings()) {
+                        com.gl4a.utils.ProjectOverview.logTiming(
+                                "Files tab: project overview received");
+                    }
+                })
                 .<List<GitLabTreeItem>>flatMap(overview -> overview.rootFiles != null
                         ? Single.just(overview.rootFilesCopy()) : rest)
                 .compose(RxUtils.sortList(COMPARATOR));

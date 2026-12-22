@@ -23,7 +23,8 @@ public class GitLabComment implements Parcelable {
      */
     @Json(name = "user_can_admin") public Boolean userCanAdmin;
     // Whether the user may resolve this note's thread, where GitLab said (GraphQL's
-    // userPermissions.resolveNote, a group's own work item, #378); null: not said (REST)
+    // userPermissions.resolveNote of the thread's first note: an issue's, merge request's or
+    // group's own work item's notes, #378, #386); null: not said (REST)
     @Json(name = "user_can_resolve") public Boolean userCanResolve;
     @Json(name = "created_at") public String createdAt;
     @Json(name = "updated_at") public String updatedAt;
@@ -64,9 +65,6 @@ public class GitLabComment implements Parcelable {
     /** Returns createdAt parsed as a Date for use in timeline comparisons. */
     public Date createdAtDate() { return parseIso(createdAt); }
 
-    /** Returns updatedAt parsed as a Date for edit-timestamp display. */
-    public Date updatedAtDate() { return parseIso(updatedAt); }
-
     private static Date parseIso(String s) {
         if (s == null) return null;
         String[] fmts = {
@@ -86,9 +84,6 @@ public class GitLabComment implements Parcelable {
 
     // Transient field: populated when loading MR diff notes, not from JSON
     private String mrWebUrl = "";
-
-    /** Set the MR web URL so that makeDiffIntent() can open the correct diff view. */
-    public void setMrWebUrl(String url) { this.mrWebUrl = url != null ? url : ""; }
 
     // Transient reaction cache — populated asynchronously from the award emoji API
     /** Set when this "note" stands for resource events (labels/milestone/state), #180. */
@@ -150,7 +145,6 @@ public class GitLabComment implements Parcelable {
     private transient boolean mEditInfoLoaded;
     private transient String mLastEditedAt;
     private transient GitLabUser mLastEditedBy;
-    public boolean editInfoLoaded() { return mEditInfoLoaded; }
     public Date lastEditedAtDate() { return parseIso(mLastEditedAt); }
     public GitLabUser lastEditedBy() { return mLastEditedBy; }
     public GitLabComment withEditInfo(String lastEditedAt, GitLabUser lastEditedBy) {
@@ -188,6 +182,11 @@ public class GitLabComment implements Parcelable {
     // Emoji contents the signed-in user reacted with; null until reaction details are loaded
     private transient java.util.Set<String> mViewerReactedContents;
     public java.util.Set<String> viewerReactedContents() { return mViewerReactedContents; }
+    /** The viewer's own reactions, handed over with the comment's counts (#392). */
+    public GitLabComment withViewerReactedContents(java.util.Set<String> contents) {
+        mViewerReactedContents = contents;
+        return this;
+    }
 
     /** Stores reaction counts and the viewer's own reactions computed from award emoji details. */
     public GitLabComment withReactionDetails(java.util.List<GitLabReaction> details,
@@ -226,7 +225,6 @@ public class GitLabComment implements Parcelable {
     public String htmlUrl() { return ""; }
     public String pullRequestUrl() { return mrWebUrl; }
     public String commitId() { return ""; }
-    public String originalCommitId() { return ""; }
     public String path() {
         if (diffPosition != null) {
             // MR/diff note: prefer new_path (target file); fall back to old_path
@@ -293,6 +291,15 @@ public class GitLabComment implements Parcelable {
         // GitLab's word on editing and resolving it, where it gave one (#377, #378)
         userCanAdmin = (Boolean) in.readValue(Boolean.class.getClassLoader());
         userCanResolve = (Boolean) in.readValue(Boolean.class.getClassLoader());
+        // Its thread, so a list handed to another screen keeps it, e.g. the diff viewer
+        // showing a line's comments thread by thread (#392)
+        mDiscussionId = in.readString();
+        mThreadReply = in.readByte() != 0;
+        // Who resolved its thread and when, so the diff viewer it's handed to shows "Resolved
+        // … by …" as the Discussion tab does (#392)
+        resolvedAt = in.readString();
+        resolvedBy = in.readParcelable(GitLabUser.class.getClassLoader());
+        resolvedByPush = in.readByte() != 0;
     }
 
     @Override
@@ -338,6 +345,11 @@ public class GitLabComment implements Parcelable {
         }
         dest.writeValue(userCanAdmin);
         dest.writeValue(userCanResolve);
+        dest.writeString(mDiscussionId);
+        dest.writeByte((byte) (mThreadReply ? 1 : 0));
+        dest.writeString(resolvedAt);
+        dest.writeParcelable(resolvedBy, flags);
+        dest.writeByte((byte) (resolvedByPush ? 1 : 0));
     }
 
     @Override

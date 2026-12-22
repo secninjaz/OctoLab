@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A project's pipelines' filters in the right side panel, as the work items list's
+     (issue_list_filter): GitLab web's filtered search tokens, in its order (#372) -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:title="@string/issue_filter">
+        <menu>
+            <item
+                android:id="@+id/pipeline_filter_trigger_author"
+                android:title="@string/pipelines_filter_trigger_author" />
+            <item
+                android:id="@+id/pipeline_filter_branch"
+                android:title="@string/pipelines_filter_branch" />
+            <item
+                android:id="@+id/pipeline_filter_tag"
+                android:title="@string/pipelines_filter_tag" />
+            <item
+                android:id="@+id/pipeline_filter_status"
+                android:title="@string/pipelines_filter_status" />
+            <item
+                android:id="@+id/pipeline_filter_source"
+                android:title="@string/pipelines_filter_source" />
+        </menu>
+    </item>
+</menu>

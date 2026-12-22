@@ -5,7 +5,6 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.annotation.WorkerThread;
 
-import com.gl4a.BuildConfig;
 import com.gl4a.Gl4Application;
 import com.gl4a.ServiceFactory;
 
@@ -78,22 +77,34 @@ public final class AccountAuth {
      */
     public static Request.Builder grant(Request.Builder builder, @Nullable String server,
             @Nullable String token, String tokenType) {
-        return TokenScope.grant(builder, server, headerName(tokenType),
-                token != null ? headerValue(token, tokenType) : null);
+        return grant(builder, server, token, tokenType, CustomHeaders.EMPTY);
     }
 
     /**
-     * Sets the account's header with its stored token, as it is, for requests built on the main
-     * thread or outside OkHttp (web views, media players, downloads). Interceptors use
-     * {@link #applyFresh}, which renews it first.
+     * {@link #grant(Request.Builder, String, String, String)} with the account's custom headers
+     * (#381), sent with the token and exactly where it is: only on hops to {@code server}.
      */
-    public static Request.Builder applyStored(Request.Builder builder, @Nullable String login) {
-        if (login == null) return builder;
-        Gl4Application app = Gl4Application.get();
-        return apply(builder, app.getTokenForLogin(login), app.getTokenTypeForLogin(login));
+    public static Request.Builder grant(Request.Builder builder, @Nullable String server,
+            @Nullable String token, String tokenType, @Nullable CustomHeaders custom) {
+        return TokenScope.grant(builder, server, headerName(tokenType),
+                token != null ? headerValue(token, tokenType) : null, custom);
     }
 
-    /** {@code login}'s header as a map, for players and downloads that take one (#378). */
+    /** {@code login}'s custom headers (#381); none without an account. */
+    public static CustomHeaders customHeaders(@Nullable String login) {
+        return login != null && !AccountScope.isNone(login)
+                ? Gl4Application.get().getCustomHeadersForLogin(login) : CustomHeaders.EMPTY;
+    }
+
+    /** Whether {@code login} has custom headers to send (#381). */
+    public static boolean hasCustomHeaders(@Nullable String login) {
+        return !customHeaders(login).isEmpty();
+    }
+
+    /**
+     * {@code login}'s header as a map, for players and downloads that take one (#378), with its
+     * custom headers (#381). Only for an address on its server: the callers check.
+     */
     public static Map<String, String> storedHeaders(@Nullable String login) {
         Map<String, String> headers = new HashMap<>();
         Gl4Application app = Gl4Application.get();
@@ -102,15 +113,8 @@ public final class AccountAuth {
             String type = app.getTokenTypeForLogin(login);
             headers.put(headerName(type), headerValue(token, type));
         }
+        headers.putAll(customHeaders(login).asMap());
         return headers;
-    }
-
-    /** Sets the account's header with a token renewed if it's about to run out. */
-    @WorkerThread
-    public static Request.Builder applyFresh(Request.Builder builder, @Nullable String login) {
-        if (login == null) return builder;
-        return apply(builder, accessToken(login),
-                Gl4Application.get().getTokenTypeForLogin(login));
     }
 
     /**
@@ -179,7 +183,7 @@ public final class AccountAuth {
                     .add("redirect_uri", OAuthLogin.redirectUri())
                     .build();
             try {
-                Tokens tokens = postTokenRequest(instance, form);
+                Tokens tokens = postTokenRequest(instance, form, customHeaders(login));
                 app.putOAuthTokens(login, tokens.accessToken,
                         tokens.refreshToken != null ? tokens.refreshToken : refreshToken,
                         tokens.expiresAt);
@@ -213,9 +217,20 @@ public final class AccountAuth {
     @WorkerThread
     public static Tokens postTokenRequest(String instanceUrl, FormBody form)
             throws IOException, JSONException {
-        Request request = new Request.Builder()
+        return postTokenRequest(instanceUrl, form, CustomHeaders.EMPTY);
+    }
+
+    /**
+     * {@link #postTokenRequest(String, FormBody)} with the account's custom headers (#381),
+     * on its server only, as for every other request: a proxy in front of it needs them here
+     * too.
+     */
+    @WorkerThread
+    public static Tokens postTokenRequest(String instanceUrl, FormBody form,
+            @Nullable CustomHeaders custom) throws IOException, JSONException {
+        Request request = TokenScope.grant(new Request.Builder()
                 .url(trimSlash(instanceUrl) + "/oauth/token")
-                .post(form)
+                .post(form), trimSlash(instanceUrl), null, null, custom)
                 .build();
         try (Response response = client().newCall(request).execute()) {
             String text = response.body() != null ? response.body().string() : "";
@@ -237,7 +252,7 @@ public final class AccountAuth {
      * working at once. Best effort, in the background; removing never waits for it.
      */
     public static void revokeInBackground(String instanceUrl, @Nullable String accessToken,
-            @Nullable String refreshToken) {
+            @Nullable String refreshToken, @Nullable CustomHeaders custom) {
         String clientId = OAuthLogin.clientIdFor(instanceUrl);
         if (clientId == null) return;
         new Thread(() -> {
@@ -247,9 +262,10 @@ public final class AccountAuth {
                         .add("client_id", clientId)
                         .add("token", token)
                         .build();
-                Request request = new Request.Builder()
+                // With the account's custom headers, on its server only (#381)
+                Request request = TokenScope.grant(new Request.Builder()
                         .url(trimSlash(instanceUrl) + "/oauth/revoke")
-                        .post(form)
+                        .post(form), trimSlash(instanceUrl), null, null, custom)
                         .build();
                 try (Response response = client().newCall(request).execute()) {
                     Log.d(TAG, "Revoking an OAuth token: HTTP " + response.code());

@@ -73,11 +73,6 @@ public class IssueLabelSpan extends ReplacementSpan {
         return at > 0 && at + SCOPE.length() < name.length() ? start + at : -1;
     }
 
-    /** Each part's width: its text and padding on both sides. */
-    private float partWidth(Paint paint, CharSequence text, int start, int end) {
-        return paint.measureText(text, start, end) + 2 * mPadding;
-    }
-
     private float labelWidth(Paint paint, CharSequence text, int start, int end) {
         int scope = scopeEnd(text, start, end);
         // A plain label with the same room at its ends as a scoped one (#341)
@@ -116,6 +111,8 @@ public class IssueLabelSpan extends ReplacementSpan {
     public int getSize(@NonNull Paint paint, CharSequence text,
             int start, int end, Paint.FontMetricsInt fm) {
         paint.setTextSize(mTextSize);
+        // GitLab's look at full width, also in a list row's narrower text (RowText, #379)
+        paint.setTextScaleX(1f);
         if (fm != null) {
             paint.getFontMetricsInt(fm);
             mAscent = -fm.ascent;
@@ -132,6 +129,8 @@ public class IssueLabelSpan extends ReplacementSpan {
     public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end,
             float x, int top, int y, int bottom, @NonNull Paint paint) {
         paint.setTextSize(mTextSize);
+        // GitLab's look at full width, also in a list row's narrower text (RowText, #379)
+        paint.setTextScaleX(1f);
         final float bgLeft = x;
         final float bgRight = bgLeft + labelWidth(paint, text, start, end);
         final float bgTop = y - mAscent - mPadding;

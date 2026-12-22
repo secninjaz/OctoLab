@@ -176,6 +176,14 @@ public class AvatarHandler {
         GitAuthorLinks.put(email, user);
     }
 
+    /**
+     * {@link #rememberGitAuthor} for every link of a list (a commit list's authors), in its
+     * order, saved once (#389).
+     */
+    public static void rememberGitAuthors(@Nullable GitAuthorLinks.Batch links) {
+        GitAuthorLinks.putAll(links);
+    }
+
     /** Returns the resolved GitLabUser for a commit author email, or null if not yet loaded. */
     /**
      * A git author (commit author, contributor): the avatar of the GitLab account with that
@@ -656,6 +664,33 @@ public class AvatarHandler {
     private static void showInitials(ImageView view, Drawable tile) {
         removeOldRequest(new ImageViewDelegate(view));
         view.setImageDrawable(tile);
+    }
+
+    /**
+     * THE way a view that may have shown a picture shows a plain icon instead (0: nothing), as
+     * {@link #showInitials}: a recycled bookmark row whose author's picture was still loading
+     * doesn't get it over its type's icon when that request ends (#379). Every icon is drawn
+     * at list_type_icon_size, centred in the picture's place, whatever its own size, never
+     * stretched to a larger picture's size; a view that shows pictures again sets its scale
+     * type back (BookmarkActions.bindIcon).
+     */
+    public static void showIcon(ImageView view, @androidx.annotation.DrawableRes int icon) {
+        removeOldRequest(new ImageViewDelegate(view));
+        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        Drawable drawable = icon != 0
+                ? androidx.appcompat.content.res.AppCompatResources.getDrawable(
+                        view.getContext(), icon)
+                : null;
+        if (drawable != null) {
+            int size = view.getResources().getDimensionPixelSize(
+                    com.gl4a.R.dimen.list_type_icon_size);
+            android.graphics.drawable.LayerDrawable sized =
+                    new android.graphics.drawable.LayerDrawable(new Drawable[] { drawable });
+            sized.setLayerSize(0, size, size);
+            view.setImageDrawable(sized);
+        } else {
+            view.setImageDrawable(null);
+        }
     }
 
     /** The pictures of {@code login}'s account; null: no account (nothing signed in). */
@@ -1139,6 +1174,162 @@ public class AvatarHandler {
         return loadKept(instance, user.id(), avatarUrl, null, target);
     }
 
+    // ── Avatars in web views (#392) ─────────────────────────────────────────
+    // A comment card in a web view (WebCommentCards) shows its author's avatar at a made-up
+    // address the app answers (WebViewImages.intercept), from the same store, sign-in and
+    // initials as an avatar in a row: one the app already keeps is shown without asking.
+
+    /** The made-up host a web view asks for a user's avatar at; answered by the app. */
+    static final String WEB_AVATAR_HOST = "avatar.octolab.invalid";
+
+    /**
+     * The address a web view shows {@code user}'s avatar at (answered by {@link #webAvatar}):
+     * a token the app made, standing for the user (id, username, avatar address). Only
+     * addresses made here are answered, so a note's own HTML on the page can't name another
+     * user's id with a picture of its choosing and have it kept as theirs.
+     */
+    public static String webAvatarUrl(@Nullable GitLabUser user) {
+        WebAvatar avatar = user != null
+                ? new WebAvatar(user.id(), user.login(), user.avatarUrl())
+                : new WebAvatar(0, null, null);
+        return new okhttp3.HttpUrl.Builder().scheme("https").host(WEB_AVATAR_HOST)
+                .addPathSegment("user").addQueryParameter("t", webAvatarToken(avatar))
+                .build().toString();
+    }
+
+    /** A user a web view's avatar address stands for ({@link #webAvatarUrl}). */
+    static final class WebAvatar {
+        final long id;
+        @Nullable
+        final String login;
+        @Nullable
+        final String url;
+
+        WebAvatar(long id, @Nullable String login, @Nullable String url) {
+            this.id = id;
+            this.login = login;
+            this.url = url;
+        }
+
+        String key() {
+            return id + "\n" + (login != null ? login : "") + "\n" + (url != null ? url : "");
+        }
+    }
+
+    // The addresses the app made (#392): token -> user, and each user's token, so the same
+    // user keeps one address (one picture in the web view's own cache). The oldest go first.
+    private static final int WEB_AVATAR_TOKENS = 4096;
+    private static final java.security.SecureRandom WEB_AVATAR_RANDOM =
+            new java.security.SecureRandom();
+    private static final java.util.Map<String, String> sWebAvatarTokens =
+            new java.util.HashMap<>();
+    private static final java.util.Map<String, WebAvatar> sWebAvatars =
+            new java.util.LinkedHashMap<String, WebAvatar>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(
+                        java.util.Map.Entry<String, WebAvatar> eldest) {
+                    if (size() <= WEB_AVATAR_TOKENS) return false;
+                    sWebAvatarTokens.remove(eldest.getValue().key());
+                    return true;
+                }
+            };
+
+    private static String webAvatarToken(WebAvatar avatar) {
+        synchronized (sWebAvatars) {
+            String key = avatar.key();
+            String token = sWebAvatarTokens.get(key);
+            if (token != null && sWebAvatars.get(token) != null) return token;
+            byte[] bytes = new byte[16];
+            WEB_AVATAR_RANDOM.nextBytes(bytes);
+            StringBuilder hex = new StringBuilder(32);
+            for (byte b : bytes) hex.append(String.format(java.util.Locale.ROOT, "%02x", b));
+            token = hex.toString();
+            sWebAvatars.put(token, avatar);
+            sWebAvatarTokens.put(key, token);
+            return token;
+        }
+    }
+
+    /** The user the app's avatar address {@code url} stands for; null: not one it made. */
+    @Nullable
+    static WebAvatar webAvatarOf(@Nullable String url) {
+        okhttp3.HttpUrl parsed = url != null ? okhttp3.HttpUrl.parse(url) : null;
+        if (parsed == null || !WEB_AVATAR_HOST.equals(parsed.host())) return null;
+        String token = parsed.queryParameter("t");
+        if (token == null) return null;
+        synchronized (sWebAvatars) {
+            return sWebAvatars.get(token);
+        }
+    }
+
+    /** Whether {@code url} is a web view's avatar address ({@link #webAvatarUrl}). */
+    public static boolean isWebAvatar(String url) {
+        okhttp3.HttpUrl parsed = okhttp3.HttpUrl.parse(url);
+        return parsed != null && WEB_AVATAR_HOST.equals(parsed.host());
+    }
+
+    /**
+     * The answer to a web view's avatar address: the avatar as a row shows it (round), for
+     * {@code login}'s account (the web view's screen): from memory or the store while fresh,
+     * else asked for with its sign-in on its own server only, as any avatar; the initials
+     * when there's none. Blocking: called from shouldInterceptRequest.
+     *
+     * @param failed the page's authors it couldn't get (kept by WebViewImages, cleared with a
+     *               new page): not asked again, shown as initials
+     */
+    public static android.webkit.WebResourceResponse webAvatar(Context context, String url,
+            @Nullable String login, java.util.Set<String> failed) {
+        WebAvatar avatar = webAvatarOf(url);
+        if (avatar == null) {
+            // Not an address the app made (#392), e.g. one written in a note: no picture,
+            // nothing asked for or kept
+            return new android.webkit.WebResourceResponse("image/png", null, 404, "Not found",
+                    new java.util.HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
+        }
+        long id = avatar.id;
+        String name = avatar.login;
+        String avatarUrl = avatar.url;
+        synchronized (AvatarHandler.class) {
+            if (sCache == null) initialize(context);
+        }
+        PictureTarget target = target(login);
+        Bitmap bitmap = null;
+        if (id > 0 && target.sends()) {
+            // One at a time: an author on several notes of a page is asked for once, then
+            // found in memory
+            synchronized (WEB_AVATAR_LOCK) {
+                String instance = target.userScope;
+                String key = cacheKey(instance, id);
+                bitmap = loadBitmapFromCache(context, key);
+                // An author the page couldn't get isn't asked again for its other notes: the
+                // initials, until the page is loaded anew
+                String known = bitmap == null && avatarUrl != null && !failed.contains(key)
+                        ? makeUrl(target.absolute(avatarUrl)) : null;
+                if (known != null) {
+                    bitmap = loadKept(instance, id, known, null, target);
+                    if (bitmap == null) failed.add(key);
+                }
+            }
+        }
+        int size = Math.max(sMaxImageSizePx, 1);
+        Bitmap shown;
+        if (bitmap != null) {
+            shown = toCircle(bitmap);
+        } else {
+            // The initials, as a row shows them for this user
+            shown = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Drawable tile = new DefaultAvatarDrawable(name, id, false);
+            tile.setBounds(0, 0, size, size);
+            tile.draw(new Canvas(shown));
+        }
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        shown.compress(Bitmap.CompressFormat.PNG, 100, png);
+        return new android.webkit.WebResourceResponse("image/png", null,
+                new java.io.ByteArrayInputStream(png.toByteArray()));
+    }
+
+    private static final Object WEB_AVATAR_LOCK = new Object();
+
     /**
      * The picture {@code view} shows, or null when it shows initials or nothing: what a
      * {@link com.gl4a.fragment.PicturePreviewDialogFragment} starts from at once (#358).
@@ -1563,50 +1754,6 @@ public class AvatarHandler {
             if (!resp.isSuccessful() || resp.body() == null) return null;
             return resp.body().string();
         }
-    }
-
-    /** Returns the unescaped value of {@code "key":"VALUE"}, or null if absent/null/empty. */
-    private static String parseJsonString(String json, String key) {
-        String search = "\"" + key + "\":\"";
-        int idx = json.indexOf(search);
-        if (idx < 0) return null;
-        int start = idx + search.length();
-        int end = json.indexOf("\"", start);
-        if (end <= start) return null;
-        String v = json.substring(start, end).replace("\\/", "/").replace("\\u0026", "&");
-        return (v.isEmpty() || v.equals("null")) ? null : v;
-    }
-
-    /** Returns the long value of {@code "key":N}, or 0 if absent or JSON null. */
-    private static long parseJsonLong(String json, String key) {
-        String search = "\"" + key + "\":";
-        int idx = json.indexOf(search);
-        if (idx < 0) return 0;
-        int start = idx + search.length();
-        while (start < json.length() && json.charAt(start) == ' ') start++;
-        if (start >= json.length() || json.charAt(start) == 'n') return 0; // null
-        int end = start;
-        while (end < json.length()
-                && (Character.isDigit(json.charAt(end)) || json.charAt(end) == '-')) end++;
-        try { return Long.parseLong(json.substring(start, end)); }
-        catch (NumberFormatException e) { return 0; }
-    }
-
-    /** Returns the raw JSON object string for {@code "key":{...}}, or null if absent. */
-    private static String parseJsonObject(String json, String key) {
-        String search = "\"" + key + "\":{";
-        int idx = json.indexOf(search);
-        if (idx < 0) return null;
-        int start = idx + search.length() - 1; // position of opening {
-        int depth = 1;
-        int i = start + 1;
-        while (i < json.length() && depth > 0) {
-            char c = json.charAt(i);
-            if (c == '{') depth++;
-            else if (c == '}') depth--;
-            i++;
-        }
-        return depth == 0 ? json.substring(start, i) : null;
     }
 
     /**

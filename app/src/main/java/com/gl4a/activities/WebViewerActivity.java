@@ -61,6 +61,11 @@ public abstract class WebViewerActivity extends BaseActivity implements
         SwipeRefreshLayout.ChildScrollDelegate, View.OnTouchListener {
 
     protected final Point mLastTouchDown = new Point();
+    /**
+     * When the user last put a finger down on or lifted it from the page (uptime ms), so the
+     * page's calls into the app can tell they follow a real touch (#392); 0: never.
+     */
+    protected volatile long mLastTouchTime;
 
     private WebView mWebView;
     private WebView mPrintWebView;
@@ -291,6 +296,10 @@ public abstract class WebViewerActivity extends BaseActivity implements
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
             mLastTouchDown.set((int) event.getX(), (int) event.getY());
         }
+        if (event.getAction() == MotionEvent.ACTION_DOWN
+                || event.getAction() == MotionEvent.ACTION_UP) {
+            mLastTouchTime = android.os.SystemClock.uptimeMillis();
+        }
         return false;
     }
 
@@ -409,6 +418,11 @@ public abstract class WebViewerActivity extends BaseActivity implements
     /** Runs a script in the shown page, e.g. the job log's scroll to top / bottom (#171). */
     protected void runPageScript(String script) {
         if (mWebView != null) mWebView.evaluateJavascript(script, null);
+    }
+
+    /** {@link #runPageScript(String)}, with the script's result (as JSON) to {@code result}. */
+    protected void runPageScript(String script, android.webkit.ValueCallback<String> result) {
+        if (mWebView != null) mWebView.evaluateJavascript(script, result);
     }
 
     /**

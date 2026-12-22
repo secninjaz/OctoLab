@@ -18,16 +18,17 @@ package com.gl4a.activities;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.text.TextUtils;
 
-import com.gl4a.R;
 import com.gl4a.ServiceFactory;
 import com.gl4a.gitlab.model.GitLabComment;
+import com.gl4a.gitlab.model.GitLabCommitDiscussion;
 import com.gl4a.gitlab.service.GitLabCommitService;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.IntentUtils;
-import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.SingleFactory;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import io.reactivex.Single;
@@ -62,8 +63,12 @@ public class CommitDiffViewerActivity extends DiffViewerActivity<GitLabComment> 
         return builder.build();
     }
 
+    /**
+     * Not yet: editing and deleting a commit's line comment aren't done for GitLab, so they
+     * aren't offered on the comments now shown (#392).
+     */
     @Override
-    protected boolean canReply() {
+    protected boolean canEditComments() {
         return false;
     }
 
@@ -86,10 +91,39 @@ public class CommitDiffViewerActivity extends DiffViewerActivity<GitLabComment> 
     @Override
     protected Single<List<GitLabComment>> getCommentsSingle(boolean bypassCache) {
         GitLabCommitService service = ServiceFactory.get(GitLabCommitService.class, bypassCache);
-        // Resolve project ID via owner/repo — SingleFactory.getProjectId handles this.
+        // The commit's threads, every page: their comments on lines have their note IDs and
+        // positions, which the commit's comments API leaves out, so none showed (#392)
         return SingleFactory.getProjectId(mRepoOwner, mRepoName)
-                .flatMap(projectId -> service.getCommitComments(projectId, mSha, 1, 100)
-                        .map(ApiHelpers::throwOnFailure))
-                .compose(RxUtils.<GitLabComment>filter(c -> c.position() != null));
+                .flatMap(projectId -> ApiHelpers.<GitLabCommitDiscussion>allPages(
+                        page -> service.getCommitDiscussions(projectId, mSha, page, 100)))
+                .map(discussions -> {
+                    List<GitLabComment> notes = new ArrayList<>();
+                    for (GitLabCommitDiscussion discussion : discussions) {
+                        if (discussion.notes == null) continue;
+                        for (int i = 0; i < discussion.notes.size(); i++) {
+                            GitLabComment note = discussion.notes.get(i);
+                            // Its thread, so a line's comments show thread by thread
+                            note.withThread(discussion.id, i > 0);
+                            if (note.position() != null) notes.add(note);
+                        }
+                    }
+                    return notes;
+                });
+    }
+
+    /**
+     * The commit page's comments (its comments API's, as the Commit tab counts them) have no
+     * note IDs or positions: when any is on this file, its comments are loaded as on a
+     * refresh, two requests (its threads, then their stored HTML); none otherwise. Those the
+     * Comments tab handed over are complete (#392).
+     */
+    @Override
+    protected Single<List<GitLabComment>> completeHandedOver(List<GitLabComment> comments) {
+        for (GitLabComment comment : comments) {
+            if (comment.diffPosition == null && TextUtils.equals(comment.path(), mPath)) {
+                return getCommentsSingle(false);
+            }
+        }
+        return Single.just(comments);
     }
 }

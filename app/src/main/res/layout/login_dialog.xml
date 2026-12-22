@@ -27,6 +27,22 @@
 
     </com.google.android.material.textfield.TextInputLayout>
 
+    <!-- Custom headers for a server behind a proxy, before signing in (#381); not for
+         gitlab.com -->
+    <TextView
+        android:id="@+id/custom_headers_link"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="-8dp"
+        android:layout_marginBottom="8dp"
+        android:background="?attr/selectableItemBackground"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:text="@string/custom_headers_none"
+        android:textAppearance="?android:attr/textAppearanceSmall"
+        android:textColor="@color/link_text"
+        android:visibility="gone" />
+
     <!-- Auth mode selector -->
     <RadioGroup
         android:id="@+id/login_mode"
@@ -101,14 +117,10 @@
         <!-- Opens the instance's token page with name and scopes pre-filled (#169) -->
         <TextView
             android:id="@+id/create_token_link"
+            style="@style/TextLink"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:background="?attr/selectableItemBackground"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp"
-            android:textAppearance="?android:attr/textAppearanceSmall"
-            android:textColor="@color/link_text" />
+            android:layout_marginTop="4dp" />
 
     </LinearLayout>
 

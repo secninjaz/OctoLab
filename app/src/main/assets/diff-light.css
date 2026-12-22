@@ -35,14 +35,3 @@ pre > div {
 .highlighted {
     background: #ffffb8;
 }
-
-.reaction {
-    display: inline-block;
-    padding-left: 4px;
-    padding-right: 4px;
-}
-
-.reaction > svg > path {
-    opacity: 0.6;
-    fill: #343434;
-}

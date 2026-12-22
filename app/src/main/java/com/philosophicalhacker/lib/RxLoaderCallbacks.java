@@ -2,7 +2,6 @@ package com.philosophicalhacker.lib;
 
 import android.content.Context;
 import android.os.Bundle;
-import android.util.Log;
 import androidx.loader.app.LoaderManager;
 import androidx.loader.content.Loader;
 import io.reactivex.android.schedulers.AndroidSchedulers;

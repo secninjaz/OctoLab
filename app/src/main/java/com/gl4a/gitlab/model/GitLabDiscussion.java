@@ -55,35 +55,46 @@ public class GitLabDiscussion {
         List<GitLabComment> result = new ArrayList<>();
         for (GitLabDiscussion d : discussions) {
             if (d.notes == null) continue;
-            boolean thread = !d.individualNote && d.notes.size() > 1;
-            for (int i = 0; i < d.notes.size(); i++) {
-                GitLabComment note = d.notes.get(i);
-                note.withThread(d.id, !d.individualNote && i > 0);
-                note.setThreadPosition(!thread ? GitLabComment.THREAD_NONE
-                        : i == 0 ? GitLabComment.THREAD_FIRST
-                        : i == d.notes.size() - 1 ? GitLabComment.THREAD_LAST
-                        : GitLabComment.THREAD_MIDDLE);
-                result.add(note);
-            }
-            if (thread) {
-                boolean resolved = false;
-                for (GitLabComment note : d.notes) {
-                    if (note.resolvable && note.resolved) resolved = true;
-                }
-                for (GitLabComment note : d.notes) note.threadResolved = resolved;
-                GitLabComment.ThreadSummary summary = new GitLabComment.ThreadSummary();
-                summary.replyCount = d.notes.size() - 1;
-                GitLabComment last = d.notes.get(d.notes.size() - 1);
-                summary.lastReplyAuthor = last.user();
-                summary.lastReplyAt = last.createdAt;
-                java.util.Set<String> seen = new java.util.HashSet<>();
-                for (int i = 1; i < d.notes.size(); i++) {
-                    GitLabUser u = d.notes.get(i).user();
-                    if (u != null && seen.add(u.login())) summary.replyAuthors.add(u);
-                }
-                d.notes.get(0).threadSummary = summary;
-            }
+            applyThread(d.id, d.individualNote, d.notes);
+            result.addAll(d.notes);
         }
         return result;
+    }
+
+    /**
+     * THE thread state of a discussion's notes, in order (#123, #179): each tagged with its
+     * discussion, its place in the thread's card, the thread's resolved state, and on the first
+     * note the "N replies" summary. For {@link #flatten}, and for a thread put together from
+     * notes handed to another screen, e.g. the diff viewer's line comments (#392).
+     */
+    public static void applyThread(String discussionId, boolean individualNote,
+            List<GitLabComment> notes) {
+        boolean thread = !individualNote && notes.size() > 1;
+        for (int i = 0; i < notes.size(); i++) {
+            GitLabComment note = notes.get(i);
+            note.withThread(discussionId, !individualNote && i > 0);
+            note.setThreadPosition(!thread ? GitLabComment.THREAD_NONE
+                    : i == 0 ? GitLabComment.THREAD_FIRST
+                    : i == notes.size() - 1 ? GitLabComment.THREAD_LAST
+                    : GitLabComment.THREAD_MIDDLE);
+        }
+        if (thread) {
+            boolean resolved = false;
+            for (GitLabComment note : notes) {
+                if (note.resolvable && note.resolved) resolved = true;
+            }
+            for (GitLabComment note : notes) note.threadResolved = resolved;
+            GitLabComment.ThreadSummary summary = new GitLabComment.ThreadSummary();
+            summary.replyCount = notes.size() - 1;
+            GitLabComment last = notes.get(notes.size() - 1);
+            summary.lastReplyAuthor = last.user();
+            summary.lastReplyAt = last.createdAt;
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int i = 1; i < notes.size(); i++) {
+                GitLabUser u = notes.get(i).user();
+                if (u != null && seen.add(u.login())) summary.replyAuthors.add(u);
+            }
+            notes.get(0).threadSummary = summary;
+        }
     }
 }

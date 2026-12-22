@@ -18,7 +18,6 @@ package com.gl4a.adapter;
 import android.content.Context;
 import android.content.Intent;
 import androidx.annotation.Nullable;
-import androidx.annotation.StringRes;
 import androidx.recyclerview.widget.RecyclerView;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
@@ -84,11 +83,8 @@ public class EventAdapter extends RootAdapter<GitLabEvent, EventAdapter.EventVie
                 mContext, event.createdAt(), false));
 
         // What it's about, on the feed's type badge, as on To-dos (#288)
-        int iconResId = com.gl4a.utils.FeedTypeIcons.forEvent(event);
-        if (iconResId != 0) {
-            holder.ivIcon.setImageResource(iconResId);
-        }
-        holder.ivIcon.setVisibility(iconResId != 0 ? View.VISIBLE : View.GONE);
+        com.gl4a.utils.AvatarTypeBadge.show(holder.ivIcon,
+                com.gl4a.utils.FeedTypeIcons.forEvent(event));
 
         CharSequence content = formatDescription(event);
         // Not the title again under it, e.g. a milestone's or an issue's title already in the

@@ -22,10 +22,10 @@ public class VideoFramesReadTest {
     public void oneReadPerVideoAndAccount_neverShared() {
         OkHttpClient a = new OkHttpClient();
         OkHttpClient b = new OkHttpClient();
-        assertEquals(VideoFrames.readKey(a, VIDEO), VideoFrames.readKey(a, VIDEO));
-        assertNotEquals(VideoFrames.readKey(a, VIDEO), VideoFrames.readKey(b, VIDEO));
-        assertNotEquals(VideoFrames.readKey(a, VIDEO),
-                VideoFrames.readKey(a, VIDEO + "?other"));
+        assertEquals(VideoFrames.readKey(a, null, VIDEO), VideoFrames.readKey(a, null, VIDEO));
+        assertNotEquals(VideoFrames.readKey(a, null, VIDEO), VideoFrames.readKey(b, null, VIDEO));
+        assertNotEquals(VideoFrames.readKey(a, null, VIDEO),
+                VideoFrames.readKey(a, null, VIDEO + "?other"));
     }
 
     @Test
@@ -36,14 +36,14 @@ public class VideoFramesReadTest {
         }).build();
         android.graphics.Bitmap framesOfA = android.graphics.Bitmap.createBitmap(
                 16, 9, android.graphics.Bitmap.Config.ARGB_8888);
-        VideoFrames.keep(VideoFrames.readKey(a, VIDEO), framesOfA);
+        VideoFrames.keep(VideoFrames.readKey(a, null, VIDEO), framesOfA);
         // A's frame is A's
-        assertEquals(framesOfA, VideoFrames.firstFrame(a, VIDEO, 540));
+        assertEquals(framesOfA, VideoFrames.firstFrame(a, null, VIDEO, 540));
         // B, the same video: not from A's frame, read for B (nothing readable in a test)
-        assertNull(VideoFrames.kept(VideoFrames.readKey(b, VIDEO)));
+        assertNull(VideoFrames.kept(VideoFrames.readKey(b, null, VIDEO)));
         Object forB;
         try {
-            forB = VideoFrames.firstFrame(b, VIDEO, 540);
+            forB = VideoFrames.firstFrame(b, null, VIDEO, 540);
         } catch (java.io.IOException e) {
             forB = e;
         }
@@ -88,7 +88,7 @@ public class VideoFramesReadTest {
             final int n = i;
             askers[i] = new Thread(() -> {
                 try {
-                    results[n] = VideoFrames.firstFrame(client, VIDEO, 540);
+                    results[n] = VideoFrames.firstFrame(client, null, VIDEO, 540);
                 } catch (java.io.IOException e) {
                     results[n] = e;
                 }

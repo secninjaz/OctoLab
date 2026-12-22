@@ -157,6 +157,8 @@
         <activity android:name=".activities.MilestoneActivity" android:exported="false" />
         <!-- A pipeline's and a job's pages (#171); the job's log keeps its place when turned -->
         <activity android:name=".activities.PipelineActivity" android:exported="false" />
+        <!-- A project's pipelines list (#372) -->
+        <activity android:name=".activities.PipelineListActivity" android:exported="false" />
         <activity android:name=".activities.JobActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize" />

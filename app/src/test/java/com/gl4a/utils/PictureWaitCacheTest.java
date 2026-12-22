@@ -1,7 +1,5 @@
 package com.gl4a.utils;
 
-import com.sun.net.httpserver.HttpServer;
-
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -32,7 +30,7 @@ public class PictureWaitCacheTest {
     private static final String GITLAB_CACHE_CONTROL = "max-age=1, private, must-revalidate, "
             + "stale-while-revalidate=60, stale-if-error=300, s-maxage=60";
 
-    private HttpServer mServer;
+    private LocalHttpServer mServer;
     private File mCacheDir;
     private final AtomicInteger mAsked = new AtomicInteger();
     /** Whole pictures sent, as against "not modified" answers. */
@@ -40,7 +38,7 @@ public class PictureWaitCacheTest {
 
     @Before
     public void setUp() throws IOException {
-        mServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mServer = LocalHttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         mServer.createContext("/uploads/picture.png", exchange -> {
             mAsked.incrementAndGet();
             byte[] body = new byte[] { 1, 2, 3, 4 };

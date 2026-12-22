@@ -33,12 +33,12 @@ import okhttp3.FormBody;
  * sent, then swaps the code and the verifier for the tokens and asks who signed in.
  */
 public final class OAuthLogin {
-    private static final String GITLAB_COM = Gl4Application.DEFAULT_INSTANCE;
     private static final String SCOPE = "api";
     private static final String PREFS = "oauth_pending";
     private static final String KEY_STATE = "state";
     private static final String KEY_VERIFIER = "verifier";
     private static final String KEY_INSTANCE = "instance";
+    private static final String KEY_STARTED_AT = "started_at";
 
     private OAuthLogin() {
     }
@@ -78,17 +78,24 @@ public final class OAuthLogin {
         return clientIdFor(instanceUrl) != null;
     }
 
+    /** The server an OAuth sign-in on {@code instanceUrl} is made with, as its account's. */
+    public static String instanceFor(@Nullable String instanceUrl) {
+        return "https://" + hostOf(instanceUrl);
+    }
+
     /** The server's own sign-in page; the answer comes back to {@link #isCallback}. */
     public static void start(Activity activity, String instanceUrl) {
         String clientId = clientIdFor(instanceUrl);
         if (clientId == null) return;
-        String instance = "https://" + hostOf(instanceUrl);
+        String instance = instanceFor(instanceUrl);
         String verifier = randomString(32);
         String state = randomString(16);
         prefs(activity).edit()
                 .putString(KEY_VERIFIER, verifier)
                 .putString(KEY_STATE, state)
                 .putString(KEY_INSTANCE, instance)
+                // When it went to the browser: an abandoned sign-in stops counting (#381)
+                .putLong(KEY_STARTED_AT, System.currentTimeMillis())
                 .commit();
         Uri uri = Uri.parse(instance + "/oauth/authorize").buildUpon()
                 .appendQueryParameter("client_id", clientId)
@@ -100,6 +107,33 @@ public final class OAuthLogin {
                 .appendQueryParameter("code_challenge_method", "S256")
                 .build();
         IntentUtils.openInCustomTabOrBrowser(activity, uri);
+    }
+
+    /**
+     * Whether an OAuth sign-in was started less than {@link #PENDING_FOR_MS} ago and its answer
+     * hasn't come back yet (#381): one left in the browser stops counting then.
+     */
+    public static boolean isPending(Context context) {
+        SharedPreferences prefs = prefs(context);
+        return isPending(prefs.getString(KEY_STATE, null), prefs.getLong(KEY_STARTED_AT, 0),
+                System.currentTimeMillis());
+    }
+
+    /** How long a sign-in in the browser counts as under way (#381). */
+    static final long PENDING_FOR_MS = 15 * 60 * 1000L;
+
+    static boolean isPending(@Nullable String state, long startedAt, long now) {
+        return state != null && startedAt > 0 && now >= startedAt
+                && now - startedAt < PENDING_FOR_MS;
+    }
+
+    /**
+     * The sign-in in the browser was cancelled (#381): its one-time values and the custom
+     * headers entered for it are forgotten, so nothing of it is kept.
+     */
+    public static void cancel(Context context) {
+        prefs(context).edit().clear().commit();
+        Gl4Application.get().setSignInHeaders(null, null);
     }
 
     public static boolean isCallback(@Nullable Uri uri) {
@@ -151,7 +185,10 @@ public final class OAuthLogin {
                     .add("redirect_uri", redirectUri())
                     .add("code_verifier", verifier)
                     .build();
-            return AccountAuth.postTokenRequest(instance[0], form);
+            // With the custom headers entered for this sign-in, if any (#381); the browser
+            // step before it can't send them
+            return AccountAuth.postTokenRequest(instance[0], form,
+                    Gl4Application.get().getSignInHeaders(instance[0]));
         }).flatMap(tokens -> ServiceFactory.getForToken(GitLabUserService.class,
                         instance[0] + "/api/v4/", tokens.accessToken,
                         Gl4Application.TOKEN_TYPE_OAUTH)

@@ -13,7 +13,6 @@ public class NotificationHolder {
     @NonNull
     public final GitLabProject repository;
 
-    private boolean mLastRepositoryNotification;
     /** A project header (#288): whether its group shows everything, and whether it can. */
     public boolean expanded;
     public boolean canExpand;
@@ -35,14 +34,6 @@ public class NotificationHolder {
         }
         repository = p;
         mRead = !notification.isUnread();
-    }
-
-    public boolean isLastRepositoryNotification() {
-        return mLastRepositoryNotification;
-    }
-
-    public void setIsLastRepositoryNotification(boolean value) {
-        mLastRepositoryNotification = value;
     }
 
     public boolean isRead() {

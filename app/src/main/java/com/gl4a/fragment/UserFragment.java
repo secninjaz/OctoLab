@@ -17,7 +17,6 @@ package com.gl4a.fragment;
 
 import android.content.Intent;
 import android.os.Bundle;
-import androidx.core.content.ContextCompat;
 
 import android.text.format.DateFormat;
 import android.view.LayoutInflater;
@@ -27,23 +26,19 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
 import com.gl4a.activities.GistListActivity;
-import com.gl4a.activities.OrganizationMemberListActivity;
 import com.gl4a.activities.RepositoryActivity;
 import com.gl4a.activities.RepositoryListActivity;
 import com.gl4a.activities.UserActivity;
 import com.gl4a.gitlab.model.GitLabGroup;
-import com.gl4a.gitlab.model.GitLabPage;
 import com.gl4a.gitlab.model.GitLabProject;
 import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.gitlab.service.GitLabGroupService;
 import com.gl4a.gitlab.service.GitLabProjectService;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;
-import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.StringUtils;
 import com.gl4a.widget.OverviewRow;
 
@@ -68,7 +63,6 @@ public class UserFragment extends LoadingFragmentBase implements
 
     private static final int ID_LOADER_REPO_LIST = 0;
     private static final int ID_LOADER_ORG_LIST = 1;
-    private static final int ID_LOADER_ORG_MEMBER_COUNT = 2;
     private static final int ID_LOADER_CONTRIBUTED = 3;
     private static final int ID_LOADER_MEMBERSHIPS = 4;
 
@@ -186,10 +180,6 @@ public class UserFragment extends LoadingFragmentBase implements
         fillTextView(R.id.tv_company, mUser.company());
         fillTextView(R.id.tv_location, mUser.location());
         fillTextView(R.id.tv_bio, mUser.bio() != null ? StringUtils.withEmoji(mUser.bio()) : null);
-    }
-
-    private static int orZero(Integer count) {
-        return count != null ? count : 0;
     }
 
     private void fillTextView(int id, String text) {

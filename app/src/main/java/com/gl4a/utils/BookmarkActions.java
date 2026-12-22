@@ -33,6 +33,8 @@ public final class BookmarkActions {
         @Nullable final String extra;
         final long objectId;
         @Nullable final String avatarUrl;
+        /** An issue's, merge request's or epic's author, from its page (#379). */
+        @Nullable BookmarksProvider.Author author;
 
         /**
          * @param url   the web address of what's shown, as GitLab gives it where possible; it
@@ -61,6 +63,29 @@ public final class BookmarkActions {
         /** Its address, which identifies the bookmark. */
         public String url() {
             return url;
+        }
+
+        /**
+         * Saved with its author, as the page or row already has them (#379): the bookmark
+         * list shows their picture with the type's icon in its corner, at no request.
+         */
+        public Target withAuthor(@Nullable com.gl4a.gitlab.model.GitLabUser user) {
+            author = BookmarksProvider.Author.of(user);
+            return this;
+        }
+
+        /**
+         * A commit saved with its author as its page already has them (#379): the account
+         * GitLab links the commit to, else its git author by name and email.
+         */
+        public Target withCommitAuthor(@Nullable com.gl4a.gitlab.model.GitLabCommit commit) {
+            author = BookmarksProvider.Author.ofCommit(commit);
+            return this;
+        }
+
+        @Nullable
+        BookmarksProvider.Author author() {
+            return author;
         }
 
         /**
@@ -111,7 +136,7 @@ public final class BookmarkActions {
         /** A commit, with its project and short ID below, as {@link #issue} (#289). */
         public static Target commit(String url, @Nullable String title, String project,
                 String sha) {
-            String shortId = sha.length() > 8 ? sha.substring(0, 8) : sha;
+            String shortId = CommitIds.shortId(sha);
             return new Target(BookmarksProvider.Columns.TYPE_COMMIT, url,
                     title != null ? title : shortId, project + "@" + shortId);
         }
@@ -123,7 +148,7 @@ public final class BookmarkActions {
             BookmarksProvider.removeBookmark(context, target.url);
         } else {
             BookmarksProvider.saveBookmark(context, target.name, target.type, target.url,
-                    target.extra, target.objectId, target.avatarUrl, true);
+                    target.extra, target.objectId, target.avatarUrl, target.author, true);
         }
     }
 
@@ -173,6 +198,37 @@ public final class BookmarkActions {
      */
     public static void bindIcon(android.widget.ImageView view, long bookmarkId, int type,
             String name, String url, long objectId, @Nullable String avatarUrl) {
+        bindIcon(view, null, bookmarkId, type, name, url, objectId, avatarUrl, null);
+    }
+
+    /**
+     * {@link #bindIcon}, and for an issue, merge request, epic or commit with its author
+     * (#379): the author's picture, as AvatarHandler shows any user's (a commit's git author
+     * as every git author), with the type's icon in its corner, as Activity's rows show theirs
+     * (AvatarTypeBadge). Without an author (not known yet, or GitLab had none to give) and for
+     * every other kind, the row shows its type's icon at list_type_icon_size, centred, and
+     * {@code badge} hidden.
+     */
+    public static void bindIcon(android.widget.ImageView view,
+            @Nullable android.widget.ImageView badge, long bookmarkId, int type, String name,
+            String url, long objectId, @Nullable String avatarUrl,
+            @Nullable BookmarksProvider.Author author) {
+        // Pictures fill the slot; a type's icon is set apart by AvatarHandler.showIcon
+        view.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        int badgeIcon = badgeIconFor(type);
+        if (badge != null && badgeIcon != 0 && author != null && author.isKnown()) {
+            AvatarHandler.setLogoFrame(view, false);
+            if (author.isGit()) {
+                AvatarHandler.assignGitAuthorAvatar(view, author.name, author.username);
+            } else {
+                AvatarHandler.assignAvatar(view, author.username, author.id, author.avatarUrl);
+            }
+            AvatarTypeBadge.show(badge, badgeIcon);
+            return;
+        }
+        if (badge != null) {
+            AvatarTypeBadge.hide(badge);
+        }
         AvatarHandler.setLogoFrame(view, false);
         switch (type) {
             case BookmarksProvider.Columns.TYPE_USER:
@@ -201,12 +257,28 @@ public final class BookmarkActions {
             AvatarHandler.setLogoFrame(view, true);
             AvatarHandler.assignProjectLogo(view, project);
         } else {
-            int icon = iconFor(type);
-            if (icon != 0) {
-                view.setImageResource(icon);
-            } else {
-                view.setImageDrawable(null);
-            }
+            // Leaving any author's picture still loading for the row's view (#379)
+            AvatarHandler.showIcon(view, iconFor(type));
+        }
+    }
+
+    /**
+     * The type's icon on the corner of an author's picture: Activity's badge icon for the same
+     * kind (FeedTypeIcons, #288); 0 for kinds shown without an author.
+     */
+    @DrawableRes
+    static int badgeIconFor(int type) {
+        switch (type) {
+            case BookmarksProvider.Columns.TYPE_ISSUE:
+                return FeedTypeIcons.forTarget(TargetTypes.ISSUE);
+            case BookmarksProvider.Columns.TYPE_MERGE_REQUEST:
+                return FeedTypeIcons.forTarget(TargetTypes.MERGE_REQUEST);
+            case BookmarksProvider.Columns.TYPE_EPIC:
+                return FeedTypeIcons.forTarget(TargetTypes.EPIC);
+            case BookmarksProvider.Columns.TYPE_COMMIT:
+                return FeedTypeIcons.forTarget(TargetTypes.COMMIT);
+            default:
+                return 0;
         }
     }
 

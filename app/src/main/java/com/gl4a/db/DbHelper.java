@@ -13,7 +13,7 @@ public class DbHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "gl4adb.db";
     // Pre-GitLab-port name, still the live file on upgrading installs.
     private static final String LEGACY_DATABASE_NAME = "gh4adb.db";
-    private static final int DATABASE_VERSION = 7;
+    private static final int DATABASE_VERSION = 8;
 
     static final String BOOKMARKS_TABLE = "bookmarks";
     static final String SUGGESTIONS_TABLE = "suggestions";
@@ -71,6 +71,26 @@ public class DbHelper extends SQLiteOpenHelper {
         if (oldVersion < 7) {
             addBookmarksAvatarColumns(db);
         }
+        if (oldVersion < 8) {
+            addBookmarksAuthorColumns(db);
+        }
+    }
+
+    /**
+     * A database a newer build made, opened by this one (a test build or an older release
+     * installed over it): its data kept as it is. Every version so far only adds columns with
+     * defaults (or tables), which this build's code doesn't read and its inserts leave at
+     * their defaults, so the bookmarks and suggestions stay usable. Android's default throws,
+     * and every screen reading bookmarks would crash (#379).
+     * <p>
+     * Android then marks the database as this build's version, so the newer build runs its
+     * upgrade steps after this version again when it's back: each must check what's already
+     * there (hasColumn), as the steps from version 7 on do. Only builds from this one on have this; an older build installed
+     * over a version 8 database still has Android's default.
+     */
+    @Override
+    public void onDowngrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        // Nothing to undo: the newer columns stay for when the newer build is back
     }
 
     private void createBookmarksTable(SQLiteDatabase db, String tableName) {
@@ -83,7 +103,30 @@ public class DbHelper extends SQLiteOpenHelper {
                 + "order_id integer not null, "
                 + "account text not null default '', "
                 + "object_id integer not null default 0, "
-                + "avatar_url text);");
+                + "avatar_url text, "
+                + "author_id integer not null default 0, "
+                + "author_username text, "
+                + "author_name text, "
+                + "author_avatar_url text);");
+    }
+
+    /**
+     * A bookmarked issue's, merge request's or epic's author, for their picture in the list
+     * (#379). Old bookmarks have none (0) until it's asked for once (BookmarkAuthors).
+     */
+    private void addBookmarksAuthorColumns(SQLiteDatabase db) {
+        // An earlier step of the same upgrade may have rebuilt the table with them already
+        if (!hasColumn(db, BOOKMARKS_TABLE, "author_id")) {
+            db.execSQL("ALTER TABLE " + BOOKMARKS_TABLE
+                    + " ADD COLUMN author_id integer not null default 0;");
+        }
+        for (String column : new String[] {
+                "author_username", "author_name", "author_avatar_url" }) {
+            if (!hasColumn(db, BOOKMARKS_TABLE, column)) {
+                db.execSQL("ALTER TABLE " + BOOKMARKS_TABLE + " ADD COLUMN " + column
+                        + " text;");
+            }
+        }
     }
 
     /** What a bookmarked user's, group's or project's picture is found by (#265). */
@@ -113,7 +156,12 @@ public class DbHelper extends SQLiteOpenHelper {
     }
 
     private void addBookmarksAccountColumn(SQLiteDatabase db) {
-        db.execSQL("ALTER TABLE " + BOOKMARKS_TABLE + " ADD COLUMN account text not null default '';");
+        // An earlier step of the same upgrade (the order column's, from version 3) rebuilds the
+        // table with it already, as for the other columns
+        if (!hasColumn(db, BOOKMARKS_TABLE, "account")) {
+            db.execSQL("ALTER TABLE " + BOOKMARKS_TABLE
+                    + " ADD COLUMN account text not null default '';");
+        }
     }
 
     private void createSuggestionsTable(SQLiteDatabase db) {

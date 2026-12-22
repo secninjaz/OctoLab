@@ -15,7 +15,6 @@
  */
 package com.gl4a.activities;
 
-import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -320,10 +319,6 @@ public class FileViewerActivity extends WebViewerActivity
         }
         builder.fragment("L" + mLastTouchedLine);
         return builder.build();
-    }
-
-    private String buildRawFileUrl() {
-        return IntentUtils.createRawFileUrl(mRepoOwner, mRepoName, mRef, mPath);
     }
 
     /**

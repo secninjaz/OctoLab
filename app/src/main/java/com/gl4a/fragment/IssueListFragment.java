@@ -41,7 +41,6 @@ import com.gl4a.gitlab.service.GitLabMergeRequestService;
 import com.gl4a.gitlab.service.GitLabSearchService;
 import com.gl4a.utils.ActivityResultHelpers;
 import com.gl4a.utils.ApiHelpers;
-import com.gl4a.utils.RxUtils;
 import com.gl4a.utils.SingleFactory;
 
 import io.reactivex.Single;
@@ -75,6 +74,8 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
                 // A new load of the list: the Mentioned tab's too, else the rows already seen
                 // were dropped from it and its REST page went wrong (#377)
                 resetMentionedLoad();
+                // The rows' pipeline statuses asked again too (#372)
+                this.mRowPipelines.reset();
                 super.onRefresh();
             })
     );
@@ -266,9 +267,42 @@ public class IssueListFragment extends PagedDataBaseFragment<GitLabIssue> {
                 .doOnSuccess(allowed -> mCanSeePipelines = allowed);
     }
 
+    /** Home's merge request tabs' pipeline statuses (#372): one request per page. */
+    private final com.gl4a.utils.MergeRequestListPipelines mRowPipelines =
+            new com.gl4a.utils.MergeRequestListPipelines();
+
+    /** Home's merge request tabs, whose rows are from many projects (#372). */
+    private boolean spansProjects() {
+        return mIsMR && !mProjectMode;
+    }
+
+    /**
+     * Home's merge request tabs: the page's rows are shown at once, as before; their head
+     * pipelines' statuses, one query for the page across its projects, appear in their rows
+     * when they come (MergeRequestListPipelines, #372). A project's list waits for its own
+     * (withPipelineStatuses, #351), unchanged.
+     */
+    @Override
+    protected void onAddData(RootAdapter<GitLabIssue, ? extends RecyclerView.ViewHolder> adapter,
+            java.util.Collection<GitLabIssue> data) {
+        super.onAddData(adapter, data);
+        if (!spansProjects()) return;
+        mRowPipelines.fill(data, rows -> {
+            if (isAdded()) IssueAdapter.pipelineStatusesFound(adapter, rows);
+        });
+    }
+
+    @Override
+    public void onDestroyView() {
+        mRowPipelines.cancel();
+        super.onDestroyView();
+    }
+
     @Override
     public void onRefresh() {
         resetMentionedLoad();
+        // Asked again for every row (#372)
+        mRowPipelines.reset();
         // The role may have changed
         mCanSeePipelines = null;
         // Pull to refresh reads the activity feed again for the Participating tab (#267)

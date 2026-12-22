@@ -26,7 +26,12 @@ import android.os.Bundle;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+
+import android.view.LayoutInflater;
+import android.view.View;
 
 import com.gl4a.ApiRequestException;
 import com.gl4a.R;
@@ -72,6 +77,16 @@ public class CommitCompareFragment extends ListDataBaseFragment<GitLabCommit> im
     private String mHead;
     private String mHeadLabel;
     private int mPullRequestNumber;
+    // Each row's pipeline status (#398)
+    private final com.gl4a.utils.CommitPipelines mPipelines =
+            new com.gl4a.utils.CommitPipelines();
+    private CommitAdapter mAdapter;
+    // A refresh asks the merge request's pipelines again (unless they were just asked)
+    private boolean mForceNext;
+    // A comparison's rows: their statuses are asked for a batch at a time, as they come into
+    // view (rule 25)
+    private List<GitLabCommit> mRows;
+    private RecyclerView mRecyclerView;
 
     private final ActivityResultLauncher<Intent> mCommitLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -93,6 +108,122 @@ public class CommitCompareFragment extends ListDataBaseFragment<GitLabCommit> im
     }
 
     @Override
+    public void onRefresh() {
+        // The role may have changed
+        mPipelines.reset();
+        // A merge request's kept pipelines are asked again, by both its tabs (#390)
+        String project = project();
+        if (mPullRequestNumber > 0 && project != null) {
+            com.gl4a.utils.MergeRequestPipelinesStore.shared().clear(project,
+                    mPullRequestNumber);
+        }
+        super.onRefresh();
+    }
+
+    @Override
+    public void onDestroyView() {
+        mPipelines.cancel();
+        mRecyclerView = null;
+        super.onDestroyView();
+    }
+
+    /**
+     * The rows are shown at once, as before; GitLab's newest pipeline's status for each (#398)
+     * appears in its row when it comes (CommitPipelines): a merge request's from its own
+     * pipelines, from what its Pipelines tab already loaded where that answers every row, else
+     * in one request without stages (#390); a
+     * comparison's a batch of a page's size
+     * at a time, for the rows in view or near it, more as the list is scrolled, as the
+     * Commits list's later pages.
+     */
+    @Override
+    protected void onAddData(RootAdapter<GitLabCommit, ?> adapter, List<GitLabCommit> data) {
+        super.onAddData(adapter, data);
+        if (mPullRequestNumber > 0) {
+            mRows = null;
+            mPipelines.fillMergeRequest(project(), mPullRequestNumber, data, mForceNext,
+                    this::onPipelinesFound);
+        } else {
+            mRows = new ArrayList<>(data);
+            // Before the rows are laid out: the first batch, which holds the first screen
+            fillRowsInView(0, 0);
+            // Once laid out, those in view (a list shown again may not be at its start)
+            RecyclerView view = mRecyclerView;
+            if (view != null) view.post(() -> fillVisibleRows(view));
+        }
+        mForceNext = false;
+    }
+
+    @Override
+    protected void onRecyclerViewInflated(RecyclerView view, LayoutInflater inflater) {
+        super.onRecyclerViewInflated(view, inflater);
+        mRecyclerView = view;
+        registerForContextMenu(view);
+        view.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                fillVisibleRows(recyclerView);
+            }
+        });
+    }
+
+    private void fillVisibleRows(RecyclerView view) {
+        if (!isAdded()) return;
+        RecyclerView.LayoutManager lm = view.getLayoutManager();
+        if (!(lm instanceof LinearLayoutManager)) return;
+        LinearLayoutManager linear = (LinearLayoutManager) lm;
+        fillRowsInView(linear.findFirstVisibleItemPosition(),
+                linear.findLastVisibleItemPosition());
+    }
+
+    /** The batches holding the rows from {@code first} to {@code last} and those near them. */
+    private void fillRowsInView(int first, int last) {
+        List<GitLabCommit> rows = mRows;
+        if (rows == null || rows.isEmpty() || first < 0) return;
+        String project = com.gl4a.utils.CommitPipelines.projectOf(rows, project());
+        for (List<GitLabCommit> batch
+                : com.gl4a.utils.CommitPipelines.batchesInView(rows, first, last)) {
+            mPipelines.fill(project, batch, this::onPipelinesFound);
+        }
+    }
+
+    private void onPipelinesFound(List<GitLabCommit> found) {
+        if (mAdapter != null && isAdded()) mAdapter.pipelinesFound(found);
+    }
+
+    @androidx.annotation.Nullable
+    private String project() {
+        return mRepoOwner != null && mRepoName != null ? mRepoOwner + "/" + mRepoName : null;
+    }
+
+    @Override
+    public void onCreateContextMenu(android.view.ContextMenu menu, View v,
+            android.view.ContextMenu.ContextMenuInfo menuInfo) {
+        super.onCreateContextMenu(menu, v, menuInfo);
+        // Copy commit SHA, Browse files at this commit (#398)
+        com.gl4a.utils.CommitIds.addRowActions(menu);
+    }
+
+    @Override
+    public boolean onContextItemSelected(android.view.MenuItem item) {
+        if (!(item.getMenuInfo()
+                instanceof com.gl4a.widget.ContextMenuAwareRecyclerView.RecyclerContextMenuInfo)
+                || mAdapter == null) {
+            return super.onContextItemSelected(item);
+        }
+        int position = ((com.gl4a.widget.ContextMenuAwareRecyclerView.RecyclerContextMenuInfo)
+                item.getMenuInfo()).position;
+        if (position < 0 || position >= mAdapter.getItemCount()) {
+            return super.onContextItemSelected(item);
+        }
+        if (com.gl4a.utils.CommitIds.onRowAction(item, getView(),
+                mAdapter.getItemFromAdapterPosition(position), mRepoOwner, mRepoName)) {
+            return true;
+        }
+        return super.onContextItemSelected(item);
+    }
+
+    @Override
     protected int getEmptyTextResId() {
         return R.string.no_commits_found;
     }
@@ -101,6 +232,9 @@ public class CommitCompareFragment extends ListDataBaseFragment<GitLabCommit> im
     protected RootAdapter<GitLabCommit, ? extends RecyclerView.ViewHolder> onCreateAdapter() {
         CommitAdapter adapter = new CommitAdapter(getActivity());
         adapter.setOnItemClickListener(this);
+        // GitLab web's row actions on a long press (#398)
+        adapter.setContextMenuSupported(true);
+        mAdapter = adapter;
         return adapter;
     }
 
@@ -114,6 +248,7 @@ public class CommitCompareFragment extends ListDataBaseFragment<GitLabCommit> im
     @Override
     protected Single<List<GitLabCommit>> onCreateDataSingle(boolean bypassCache) {
         final GitLabCommitService service = ServiceFactory.get(GitLabCommitService.class, bypassCache);
+        mForceNext = bypassCache;
 
         Single<GitLabCommitService.GitLabCompare> compareSingle =
                 SingleFactory.getProjectId(mRepoOwner, mRepoName)

@@ -8,7 +8,6 @@ import com.gl4a.gitlab.model.GitLabUser;
 import android.content.Context;
 import androidx.recyclerview.widget.RecyclerView;
 import android.text.SpannableStringBuilder;
-import android.text.style.StyleSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -118,6 +117,22 @@ public class SearchAdapter extends RootAdapter<Object, RecyclerView.ViewHolder> 
             default:
                 return mCodeAdapter.onCreateViewHolder(inflater, parent, subType);
         }
+    }
+
+    /** A merge request row's status icon alone, when it came after the row (#372). */
+    @Override
+    public void onBindViewHolder(RecyclerView.ViewHolder holder, int position,
+            java.util.List<Object> payloads) {
+        if (holder instanceof IssueAdapter.ViewHolder
+                && payloads.contains(IssueAdapter.PAYLOAD_PIPELINE)) {
+            Object item = getItemFromAdapterPosition(position);
+            if (item instanceof GitLabIssue) {
+                IssueAdapter.bindPipelineStatus((IssueAdapter.ViewHolder) holder,
+                        (GitLabIssue) item);
+                return;
+            }
+        }
+        super.onBindViewHolder(holder, position, payloads);
     }
 
     @Override

@@ -95,7 +95,10 @@ public class PullRequestFilesFragment extends CommitFragment {
     @Override
     protected void populateUiIfReady() {
         if (mFiles != null && mComments != null) {
-            fillStatsFromDiffs(mFiles, mComments);
+            // Each file's count is of the comments its file view shows: not system notes, nor
+            // those on an older version of the changes, from GitLab's own fields (#392)
+            fillStatsFromDiffs(mFiles, com.gl4a.utils.DiffComments.shownInFileView(
+                    mComments, mHeadSha));
             setContentShown(true);
         }
     }
@@ -118,6 +121,13 @@ public class PullRequestFilesFragment extends CommitFragment {
             intent = PullRequestDiffViewerActivity.makeIntent(getActivity(),
                     mRepoOwner, mRepoName, mPullRequestNumber, mHeadSha, file.filename(),
                     file.patch(), mComments, -1, -1, -1, false, null);
+            // The file's comments' stored HTML from the Overview, so the diff viewer needn't
+            // ask GitLab for it again (#392)
+            if (getActivity() instanceof com.gl4a.activities.PullRequestActivity) {
+                com.gl4a.activities.DiffViewerActivity.putStoredHtml(intent,
+                        ((com.gl4a.activities.PullRequestActivity) getActivity())
+                                .storedHtmlOfDiffNotes(file.filename()));
+            }
         }
         mDiffViewerLauncher.launch(intent);
     }
@@ -138,12 +148,27 @@ public class PullRequestFilesFragment extends CommitFragment {
     }
 
     private void loadComments(boolean force) {
+        // The Overview's, when it has loaded every thread: no request (#392)
+        java.util.List<GitLabComment> fromOverview = !force
+                && getActivity() instanceof com.gl4a.activities.PullRequestActivity
+                ? ((com.gl4a.activities.PullRequestActivity) getActivity()).loadedDiffNotes()
+                : null;
+        if (fromOverview != null) {
+            mComments = fromOverview;
+            populateUiIfReady();
+            return;
+        }
         SingleFactory.getProjectId(mRepoOwner, mRepoName)
                 .flatMap(projectId -> {
                     GitLabMergeRequestService service =
                             ServiceFactory.get(GitLabMergeRequestService.class, force);
-                    return service.getComments(projectId, mPullRequestNumber, "asc", 1, 100)
-                            .map(ApiHelpers::throwOnFailure);
+                    // Every page: the comments after the first 100 notes never showed in
+                    // the files' counts and the diff viewer. Its threads, in GitLab's order,
+                    // as the Overview loads them (#392)
+                    return ApiHelpers.<com.gl4a.gitlab.model.GitLabDiscussion>allPages(
+                            page -> service.getDiscussions(projectId, mPullRequestNumber,
+                                    page, 100))
+                            .map(com.gl4a.gitlab.model.GitLabDiscussion::flatten);
                 })
                 .compose(RxUtils.<GitLabComment>filter(c -> c.position() != null && c.position() >= 0))
                 .compose(makeLoaderSingle(ID_LOADER_COMMENTS, force))

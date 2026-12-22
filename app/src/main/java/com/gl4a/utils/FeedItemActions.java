@@ -29,7 +29,7 @@ public final class FeedItemActions {
     }
 
     private static boolean isMergeRequest(GitLabTodo todo) {
-        return "MergeRequest".equals(todo.targetType);
+        return TargetTypes.isMergeRequest(todo.targetType);
     }
 
     private static long projectId(GitLabTodo todo) {
@@ -107,7 +107,8 @@ public final class FeedItemActions {
 
     /**
      * What the item is about as a bookmark: the same as its issue, merge request or commit
-     * screen saves (one bookmark, shown as bookmarked in both places); null for anything else.
+     * screen saves (one bookmark, shown as bookmarked in both places), with the target's author
+     * GitLab sends with the to-do (#379); null for anything else.
      */
     @Nullable
     public static BookmarkActions.Target bookmarkTarget(GitLabTodo todo) {
@@ -128,14 +129,15 @@ public final class FeedItemActions {
             epic.webUrl = url;
             String group = epic.groupPath();
             return BookmarkActions.Target.epic(url, todo.target.title,
-                    group != null ? group : "", todo.target.iid);
+                    group != null ? group : "", todo.target.iid).withAuthor(todo.target.author);
         }
         if (isIssue(todo)) {
-            return BookmarkActions.Target.issue(url, todo.target.title, path, todo.target.iid);
+            return BookmarkActions.Target.issue(url, todo.target.title, path, todo.target.iid)
+                    .withAuthor(todo.target.author);
         }
         if (isMergeRequest(todo)) {
             return BookmarkActions.Target.mergeRequest(url, todo.target.title, path,
-                    todo.target.iid);
+                    todo.target.iid).withAuthor(todo.target.author);
         }
         return null;
     }

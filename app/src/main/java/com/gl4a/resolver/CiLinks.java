@@ -5,8 +5,8 @@ import java.util.List;
 /**
  * Which in-app page a pipeline or job link opens (#171), from the parts of its path after the
  * project: /-/pipelines/12 (and its tabs /builds, /failures, /test_report), /-/jobs/34 and
- * /-/jobs/34/raw. Anything else there (the pipelines list, a job's artifacts, a new pipeline,
- * charts…) stays in the browser for now. Plain Java, so it's tested on its own
+ * /-/jobs/34/raw; the project's pipelines list, /-/pipelines (#372). Anything else there (a
+ * job's artifacts, a new pipeline, charts…) stays in the browser for now. Plain Java, so it's tested on its own
  * (LinkParserTest).
  */
 public final class CiLinks {
@@ -62,6 +62,15 @@ public final class CiLinks {
             default:
                 return null;
         }
+    }
+
+    /**
+     * Whether the link is a project's pipelines list, /-/pipelines (its tab and filters in its
+     * query), which the app has (#372); /-/pipelines/new, /charts and the rest aren't.
+     */
+    public static boolean isList(List<String> parts, int dashIndex) {
+        return dashIndex >= 0 && parts.size() == dashIndex + 2
+                && "pipelines".equals(parts.get(dashIndex + 1));
     }
 
     /** A pipeline page's tab from its address; -1 for a page the app doesn't have. */

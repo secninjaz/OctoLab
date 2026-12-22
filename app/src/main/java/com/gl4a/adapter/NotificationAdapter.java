@@ -26,11 +26,6 @@ import com.gl4a.utils.StringUtils;
 public class NotificationAdapter extends
         RootAdapter<NotificationHolder, NotificationAdapter.ViewHolder> {
     private static final int VIEW_TYPE_NOTIFICATION_HEADER = RootAdapter.CUSTOM_VIEW_TYPE_START + 1;
-    public static final String SUBJECT_ISSUE = "Issue";
-    public static final String SUBJECT_MERGE_REQUEST = "MergeRequest";
-    public static final String SUBJECT_COMMIT = "Commit";
-    public static final String SUBJECT_RELEASE = "Release";
-    public static final String SUBJECT_DISCUSSION = "Discussion";
 
     public interface OnNotificationActionCallback {
         void markAsRead(NotificationHolder notificationHolder);
@@ -214,13 +209,9 @@ public class NotificationAdapter extends
         holder.tvTimestamp.setText(StringUtils.formatRelativeTime(mContext,
                 todo.createdAt, true));
 
-        int iconResId = com.gl4a.utils.FeedTypeIcons.forTodo(todo);
-        if (iconResId > 0) {
-            holder.ivIcon.setImageResource(iconResId);
-            holder.ivIcon.setVisibility(View.VISIBLE);
-        } else {
-            holder.ivIcon.setVisibility(View.GONE);
-        }
+        // The shared avatar type badge (#288, #379)
+        com.gl4a.utils.AvatarTypeBadge.show(holder.ivIcon,
+                com.gl4a.utils.FeedTypeIcons.forTodo(todo));
 
         holder.tvTitle.setText(actionLine(todo));
         String title = todo.title();

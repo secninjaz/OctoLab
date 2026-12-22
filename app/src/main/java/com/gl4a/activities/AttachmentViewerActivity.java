@@ -6,11 +6,9 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
-import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
 import com.gl4a.utils.FileUtils;

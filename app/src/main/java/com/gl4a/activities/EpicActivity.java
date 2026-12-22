@@ -186,7 +186,9 @@ public class EpicActivity extends BaseActivity {
     private BookmarkActions.Target bookmarkTarget() {
         // A group work item's bookmark comes with its full support (#380)
         if (mEpic == null || mEpic.htmlUrl() == null || mWorkItemTitle != null) return null;
-        return BookmarkActions.Target.epic(mEpic.htmlUrl(), mEpic.title(), mGroupPath, mNumber);
+        // With its author, for their picture in the bookmark list, at no request (#379)
+        return BookmarkActions.Target.epic(mEpic.htmlUrl(), mEpic.title(), mGroupPath, mNumber)
+                .withAuthor(mEpic.user());
     }
 
     @Override

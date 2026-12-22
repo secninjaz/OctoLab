@@ -27,7 +27,6 @@ import com.gl4a.adapter.RootAdapter;
 import com.gl4a.utils.ActivityResultHelpers;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.IntentUtils;
-import com.gl4a.utils.RxUtils;
 import com.gl4a.widget.EditorBottomSheet;
 
 import java.util.ArrayList;
@@ -270,13 +269,18 @@ public class CommitCommentsFragment extends ListDataBaseFragment<GitLabComment> 
                 .map(discussions -> {
                     // Flatten discussions → notes, keeping only non-positional notes.
                     java.util.List<GitLabComment> notes = new java.util.ArrayList<>();
+                    // The comments on the commit's lines, kept for its diff viewer (#392)
+                    java.util.List<GitLabComment> diffNotes = new java.util.ArrayList<>();
                     for (com.gl4a.gitlab.model.GitLabCommitDiscussion d : discussions) {
                         if (d.notes != null) {
                             for (GitLabComment note : d.notes) {
                                 if (note.position() == null) notes.add(note);
+                                else diffNotes.add(note);
                             }
                         }
                     }
+                    // Only when they're all there: a full page may have more after it
+                    mPendingDiffNotes = discussions.size() < 100 ? diffNotes : null;
                     return notes;
                 })
                 // Reactions for all notes come from one GraphQL query instead of per row,
@@ -284,12 +288,46 @@ public class CommitCommentsFragment extends ListDataBaseFragment<GitLabComment> 
                 .flatMap(notes -> {
                     java.util.List<Long> ids = new java.util.ArrayList<>();
                     for (GitLabComment note : notes) ids.add(note.id());
+                    // Its line comments' too, for the commit's diff viewer: in the same
+                    // request where the server has Commit.notes (one per 100 notes); a
+                    // server without it asks them by ID with the rest, in batches of
+                    // notesPerQuery, so possibly more than one request (#392)
+                    java.util.List<GitLabComment> pendingDiffNotes = mPendingDiffNotes;
+                    if (pendingDiffNotes != null) {
+                        for (GitLabComment note : pendingDiffNotes) ids.add(note.id());
+                    }
                     // The commit's notes, one request for up to 100 (#378)
                     return com.gl4a.utils.NoteReactionsLoader.loadForCommit(projectPath,
                                     mObjectSha, ids)
-                            .map(reactions -> com.gl4a.utils.NoteReactionsLoader.apply(
-                                    notes, reactions));
+                            .map(reactions -> {
+                                // GitLab's stored HTML of the comments on its lines, where
+                                // the same answer has it (Commit.notes), for its diff
+                                // viewer (#392)
+                                java.util.List<GitLabComment> diffNotes = mPendingDiffNotes;
+                                if (diffNotes != null) {
+                                    com.gl4a.utils.NoteReactionsLoader.apply(diffNotes,
+                                            reactions);
+                                }
+                                mDiffNotes = diffNotes;
+                                return com.gl4a.utils.NoteReactionsLoader.apply(
+                                        notes, reactions);
+                            });
                 });
+    }
+
+    /** The comments on the commit's lines while their stored HTML is asked for (#392). */
+    private volatile List<GitLabComment> mPendingDiffNotes;
+    /** The comments on the commit's lines, all of them, with their stored HTML (#392). */
+    private volatile List<GitLabComment> mDiffNotes;
+
+    /**
+     * The comments on the commit's lines this tab loaded with its own, every one, with GitLab's
+     * stored HTML where its answer had it, for the commit's diff viewer, so it needn't ask
+     * GitLab for them (#392); null until loaded, or when there may be more than it loaded.
+     */
+    @androidx.annotation.Nullable
+    public List<GitLabComment> loadedDiffNotes() {
+        return mDiffNotes;
     }
 
     @Override

@@ -11,8 +11,8 @@
 
     <com.gl4a.widget.FixedSizeImageView
         android:id="@+id/iv_gravatar"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="@dimen/list_avatar_size"
+        android:layout_height="@dimen/list_avatar_size"
         android:layout_marginRight="16dp"
         android:layout_marginTop="8dp"
         android:background="?attr/selectableItemBackgroundBorderless"
@@ -20,6 +20,7 @@
 
     <TextView
         android:id="@+id/tv_extra"
+        style="@style/RowText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
@@ -32,6 +33,7 @@
 
     <TextView
         android:id="@+id/tv_timestamp"
+        style="@style/RowText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignBaseline="@id/tv_extra"
@@ -52,6 +54,7 @@
 
     <TextView
         android:id="@+id/tv_desc"
+        style="@style/RowText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_below="@id/tv_title"

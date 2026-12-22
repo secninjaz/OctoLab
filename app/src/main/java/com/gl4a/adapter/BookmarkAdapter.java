@@ -39,6 +39,8 @@ public class BookmarkAdapter extends RecyclerView.Adapter<BookmarkAdapter.ViewHo
     private int mUrlColumnIndex;
     private int mObjectIdColumnIndex;
     private int mAvatarUrlColumnIndex;
+    // The author's ID, username, name and picture address (#379)
+    private int[] mAuthorColumnIndexes;
 
     private final List<Integer> mPositions = new ArrayList<>();
 
@@ -65,6 +67,7 @@ public class BookmarkAdapter extends RecyclerView.Adapter<BookmarkAdapter.ViewHo
             mUrlColumnIndex = cursor.getColumnIndexOrThrow(Columns.URI);
             mObjectIdColumnIndex = cursor.getColumnIndexOrThrow(Columns.OBJECT_ID);
             mAvatarUrlColumnIndex = cursor.getColumnIndexOrThrow(Columns.AVATAR_URL);
+            mAuthorColumnIndexes = BookmarksProvider.Author.columns(cursor);
 
             mPositions.clear();
             for (int i = 0; i < mCursor.getCount(); i++) {
@@ -110,9 +113,12 @@ public class BookmarkAdapter extends RecyclerView.Adapter<BookmarkAdapter.ViewHo
         String extraData = mCursor.getString(mExtraColumnIndex);
 
         // A user's avatar, a group's or project's logo, else the type's icon (#265)
-        com.gl4a.utils.BookmarkActions.bindIcon(holder.mIcon, mCursor.getLong(mIdColumnIndex),
-                type, name, mCursor.getString(mUrlColumnIndex),
-                mCursor.getLong(mObjectIdColumnIndex), mCursor.getString(mAvatarUrlColumnIndex));
+        // An issue's, merge request's, epic's or commit's author with the type's icon in the
+        // corner (#379)
+        com.gl4a.utils.BookmarkActions.bindIcon(holder.mIcon, holder.mBadge,
+                mCursor.getLong(mIdColumnIndex), type, name, mCursor.getString(mUrlColumnIndex),
+                mCursor.getLong(mObjectIdColumnIndex), mCursor.getString(mAvatarUrlColumnIndex),
+                BookmarksProvider.Author.from(mCursor, mAuthorColumnIndexes));
 
         holder.mTitle.setText(name);
         if (StringUtils.isBlank(extraData)) {
@@ -162,6 +168,9 @@ public class BookmarkAdapter extends RecyclerView.Adapter<BookmarkAdapter.ViewHo
         final String extraData = mCursor.getString(mExtraColumnIndex);
         final long objectId = mCursor.getLong(mObjectIdColumnIndex);
         final String avatarUrl = mCursor.getString(mAvatarUrlColumnIndex);
+        // Back with its author, or its "none", so Undo asks GitLab nothing (#379)
+        final BookmarksProvider.Author author =
+                BookmarksProvider.Author.from(mCursor, mAuthorColumnIndexes);
 
         updateOrder(context);
 
@@ -171,7 +180,7 @@ public class BookmarkAdapter extends RecyclerView.Adapter<BookmarkAdapter.ViewHo
         Snackbar.make(viewHolder.itemView, R.string.bookmark_removed, Snackbar.LENGTH_LONG)
                 .setAction(R.string.undo,
                         v -> BookmarksProvider.saveBookmark(context, name, type, url, extraData,
-                                objectId, avatarUrl, false))
+                                objectId, avatarUrl, author, false))
                 .show();
     }
 
@@ -179,6 +188,7 @@ public class BookmarkAdapter extends RecyclerView.Adapter<BookmarkAdapter.ViewHo
 
         private final OnItemInteractListener mItemInteractListener;
         private final ImageView mIcon;
+        private final ImageView mBadge;
         private final TextView mTitle;
         private final TextView mExtra;
 
@@ -186,6 +196,7 @@ public class BookmarkAdapter extends RecyclerView.Adapter<BookmarkAdapter.ViewHo
             super(view);
             mItemInteractListener = itemInteractListener;
             mIcon = view.findViewById(R.id.iv_icon);
+            mBadge = view.findViewById(R.id.iv_type_icon);
             mTitle = view.findViewById(R.id.tv_title);
             mExtra = view.findViewById(R.id.tv_extra);
             view.findViewById(R.id.iv_drag_handle).setOnTouchListener(this);

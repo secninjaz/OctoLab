@@ -26,6 +26,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.gl4a.R;
 import com.gl4a.gitlab.model.GitLabMilestone;
+import com.gl4a.utils.AppFonts;
 import com.gl4a.utils.Milestones;
 
 /**
@@ -85,6 +86,8 @@ public class MilestoneAdapter extends RootAdapter<GitLabMilestone, MilestoneAdap
             progressRow = view.findViewById(R.id.progress_row);
             progress = view.findViewById(R.id.progress);
             tvProgress = view.findViewById(R.id.tv_progress);
+            // As the row's other text; its layout is the milestone page's too (#379)
+            AppFonts.setRowText(tvProgress);
             tvCounts = view.findViewById(R.id.tv_counts);
         }
 

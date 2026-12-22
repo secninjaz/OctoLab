@@ -1,6 +1,4 @@
 package com.gl4a.github.model;
-import com.gl4a.gitlab.model.GitLabComment;
-import com.gl4a.gitlab.model.GitLabGroup;
 import com.gl4a.gitlab.model.GitLabUser;
 import com.gl4a.gitlab.model.GitLabLabel;
 import com.gl4a.gitlab.model.GitLabMilestone;
@@ -20,14 +18,12 @@ public class IssueEvent {
     public Date createdAt() { return new Date(); }
     public Rename rename() { return null; }
     public String lockReason() { return null; }
-    public String stateReason() { return null; }
     public GitLabUser requestedReviewer() { return null; }
     public List<GitLabUser> requestedReviewers() { return null; }
     public GitLabUser reviewRequester() { return null; }
     public Team requestedTeam() { return null; }
     public DismissedReview dismissedReview() { return null; }
     public CrossReferenceSource source() { return null; }
-    public GitLabComment toComment() { return null; }
     public static class DismissedReview {
         public String dismissalCommitId() { return null; }
     }

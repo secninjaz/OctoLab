@@ -11,7 +11,6 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 
 import com.gl4a.BaseFragmentPagerActivity;
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
 import com.gl4a.ServiceFactory;
 import com.gl4a.db.BookmarksProvider;

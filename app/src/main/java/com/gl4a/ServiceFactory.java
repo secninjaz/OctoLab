@@ -225,11 +225,7 @@ public class ServiceFactory {
     }
 
     public static <S> S get(Class<S> serviceClass, boolean bypassCache) {
-        return get(serviceClass, bypassCache, null, null, null);
-    }
-
-    public static <S> S get(Class<S> serviceClass, boolean bypassCache, Integer pageSize) {
-        return get(serviceClass, bypassCache, null, null, pageSize);
+        return get(serviceClass, bypassCache, null);
     }
 
     public static <S> S getForFullPagedLists(Class<S> serviceClass, boolean bypassCache) {
@@ -237,33 +233,30 @@ public class ServiceFactory {
     }
 
     public static synchronized <S> S get(Class<S> serviceClass, boolean bypassCache,
-            String ignored, String token, Integer pageSize) {
+            Integer pageSize) {
         // Per account too: a service is bound to the account of the work it's made for, the
         // one that work began as (AccountScope), not whichever is active by then (#378)
-        String login = token == null ? com.gl4a.utils.AccountScope.current() : null;
-        String key = String.format(Locale.US, "%s-%d-%s-%d-%s",
+        String login = com.gl4a.utils.AccountScope.current();
+        String key = String.format(Locale.US, "%s-%d-%d-%s",
                 serviceClass.getSimpleName(), bypassCache ? 1 : 0,
-                token != null ? token : "", pageSize != null ? pageSize : 0,
-                login != null ? login : "");
+                pageSize != null ? pageSize : 0, login != null ? login : "");
         S service = (S) sCache.get(key);
         if (service == null) {
-            service = createService(serviceClass, bypassCache, token, pageSize, login);
+            service = createService(serviceClass, bypassCache, pageSize, login);
             sCache.put(key, service);
         }
         return service;
     }
 
     private static <S> S createService(Class<S> serviceClass, boolean bypassCache,
-            String token, Integer pageSize, String forLogin) {
+            Integer pageSize, String login) {
         int perPage = pageSize != null ? pageSize : DEFAULT_PER_PAGE;
         // The account, with its server, for every request of this service (#378). A screen's
         // work is made as its account (AccountScope, ScreenAccount), so its requests stay on its
         // server, also when sent after another account became active. They used to follow the
         // active account at sending: a screen of one server sent its project's path and ids to
         // another account's server. Its token goes with it, so a request made before a switch
-        // no longer gets 401 (#260). A token being checked at login is the server set for it.
-        final String login = token == null ? forLogin : null;
-        // A token being checked at sign-in: the server typed there (#378)
+        // no longer gets 401 (#260). Signed out (no account): the server last signed in to.
         final String server = login != null ? serverOf(login)
                 : Gl4Application.get().getSignInInstanceUrl();
         final String createdForBase = server + "/api/v4/";
@@ -277,15 +270,6 @@ public class ServiceFactory {
                     if (com.gl4a.utils.AccountScope.isNone(login)) {
                         // A screen whose account is gone: nothing is sent for it (#378)
                         throw new java.io.IOException("The screen's account was removed");
-                    }
-                    if (token != null) {
-                        // A token being checked at login, not yet an account's: only to the
-                        // server being signed in to, the whole of it as for an account
-                        // (#378); the service's own base, as the server set since may differ
-                        com.gl4a.utils.AccountAuth.grant(rb,
-                                com.gl4a.utils.TokenScope.serverOfApiBase(createdForBase), token,
-                                inferTokenType(token));
-                        return chain.proceed(rb.build());
                     }
                     return proceedAsAccount(chain, rb, login, server);
                 });
@@ -331,7 +315,9 @@ public class ServiceFactory {
         if (login == null) return chain.proceed(rb.build());
         String tok = com.gl4a.utils.AccountAuth.accessToken(login);
         String type = Gl4Application.get().getTokenTypeForLogin(login);
-        com.gl4a.utils.AccountAuth.grant(rb, server, tok, type);
+        // With its custom headers, where its token goes (#381)
+        com.gl4a.utils.CustomHeaders custom = com.gl4a.utils.AccountAuth.customHeaders(login);
+        com.gl4a.utils.AccountAuth.grant(rb, server, tok, type, custom);
         okhttp3.Response response = chain.proceed(rb.build());
         // Renewed only when the account's own server refused it, not another site (#378)
         if (response.code() == 401 && tok != null
@@ -339,7 +325,7 @@ public class ServiceFactory {
             String renewed = com.gl4a.utils.AccountAuth.refreshAfterRejection(login, tok);
             if (renewed != null) {
                 response.close();
-                com.gl4a.utils.AccountAuth.grant(rb, server, renewed, type);
+                com.gl4a.utils.AccountAuth.grant(rb, server, renewed, type, custom);
                 return chain.proceed(rb.build());
             }
         }
@@ -387,25 +373,43 @@ public class ServiceFactory {
     }
 
     /**
-     * An uncached service sending {@code token} of the given kind, for a token that isn't an
-     * account's yet: asking who signed in with OAuth (#70).
-     */
-    /**
      * An uncached service checking {@code token} at sign-in, on {@code server}, the one typed
      * for it, and only there (#378).
      */
     public static <S> S getForTokenCheck(Class<S> serviceClass, String server, String token) {
-        return getForToken(serviceClass, server + "/api/v4/", token, inferTokenType(token));
+        // A proxy's refusal is told apart only here, the token check (#381)
+        return getForToken(serviceClass, server + "/api/v4/", token, inferTokenType(token),
+                true);
     }
 
+    /**
+     * An uncached service sending {@code token} of the given kind, for a token that isn't an
+     * account's yet: asking who signed in with OAuth (#70).
+     */
     public static <S> S getForToken(Class<S> serviceClass, String apiBaseUrl, String token,
             String tokenType) {
+        // Asking who signed in with OAuth: its failures keep the generic message (#381)
+        return getForToken(serviceClass, apiBaseUrl, token, tokenType, false);
+    }
+
+    private static <S> S getForToken(Class<S> serviceClass, String apiBaseUrl, String token,
+            String tokenType, boolean tellProxyRefusals) {
         // The whole server signed in to, as for an account (#378)
         String server = com.gl4a.utils.TokenScope.serverOfApiBase(apiBaseUrl);
-        OkHttpClient client = sApiHttpClient.newBuilder()
-                .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        // With the custom headers entered for this sign-in, if any (#381)
+        com.gl4a.utils.CustomHeaders custom = Gl4Application.get().getSignInHeaders(server);
+        OkHttpClient.Builder builder = sApiHttpClient.newBuilder()
+                .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        if (tellProxyRefusals && !custom.isEmpty()) {
+            // A proxy's refusal, not GitLab's, said as such (#381), only when this sign-in
+            // sent custom headers: every other sign-in's messages stay as they were.
+            // Outermost, so it sees the final answer after redirects, as logged below
+            builder.addInterceptor(com.gl4a.utils.ProxyRefusal.SIGN_IN_CHECK);
+        }
+        OkHttpClient client = builder
                 .addInterceptor(chain -> chain.proceed(com.gl4a.utils.AccountAuth.grant(
-                        chain.request().newBuilder(), server, token, tokenType).build()))
+                        chain.request().newBuilder(), server, token, tokenType, custom)
+                        .build()))
                 .addInterceptor(new com.gl4a.utils.DebugLoggingInterceptor())
                 .build();
         return new Retrofit.Builder()

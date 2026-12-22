@@ -24,7 +24,6 @@ public class GitLabTreeItem implements Parcelable {
     public String content() { return null; }
     public Long size() { return null; }
     public String htmlUrl() { return null; }
-    public String downloadUrl() { return null; }
 
     public GitLabTreeItem() {}
 

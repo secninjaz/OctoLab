@@ -17,14 +17,11 @@ import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
-import android.view.SubMenu;
 import android.view.View;
 import android.view.ViewGroup;
 
 import com.gl4a.BaseActivity;
-import com.gl4a.Gl4Application;
 import com.gl4a.R;
-import com.gl4a.utils.ApiHelpers;
 import com.gl4a.widget.SwipeRefreshLayout;
 
 public class RepositoryListContainerFragment extends Fragment implements

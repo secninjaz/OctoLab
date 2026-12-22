@@ -85,4 +85,44 @@ public class ReleaseDetailsTest {
         assertEquals("4a766953", ReleaseDetails.shortSha("4a76695316e132443def8d82f0291332"));
         assertEquals("abc", ReleaseDetails.shortSha("abc"));
     }
+
+    private static GitLabRelease withAssets(int count, int links, int sources) {
+        GitLabRelease r = new GitLabRelease();
+        r.assets = new GitLabRelease.Assets();
+        r.assets.count = count;
+        r.assets.links = new java.util.ArrayList<>();
+        for (int i = 0; i < links; i++) r.assets.links.add(link("l" + i, "other", "u"));
+        r.assets.sources = new java.util.ArrayList<>();
+        for (int i = 0; i < sources; i++) r.assets.sources.add(new GitLabRelease.Source());
+        return r;
+    }
+
+    @Test
+    public void assetCount_gitLabsCount_countedWhenNotSent_noneWithoutAssets() {
+        // GitLab's count: the four source archives and a link (#393)
+        assertEquals(5, ReleaseDetails.assetCount(withAssets(5, 1, 4)));
+        // Counted, as the release page does, when GitLab sends no count
+        assertEquals(6, ReleaseDetails.assetCount(withAssets(0, 2, 4)));
+        // No links and no sources: none, as the page then shows no assets
+        assertEquals(0, ReleaseDetails.assetCount(withAssets(3, 0, 0)));
+        assertEquals(0, ReleaseDetails.assetCount(new GitLabRelease()));
+    }
+
+    @Test
+    public void milestoneTitles_inGitLabsOrder_nullWithoutMilestones() {
+        GitLabRelease r = new GitLabRelease();
+        // GitLab leaves milestones out of a release that has none (#393)
+        assertNull(ReleaseDetails.milestoneTitles(r));
+        r.milestones = new java.util.ArrayList<>();
+        assertNull(ReleaseDetails.milestoneTitles(r));
+        com.gl4a.gitlab.model.GitLabMilestone a = new com.gl4a.gitlab.model.GitLabMilestone();
+        a.title = "1.6.7";
+        com.gl4a.gitlab.model.GitLabMilestone b = new com.gl4a.gitlab.model.GitLabMilestone();
+        b.title = "Q4";
+        r.milestones.add(a);
+        assertEquals("1.6.7", ReleaseDetails.milestoneTitles(r));
+        r.milestones.add(new com.gl4a.gitlab.model.GitLabMilestone());
+        r.milestones.add(b);
+        assertEquals("1.6.7, Q4", ReleaseDetails.milestoneTitles(r));
+    }
 }

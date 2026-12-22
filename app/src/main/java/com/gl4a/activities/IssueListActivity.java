@@ -30,7 +30,6 @@ import com.gl4a.widget.SearchView;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.RecyclerView;
-import android.text.TextUtils;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -38,7 +37,6 @@ import android.view.View;
 import com.gl4a.BaseFragmentPagerActivity;
 import com.gl4a.Gl4Application;
 import com.gl4a.R;
-import com.gl4a.ServiceFactory;
 import com.gl4a.fragment.GitLabPickerDialogFragment;
 import com.gl4a.fragment.IssueListFragment;
 import com.gl4a.fragment.LoadingListFragmentBase;
@@ -54,7 +52,6 @@ import com.gl4a.utils.UiUtils;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 
 import io.reactivex.Single;
 
@@ -128,8 +125,6 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
     private static final String STATE_KEY_SELECTED_MILESTONE_ITEM = "selected_milestone_item";
     private static final String STATE_KEY_SELECTED_ASSIGNEE_ITEM = "selected_assignee_item";
     private static final String STATE_KEY_PARTICIPATING_STATUS = "participating_status";
-
-    private static final String LIST_QUERY = "is:%s %s repo:%s/%s %s %s %s %s %s";
 
     private static final int[] TITLES = new int[] {
         R.string.open, R.string.closed
@@ -610,36 +605,6 @@ public class IssueListActivity extends BaseFragmentPagerActivity implements
                 return mIsPullRequest ? ApiHelpers.IssueState.MERGED : "all";
             default:
                 return ApiHelpers.IssueState.OPEN;
-        }
-    }
-
-    private String getIssueType(int position) {
-        String type = "is:" + getIssueState(position);
-        if (position == 1 && mIsPullRequest) {
-            type += " is:" + ApiHelpers.IssueState.UNMERGED;
-        }
-        return type;
-    }
-
-    private String buildParticipatingFilterItem() {
-        if (mSelectedParticipatingStatus == 1) {
-            return "involves:" + mUserLogin;
-        } else if (mSelectedParticipatingStatus == 2) {
-            return "-involves:" + mUserLogin;
-        } else {
-            return "";
-        }
-    }
-
-    private String buildFilterItem(String type, String value) {
-        if (!TextUtils.isEmpty(value)) {
-            return type + ":\"" + value + "\"";
-        } else if (value == null) {
-            // null means 'any value'
-            return "";
-        } else {
-            // empty string means 'no value set
-            return "no:" + type;
         }
     }
 

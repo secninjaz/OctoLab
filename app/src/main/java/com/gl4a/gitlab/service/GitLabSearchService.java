@@ -1,7 +1,6 @@
 package com.gl4a.gitlab.service;
 
 import com.gl4a.gitlab.model.GitLabIssue;
-import com.gl4a.gitlab.model.GitLabMergeRequest;
 import com.gl4a.gitlab.model.GitLabProject;
 import com.gl4a.gitlab.model.GitLabSearchResult;
 import com.gl4a.gitlab.model.GitLabUser;

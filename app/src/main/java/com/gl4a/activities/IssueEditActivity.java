@@ -1196,10 +1196,6 @@ public class IssueEditActivity extends BasePagerActivity implements
                 });
     }
 
-    private boolean hasTimeTrackingChanges() {
-        return mShowTime && (!mEstimateInput.equals(mOriginalEstimate) || mSpentInput != null);
-    }
-
     /**
      * Time tracking's part of the save (#348): the estimate set or removed, then time spent
      * added, each in GitLab's words ("2h 30m"), which GitLab reads.

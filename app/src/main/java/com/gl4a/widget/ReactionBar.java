@@ -116,6 +116,53 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
         setReactions(null);
     }
 
+    /**
+     * A reaction the bar shows: its content (GitLabReaction.CONTENT_*), its icon and count.
+     * For a comment card in a web view (WebCommentCards, #392), so it shows the same chips,
+     * in the same order, with the same icons, as this bar.
+     */
+    public static final class Chip {
+        public final String content;
+        public final @androidx.annotation.DrawableRes int icon;
+        public final int count;
+
+        Chip(String content, @androidx.annotation.DrawableRes int icon, int count) {
+            this.content = content;
+            this.icon = icon;
+            this.count = count;
+        }
+    }
+
+    /**
+     * The chips the bar shows for {@code reactions} (only those above 0), in the bar's order
+     * (reaction_bar.xml); none for null.
+     */
+    public static List<Chip> shownChips(@Nullable GitLabReactions reactions) {
+        List<Chip> chips = new ArrayList<>();
+        if (reactions == null || reactions.totalCount() <= 0) return chips;
+        addChip(chips, GitLabReaction.CONTENT_PLUS_ONE, R.drawable.reaction_plus_one,
+                reactions.plusOne());
+        addChip(chips, GitLabReaction.CONTENT_MINUS_ONE, R.drawable.reaction_minus_one,
+                reactions.minusOne());
+        addChip(chips, GitLabReaction.CONTENT_LAUGH, R.drawable.reaction_laugh,
+                reactions.laugh());
+        addChip(chips, GitLabReaction.CONTENT_HOORAY, R.drawable.reaction_hooray,
+                reactions.hooray());
+        addChip(chips, GitLabReaction.CONTENT_CONFUSED, R.drawable.reaction_confused,
+                reactions.confused());
+        addChip(chips, GitLabReaction.CONTENT_HEART, R.drawable.reaction_heart,
+                reactions.heart());
+        addChip(chips, GitLabReaction.CONTENT_ROCKET, R.drawable.reaction_rocket,
+                reactions.rocket());
+        addChip(chips, GitLabReaction.CONTENT_EYES, R.drawable.reaction_eyes,
+                reactions.eyes());
+        return chips;
+    }
+
+    private static void addChip(List<Chip> chips, String content, int icon, int count) {
+        if (count > 0) chips.add(new Chip(content, icon, count));
+    }
+
     // Under a description: 👍 and 👎 always, at 0 too, as GitLab web (#346)
     private boolean mAlwaysShowThumbs;
     @Nullable
@@ -185,12 +232,17 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
         if (mDetailsCache == null || mReferenceItem == null) return;
         java.util.List<GitLabReaction> details = mDetailsCache.getReactions(mReferenceItem);
         if (details == null) return;
+        setViewerReactedContents(viewerReacted(details));
+    }
+
+    /** The contents the user reacted with among {@code details} (who reacted with what). */
+    public static java.util.Set<String> viewerReacted(List<GitLabReaction> details) {
         String ownLogin = com.gl4a.utils.Accounts.myUsername();
         java.util.Set<String> viewerReacted = new java.util.HashSet<>();
         for (GitLabReaction r : details) {
             if (ApiHelpers.loginEquals(r.user(), ownLogin)) viewerReacted.add(r.content());
         }
-        setViewerReactedContents(viewerReacted);
+        return viewerReacted;
     }
 
     private void refreshChipActiveStates() {
@@ -236,10 +288,6 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
                 && mCallback.canAddReaction() ? View.VISIBLE : View.GONE);
     }
 
-    public void setAddReactionPopupMenu(@MenuRes int menuResId) {
-        mAddReactionMenuResId = menuResId;
-    }
-
     @Override
     protected void onDetachedFromWindow() {
         if (mPopup != null) {
@@ -264,14 +312,10 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
         }
         if (view == mReactButton) {
             if (mAddReactionPopup == null) {
-                PopupMenu popup = new PopupMenu(getContext(), mReactButton);
-                popup.inflate(mAddReactionMenuResId);
-                popup.setOnMenuItemClickListener(item -> mAddReactionMenuHelper.onItemClick(item));
-                mAddReactionMenuHelper = new AddReactionMenuHelper(getContext(), popup.getMenu(),
-                        mCallback, mReferenceItem, mDetailsCache);
-
-                mAddReactionPopup = new MenuPopupHelper(getContext(), (MenuBuilder) popup.getMenu(), mReactButton);
-                mAddReactionPopup.setForceShowIcon(true);
+                AddReactionPopup popup = addReactionPopup(getContext(), mReactButton,
+                        mAddReactionMenuResId, mCallback, mReferenceItem, mDetailsCache);
+                mAddReactionMenuHelper = popup.helper;
+                mAddReactionPopup = popup.popup;
             }
             mAddReactionMenuHelper.startLoadingIfNeeded();
             mAddReactionPopup.show();
@@ -305,6 +349,57 @@ public class ReactionBar extends HorizontalScrollView implements View.OnClickLis
                 mPopup.show(REACTION_CONTENTS[i]);
             }
         }
+    }
+
+    /** The React button's menu of reactions to add or remove, and its helper. */
+    public static final class AddReactionPopup {
+        final MenuPopupHelper popup;
+        final AddReactionMenuHelper helper;
+
+        AddReactionPopup(MenuPopupHelper popup, AddReactionMenuHelper helper) {
+            this.popup = popup;
+            this.helper = helper;
+        }
+
+        /** Shown, the item's reactions asked for first where they aren't known yet. */
+        public void show() {
+            helper.startLoadingIfNeeded();
+            popup.show();
+        }
+
+        public AddReactionMenuHelper helper() {
+            return helper;
+        }
+    }
+
+    /**
+     * THE React button's menu at {@code anchor}: the bar's own, and a comment card's
+     * elsewhere, e.g. the diff viewer's (#392), through the same shared reaction code.
+     */
+    public static AddReactionPopup addReactionPopup(Context context, View anchor,
+            @MenuRes int menuResId, Callback callback, Item item, ReactionDetailsCache cache) {
+        PopupMenu popup = new PopupMenu(context, anchor);
+        popup.inflate(menuResId);
+        AddReactionMenuHelper helper = new AddReactionMenuHelper(context, popup.getMenu(),
+                callback, item, cache);
+        popup.setOnMenuItemClickListener(helper::onItemClick);
+        MenuPopupHelper menuPopup = new MenuPopupHelper(context, (MenuBuilder) popup.getMenu(),
+                anchor);
+        menuPopup.setForceShowIcon(true);
+        return new AddReactionPopup(menuPopup, helper);
+    }
+
+    /**
+     * THE list of who reacted with {@code content}, the user's own entry adding or removing
+     * theirs, at {@code anchor}: what tapping a reaction does, on the bar and on a comment card
+     * elsewhere, e.g. the diff viewer's (#392).
+     */
+    public static ListPopupWindow showReactionUsers(Context context, View anchor,
+            String content, Callback callback, Item item, ReactionDetailsCache cache) {
+        ReactionUserPopup popup = new ReactionUserPopup(context, callback, item, cache);
+        popup.setAnchorView(anchor);
+        popup.show(content);
+        return popup;
     }
 
     private void showCount(TextView view, int count) {

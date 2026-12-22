@@ -38,6 +38,7 @@
 
             <TextView
                 android:id="@+id/tv_comments"
+                style="@style/RowText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:drawableLeft="@drawable/comments"
@@ -51,8 +52,8 @@
 
     <com.gl4a.widget.FixedSizeImageView
         android:id="@+id/iv_gravatar"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="@dimen/list_avatar_size"
+        android:layout_height="@dimen/list_avatar_size"
         android:layout_marginRight="16dp"
         android:layout_marginTop="8dp"
         android:background="?attr/selectableItemBackgroundBorderless"
@@ -75,6 +76,7 @@
 
         <TextView
             android:id="@+id/tv_creator"
+            style="@style/RowText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -87,6 +89,7 @@
 
         <TextView
             android:id="@+id/tv_timestamp"
+            style="@style/RowText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginLeft="16dp"
@@ -108,13 +111,13 @@
 
     <TextView
         android:id="@+id/tv_number"
+        style="@style/RowInfoText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_below="@id/tv_desc"
         android:layout_toLeftOf="@id/info"
         android:layout_toRightOf="@id/iv_gravatar"
         android:drawablePadding="4dp"
-        android:textAppearance="?android:attr/textAppearanceSmall"
         tools:drawableLeft="@drawable/merged"
         tools:text="#999 on LongUsername/LongRepositoryName" />
 

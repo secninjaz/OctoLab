@@ -5,6 +5,8 @@ import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.text.TextPaint;
+import android.text.style.TypefaceSpan;
 import android.webkit.WebResourceResponse;
 import android.widget.TextView;
 
@@ -53,6 +55,7 @@ public final class AppFonts {
     };
 
     private static final int[] TEXT_SCALE_X = { android.R.attr.textScaleX };
+    private static final int[] TEXT_APPEARANCE = { android.R.attr.textAppearance };
 
     private static Typeface sText;
     private static Typeface sMedium;
@@ -114,6 +117,84 @@ public final class AppFonts {
      */
     public static void setMonospace(TextView view) {
         view.setTypeface(Typeface.MONOSPACE);
+        // At full width, also in a list row, whose other text is narrower (RowText, #379)
+        view.setTextScaleX(1f);
+    }
+
+    /**
+     * The narrower width of a list row's text (RowText, #379), for a row's text view its
+     * layout can't style, such as one in a layout a page shares. The value comes from the
+     * style, the one place it's set.
+     */
+    public static void setRowText(TextView view) {
+        setScaleFrom(view, R.style.RowText);
+    }
+
+    /**
+     * A list row's title (TextAppearance.ItemTitle, as work item and merge request rows'), for
+     * a row's title its layout can't style, such as one in a layout a page shares (#379).
+     */
+    public static void setRowTitle(TextView view) {
+        setTextAppearance(view, R.style.TextAppearance_ItemTitle);
+    }
+
+    /**
+     * A list row's info line under its title (RowInfoText, as work item and merge request
+     * rows' "!47014 on group/project"), for one its layout can't style, such as one in a
+     * layout a page shares or a view made in code (#379). Size and width come from the style,
+     * the one place they're set.
+     */
+    public static void setRowInfoText(TextView view) {
+        TypedArray a = view.getContext().obtainStyledAttributes(R.style.RowInfoText,
+                TEXT_APPEARANCE);
+        int appearance = a.getResourceId(0, 0);
+        a.recycle();
+        if (appearance != 0) setTextAppearance(view, appearance);
+        setRowText(view);
+    }
+
+    /**
+     * A page's text at full width (PageText, #379), for a list row's layout a page shows as
+     * its own content, such as the merge request page's pipeline widget's job rows: the page
+     * stays as it was. The value comes from the style, the one place it's set.
+     */
+    public static void setPageText(TextView view) {
+        setScaleFrom(view, R.style.PageText);
+    }
+
+    private static void setScaleFrom(TextView view, @StyleRes int style) {
+        TypedArray a = view.getContext().obtainStyledAttributes(style, TEXT_SCALE_X);
+        view.setTextScaleX(a.getFloat(0, 1f));
+        a.recycle();
+    }
+
+    /**
+     * Fixed-width text inside other text: a username (ApiHelpers.formatUsername), a commit's
+     * short ID. THE fixed-width span: at full width, also in a list row's narrower text (#379).
+     * Not parcel-safe: a Spanned that is parceled (copied to the clipboard, saved in a
+     * Bundle) comes back with a plain TypefaceSpan, fixed-width but without the full-width
+     * reset.
+     */
+    public static TypefaceSpan monospaceSpan() {
+        return new MonospaceSpan();
+    }
+
+    private static final class MonospaceSpan extends TypefaceSpan {
+        MonospaceSpan() {
+            super("monospace");
+        }
+
+        @Override
+        public void updateDrawState(TextPaint paint) {
+            super.updateDrawState(paint);
+            paint.setTextScaleX(1f);
+        }
+
+        @Override
+        public void updateMeasureState(TextPaint paint) {
+            super.updateMeasureState(paint);
+            paint.setTextScaleX(1f);
+        }
     }
 
     /** GitLab Sans' faces for a page's CSS; the page names it with CSS_FAMILY. */

@@ -2,19 +2,14 @@ package com.gl4a.activities.home;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 
 import androidx.activity.result.ActivityResultLauncher;
-import androidx.annotation.AttrRes;
-import androidx.annotation.ColorInt;
 import androidx.annotation.IdRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
-import androidx.core.content.ContextCompat;
-import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.appcompat.app.ActionBar;
 
 import android.text.TextUtils;
@@ -41,7 +36,6 @@ import com.gl4a.gitlab.service.GitLabUserService;
 import com.gl4a.utils.ActivityResultHelpers;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.AvatarHandler;
-import com.gl4a.utils.UiUtils;
 
 import java.util.HashMap;
 
@@ -99,13 +93,6 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
             intent.putExtra("initial_page", initialPage);
         }
         return intent;
-    }
-
-    public static Intent makeNotificationsIntent(Context context, String repoOwner,
-            String repoName) {
-        return makeIntent(context, R.id.notifications)
-                .putExtra(NotificationListFragment.EXTRA_INITIAL_REPO_OWNER, repoOwner)
-                .putExtra(NotificationListFragment.EXTRA_INITIAL_REPO_NAME, repoName);
     }
 
     private FragmentFactory mFactory;
@@ -502,6 +489,14 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
             case R.id.add_account:
                 LoginModeChooserFragment.newInstance().show(getSupportFragmentManager(), "loginmode");
                 return true;
+            case R.id.custom_headers_item:
+                // The active account's custom headers (#381)
+                if (mUserLogin != null && getSupportFragmentManager()
+                        .findFragmentByTag("custom_headers") == null) {
+                    com.gl4a.fragment.CustomHeadersDialogFragment.forAccount(mUserLogin)
+                            .show(getSupportFragmentManager(), "custom_headers");
+                }
+                return true;
             case R.id.settings_item:
                 mSettingsLauncher.launch(null);
                 return true;
@@ -799,7 +794,8 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
 
     @Override
     public void onLoginCanceled() {
-        // Nothing to do
+        // No sign-in under way: its custom headers aren't kept (#381)
+        Gl4Application.get().setSignInHeaders(null, null);
     }
 
     @Override
@@ -959,6 +955,14 @@ public class HomeActivity extends BaseFragmentPagerActivity implements
         mLeftDrawerMenu.setGroupVisible(R.id.settings, !accountMode);
         mLeftDrawerMenu.setGroupVisible(R.id.account, accountMode);
         mLeftDrawerMenu.setGroupVisible(R.id.other_accounts, accountMode);
+        // The active account's custom headers (#381): not for gitlab.com, which no user's
+        // proxy can stand in front of
+        MenuItem customHeaders = mLeftDrawerMenu.findItem(R.id.custom_headers_item);
+        if (customHeaders != null) {
+            customHeaders.setVisible(accountMode && mUserLogin != null
+                    && !com.gl4a.utils.InstanceUrls.isGitLabCom(
+                            Gl4Application.get().getInstanceUrlForLogin(mUserLogin)));
+        }
 
         if (accountMode) {
             for (int i = 0; ; i++) {

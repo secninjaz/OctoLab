@@ -33,7 +33,6 @@ import com.gl4a.utils.IntentUtils;
 import com.gl4a.utils.MaskedNames;
 import com.gl4a.utils.NoteReactionsLoader;
 import com.gl4a.utils.RxUtils;
-import com.gl4a.utils.StringUtils;
 import com.gl4a.utils.UiUtils;
 import com.gl4a.utils.WorkItemFeatures;
 import com.gl4a.utils.WorkItemWidgets;
@@ -649,8 +648,10 @@ public class EpicFragment extends IssueFragmentBase {
         com.gl4a.utils.GraphQLNotes.resolve(comment.discussionId(), resolve)
                 .compose(RxUtils.wrapForBackgroundTask(getBaseActivity(),
                         R.string.resolving_thread_msg, R.string.error_resolve_thread))
-                .subscribe(result -> reloadEvents(false),
-                        error -> handleActionFailure("Updating the thread failed", error));
+                // Not reloaded once the page has gone (#389)
+                .subscribe(result -> {
+                    if (isAdded()) reloadEvents(false);
+                }, error -> handleActionFailure("Updating the thread failed", error));
     }
 
     @Override

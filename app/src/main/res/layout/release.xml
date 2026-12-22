@@ -67,6 +67,20 @@
                     tools:text="5babdc6d"
                     tools:visibility="visible" />
 
+                <!-- The commit's signature badge after its short ID (#398): shown when GitLab
+                     says, nothing laid out against it -->
+                <TextView
+                    android:id="@+id/tv_releasecommit_signature"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignBaseline="@id/tv_releasecommit"
+                    android:layout_marginLeft="8dp"
+                    android:layout_toRightOf="@id/tv_releasecommit"
+                    android:textAppearance="@style/TextAppearance.VerySmall"
+                    android:visibility="gone"
+                    tools:text="Verified"
+                    tools:visibility="visible" />
+
                 <com.gl4a.widget.LinkHandlingTextView
                     android:id="@+id/tv_releasetag"
                     android:layout_width="wrap_content"
@@ -74,14 +88,32 @@
                     android:layout_alignWithParentIfMissing="true"
                     android:layout_below="@id/tv_releasecommit"
                     android:layout_marginTop="@dimen/overview_header_spacing"
+                    android:layout_toLeftOf="@+id/tv_releasetag_signature"
                     android:layout_toRightOf="@id/iv_gravatar"
                     android:background="?attr/selectableItemBackground"
+                    android:ellipsize="end"
+                    android:singleLine="true"
                     android:textAppearance="?android:attr/textAppearanceSmall"
                     android:textColor="?android:attr/textColorLink"
                     android:drawableLeft="@drawable/ci_tag_small"
                     android:drawablePadding="4dp"
                     android:gravity="center_vertical"
                     tools:text="v3.23.2" />
+
+                <!-- The tag's signature badge at the line's end (#398), as the commit page's
+                     author line: a long tag name is cut short before it, never squeezing it -->
+                <TextView
+                    android:id="@+id/tv_releasetag_signature"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignBaseline="@id/tv_releasetag"
+                    android:layout_alignParentRight="true"
+                    android:layout_marginLeft="8dp"
+                    android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.VerySmall"
+                    android:visibility="gone"
+                    tools:text="Unverified"
+                    tools:visibility="visible" />
 
             </RelativeLayout>
 

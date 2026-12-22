@@ -15,7 +15,6 @@ import com.gl4a.gitlab.service.GitLabReleaseService;
 import com.gl4a.utils.ApiHelpers;
 import com.gl4a.utils.SingleFactory;
 
-import java.util.List;
 
 import io.reactivex.Single;
 import retrofit2.Response;

@@ -94,7 +94,7 @@ public class PictureBackOffTest {
 
     @Test
     public void anyOtherAnswerThroughTheGate_a404Too_aMinuteAgain() throws Exception {
-        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+        LocalHttpServer server = LocalHttpServer.create(
                 new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/missing.png", exchange -> {
             exchange.sendResponseHeaders(404, -1);

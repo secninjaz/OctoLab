@@ -17,6 +17,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * request's answer, never from a probe, so an older server pays at most one request asked
  * again, once, instead of on every screen and every app run; asked the remembered way from
  * then on, and learnt again only when that way fails too (e.g. after the server is upgraded).
+ * A remembered way that only leaves something out (the paid tiers' widgets, the milestone's
+ * burnup report, a group work item's fields) doesn't fail after an upgrade, so it is kept until
+ * the app's data is cleared. So is a server remembered without Commit.signature (the commit
+ * page's signature badge, CommitAuthors.SIGNATURE_CAPABILITY, #398): asked without it, the
+ * query doesn't fail after an upgrade, so the badge stays off on that server until the app's
+ * data is cleared; learning it again is #396's relearn item.
  * <p>
  * Stored in the app's own preferences; plain Java with a memory store where there is no app
  * (tests).

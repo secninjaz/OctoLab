@@ -17,6 +17,11 @@ public class LinkSpan extends ClickableSpan {
         mUrl = url;
     }
 
+    /** Where the link goes, e.g. for its long press (LinkLongPress). */
+    public String getUrl() {
+        return mUrl;
+    }
+
     @Override
     public void onClick(@NonNull View widget) {
         FragmentActivity activity = IntentUtils.findActivity(widget.getContext());

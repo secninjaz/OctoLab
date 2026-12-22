@@ -96,6 +96,7 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
     private List<GitLabDiff> mDiffs;
     private IntentUtils.InitialCommentMarker mInitialComment;
     private CommitFragment mCommitFragment;
+    private CommitCommentsFragment mCommentsFragment;
 
     private static final int[] TITLES = new int[] {
         R.string.commit, R.string.issue_comments
@@ -109,13 +110,15 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
         loadCommit(false);
         loadComments(false);
         loadDiffs(false);
+        copyIdOnTitleLongPress();
     }
 
     @Nullable
     @Override
     protected String getActionBarTitle() {
         if (mObjectSha == null || mObjectSha.length() < 7) return getString(R.string.commit_title, "");
-        return getString(R.string.commit_title, mObjectSha.substring(0, 7));
+        // GitLab's 8-character short ID, as everywhere (#398)
+        return getString(R.string.commit_title, com.gl4a.utils.CommitIds.shortId(mObjectSha));
     }
 
     @Nullable
@@ -177,8 +180,20 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
         }
     }
 
+    /**
+     * The comments on the commit's lines that its Comments tab loaded, all of them, with their
+     * stored HTML, for the diff viewer opened from the Commit tab (#392); null when it hasn't.
+     */
+    @Nullable
+    public List<GitLabComment> loadedDiffNotes() {
+        return mCommentsFragment != null ? mCommentsFragment.loadedDiffNotes() : null;
+    }
+
     @Override
     protected void onFragmentInstantiated(Fragment f, int position) {
+        if (f instanceof CommitCommentsFragment) {
+            mCommentsFragment = (CommitCommentsFragment) f;
+        }
         if (position == 0 && f instanceof CommitFragment) {
             mCommitFragment = (CommitFragment) f;
             // If diffs already loaded before the fragment was created, push them now.
@@ -192,6 +207,9 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
     protected void onFragmentDestroyed(Fragment f) {
         if (f == mCommitFragment) {
             mCommitFragment = null;
+        }
+        if (f == mCommentsFragment) {
+            mCommentsFragment = null;
         }
     }
 
@@ -223,8 +241,9 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
                 : server != null ? server + "/" + mRepoOwner + "/"
                         + mRepoName + "/-/commit/" + mObjectSha : null;
         if (url == null) return null;
+        // With its author as the page has them, at no request (#379)
         return com.gl4a.utils.BookmarkActions.Target.commit(url, mCommit.title,
-                mRepoOwner + "/" + mRepoName, mObjectSha);
+                mRepoOwner + "/" + mRepoName, mObjectSha).withCommitAuthor(mCommit);
     }
 
     @Override
@@ -252,10 +271,40 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
                 return true;
             case R.id.share:
                 IntentUtils.share(this, getString(R.string.share_commit_subject,
-                        mObjectSha.substring(0, 7), mRepoOwner + "/" + mRepoName), diffUri);
+                        com.gl4a.utils.CommitIds.shortId(mObjectSha),
+                        mRepoOwner + "/" + mRepoName), diffUri);
+                return true;
+            case R.id.copy_sha:
+                // As the pipeline page's Copy commit SHA, the full SHA, with the "copied"
+                // message the title's long press gives (CommitIds.copy) (#398)
+                com.gl4a.utils.CommitIds.copy(findViewById(android.R.id.content), fullSha(),
+                        R.string.release_commit_sha_copied);
                 return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    /** The commit's full SHA: GitLab's once loaded, else the one the page was opened with. */
+    private String fullSha() {
+        return mCommit != null && !android.text.TextUtils.isEmpty(mCommit.sha())
+                ? mCommit.sha() : mObjectSha;
+    }
+
+    /**
+     * A long press on the toolbar's "Commit 9e245abc" offers Copy short ID / Copy full ID, as
+     * every tappable commit ID (CommitIds.copyOnLongPress) (#398); the full ID once GitLab's
+     * answer gives it, where the page was opened with a short one.
+     */
+    private void copyIdOnTitleLongPress() {
+        android.view.View toolbar = findViewById(R.id.toolbar);
+        android.widget.TextView title = toolbar instanceof com.gl4a.widget.AppToolbar
+                ? ((com.gl4a.widget.AppToolbar) toolbar).titleView() : null;
+        if (title == null || android.text.TextUtils.isEmpty(mObjectSha)) return;
+        String sha = fullSha();
+        // SHA-1 or SHA-256 repositories
+        boolean full = sha.length() == 40 || sha.length() == 64;
+        com.gl4a.utils.CommitIds.copyOnLongPress(title, full ? sha : null,
+                com.gl4a.utils.CommitIds.shortId(mObjectSha));
     }
 
     @Override
@@ -301,25 +350,25 @@ public class CommitActivity extends BaseFragmentPagerActivity implements
         resolveProjectId()
                 .flatMap(projectId -> service.getCommit(projectId, mObjectSha)
                         .map(ApiHelpers::throwOnFailure))
-                // The account GitLab links the commit to, as in commit lists (#244)
-                .map(commit -> {
-                    com.gl4a.utils.CommitAuthors.attach(
-                            new java.util.ArrayList<>(java.util.Collections.singletonList(commit)));
-                    return commit;
-                })
+                // The account GitLab links the commit to, as in commit lists (#244), and its
+                // signature's status, in the same one query (#398)
+                .map(com.gl4a.utils.CommitAuthors::attachWithSignature)
                 .<GitLabCommit>compose(makeLoaderSingle(ID_LOADER_COMMIT, force))
                 .subscribe(result -> {
                     mCommit = result;
                     showContentIfReady();
                     supportInvalidateOptionsMenu();
+                    copyIdOnTitleLongPress();
                 }, this::handleLoadFailure);
     }
 
     private void loadComments(boolean force) {
         GitLabCommitService service = ServiceFactory.get(GitLabCommitService.class, force);
         resolveProjectId()
-                .flatMap(projectId -> service.getCommitComments(projectId, mObjectSha, 1, 100)
-                        .map(ApiHelpers::throwOnFailure))
+                // Every page: the files' counts left out the comments after the first 100
+                // (#392)
+                .flatMap(projectId -> ApiHelpers.<GitLabComment>allPages(
+                        page -> service.getCommitComments(projectId, mObjectSha, page, 100)))
                 .<List<GitLabComment>>compose(makeLoaderSingle(ID_LOADER_COMMENTS, force))
                 .subscribe(result -> {
                     mComments = result;

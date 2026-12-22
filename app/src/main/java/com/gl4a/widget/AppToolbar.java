@@ -52,6 +52,15 @@ public class AppToolbar extends Toolbar {
         if (mSubtitleView == null) mSubtitleView = addedTextView(before);
     }
 
+    /**
+     * The title's text view, once a title was set; null before. For what a screen adds to its
+     * title, such as a long press (#398).
+     */
+    @Nullable
+    public TextView titleView() {
+        return mTitleView;
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);

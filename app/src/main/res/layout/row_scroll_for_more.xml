@@ -3,6 +3,7 @@
      pages by itself (#377); secondary text, as the app's other list notes -->
 <TextView
     xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/RowText"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center"

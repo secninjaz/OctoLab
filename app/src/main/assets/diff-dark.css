@@ -13,8 +13,3 @@ body {
 .highlighted {
     background: #48480F;
 }
-
-.reaction > svg > path {
-    opacity: 0.8;
-    fill: #ffffff;
-}

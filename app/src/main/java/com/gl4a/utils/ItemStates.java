@@ -27,6 +27,15 @@ public final class ItemStates {
     }
 
     /**
+     * The REST state an issue row shows for a state GitLab sent either way (a work item's OPEN
+     * or CLOSED, a merge request's opened, closed or merged): closed, merged, else opened.
+     */
+    public static String forRow(@Nullable Object state) {
+        if (GRAPHQL_CLOSED.equals(state) || CLOSED.equals(state)) return CLOSED;
+        return MERGED.equals(state) ? MERGED : OPENED;
+    }
+
+    /**
      * A GraphQL state as REST says it: OPEN / CLOSED as opened / closed, any other in lower
      * case; null stays null.
      */

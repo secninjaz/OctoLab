@@ -25,8 +25,6 @@ import androidx.annotation.NonNull;
 import androidx.core.view.MenuProvider;
 import androidx.recyclerview.widget.RecyclerView;
 
-import android.os.Parcel;
-import android.os.Parcelable;
 import android.view.ContextMenu;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -71,6 +69,9 @@ public class CommitListFragment extends PagedDataBaseFragment<GitLabCommit> impl
 
     private CommitAdapter mAdapter;
     private ContextSelectionCallback mCallback;
+    // Each row's pipeline status, one query per page (#398)
+    private final com.gl4a.utils.CommitPipelines mPipelines =
+            new com.gl4a.utils.CommitPipelines();
 
     private final ActivityResultLauncher<Intent> mCommitLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -163,7 +164,8 @@ public class CommitListFragment extends PagedDataBaseFragment<GitLabCommit> impl
     @Override
     protected RootAdapter<GitLabCommit, ? extends RecyclerView.ViewHolder> onCreateAdapter() {
         mAdapter = new CommitAdapter(getActivity());
-        mAdapter.setContextMenuSupported(mCallback != null && mCallback.baseSelectionAllowed());
+        // Every row has GitLab web's row actions (#398); choosing it as base only where it was
+        mAdapter.setContextMenuSupported(true);
         return mAdapter;
     }
 
@@ -189,7 +191,12 @@ public class CommitListFragment extends PagedDataBaseFragment<GitLabCommit> impl
     @Override
     public void onCreateContextMenu(ContextMenu menu, View v, ContextMenu.ContextMenuInfo menuInfo) {
         super.onCreateContextMenu(menu, v, menuInfo);
-        menu.add(Menu.NONE, R.id.select_as_branch_ref, Menu.NONE, R.string.commit_use_as_ref);
+        if (mCallback != null && mCallback.baseSelectionAllowed()) {
+            menu.add(Menu.NONE, R.id.select_as_branch_ref, Menu.NONE,
+                    R.string.commit_use_as_ref);
+        }
+        // Copy commit SHA, Browse files at this commit (#398)
+        com.gl4a.utils.CommitIds.addRowActions(menu);
     }
 
     @Override
@@ -205,6 +212,10 @@ public class CommitListFragment extends PagedDataBaseFragment<GitLabCommit> impl
             mCallback.onCommitSelectedAsBase(commit);
             return true;
         }
+        if (com.gl4a.utils.CommitIds.onRowAction(item, getView(),
+                mAdapter.getItemFromAdapterPosition(info.position), mRepoOwner, mRepoName)) {
+            return true;
+        }
 
         return super.onContextItemSelected(item);
     }
@@ -218,7 +229,60 @@ public class CommitListFragment extends PagedDataBaseFragment<GitLabCommit> impl
     }
 
     @Override
+    public void onRefresh() {
+        // The role may have changed
+        mPipelines.reset();
+        super.onRefresh();
+    }
+
+    @Override
+    public void onDestroyView() {
+        mPipelines.cancel();
+        super.onDestroyView();
+    }
+
+    /**
+     * The page's rows are shown at once, as before; GitLab's newest pipeline's status for each
+     * (#398), one query for the page, appears in its row when it comes (CommitPipelines).
+     */
+    @Override
+    protected void onAddData(RootAdapter<GitLabCommit, ? extends RecyclerView.ViewHolder> adapter,
+            java.util.Collection<GitLabCommit> data) {
+        super.onAddData(adapter, data);
+        String fallback = mOverviewPath != null ? mOverviewPath
+                : mRepoOwner != null && mRepoName != null ? mRepoOwner + "/" + mRepoName
+                : null;
+        String project = com.gl4a.utils.CommitPipelines.projectOf(data, fallback);
+        com.gl4a.utils.CommitPipelines.Listener listener = found -> {
+            if (mAdapter != null && isAdded()) mAdapter.pipelinesFound(found);
+        };
+        boolean firstPage = adapter.getCount() == data.size();
+        if (firstPage && mOverviewPath != null && mFilePath == null) {
+            // The branch's first page, the About tab's last commit's too: one status request
+            // for both, kept a minute; kept ones are on the rows before they're bound (#398)
+            mPipelines.fillFirstPage(project, mRef, data, mForceNext, listener);
+        } else {
+            // Later pages and a file's history: their statuses and tags in one request, the
+            // tags picked up after the previous page's last commit (#398)
+            String afterSha = firstPage ? null
+                    : adapter.getItem(adapter.getCount() - data.size() - 1).sha();
+            mPipelines.fillPage(project, mRef, mFilePath, afterSha, data, listener);
+        }
+        mForceNext = false;
+    }
+
+    /**
+     * Commits a page, as REST's per_page: one page is one status query (with its tags,
+     * Pipelines.COMMIT_STATUS_BATCH, #398) and the overview's first page (ProjectOverview).
+     */
+    public static final int PER_PAGE = 25;
+
+    // A refresh asks the first page's statuses again (unless the About tab just did)
+    private boolean mForceNext;
+
+    @Override
     protected Single<Response<GitLabPage<GitLabCommit>>> loadPage(int page, boolean bypassCache) {
+        if (page == 1) mForceNext = bypassCache;
         final GitLabCommitService service =
                 ServiceFactory.get(GitLabCommitService.class, bypassCache);
 
@@ -246,7 +310,8 @@ public class CommitListFragment extends PagedDataBaseFragment<GitLabCommit> impl
     private Single<Response<GitLabPage<GitLabCommit>>> loadRestPage(GitLabCommitService service,
             int page) {
         return resolveProjectId()
-                .flatMap(projectId -> service.listCommits(projectId, mRef, mFilePath, page, 25, null, null))
+                .flatMap(projectId -> service.listCommits(projectId, mRef, mFilePath, page,
+                        PER_PAGE, null, null))
                 .map(response -> {
                     // 409 is returned for empty repositories
                     if (response.code() == HttpURLConnection.HTTP_CONFLICT) {

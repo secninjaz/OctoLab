@@ -40,6 +40,15 @@ public final class GraphQLErrors {
         return line(operation(requestBody), errors);
     }
 
+    /**
+     * Whether an answer may hold errors, before it's parsed a second time (#389): the
+     * {@code "errors"} key, top level or in a mutation's payload. A quote inside a value is
+     * escaped, so text such as a commit message saying "error" doesn't count.
+     */
+    static boolean mayHaveErrors(@Nullable String responseBody) {
+        return responseBody != null && responseBody.contains("\"errors\"");
+    }
+
     /** The log line's text: the operation and its errors, cut to a readable length. */
     public static String line(String operation, String errors) {
         String text = operation + ": " + errors;
@@ -52,7 +61,8 @@ public final class GraphQLErrors {
      */
     @Nullable
     public static String errors(@Nullable String responseBody) {
-        if (responseBody == null || !responseBody.contains("error")) return null;
+        // Parsed only when GitLab's "errors" key is there (#389)
+        if (!mayHaveErrors(responseBody)) return null;
         Object answer = parse(responseBody);
         if (!(answer instanceof Map)) return null;
         List<String> messages = new ArrayList<>();

@@ -45,17 +45,48 @@ public final class DownloadAddress {
         public final boolean onServer;
         // The account it was resolved as (#378)
         @Nullable String login;
+        // Whether it goes with the token, or with the custom headers only (#381)
+        boolean withToken = true;
 
         Resolved(String url, boolean onServer) {
             this.url = url;
             this.onServer = onServer;
         }
 
-        /** The account's header, if the address is on its server; else none. */
+        /**
+         * The account's header and custom headers, or its custom headers only for a download
+         * that never had the token (#381), if the address is on its server; else none.
+         */
         public Map<String, String> headers() {
-            return onServer && login != null
-                    ? AccountAuth.storedHeaders(login) : Collections.emptyMap();
+            if (!onServer || login == null) return Collections.emptyMap();
+            return withToken ? AccountAuth.storedHeaders(login)
+                    : AccountAuth.customHeaders(login).asMap();
         }
+    }
+
+    /** What a download sends to its address (#381). */
+    public enum Sending {
+        /** Nothing: another site, or a download that never had the token. */
+        NOTHING,
+        /** The account's token, with its custom headers if it has any. */
+        TOKEN_AND_HEADERS,
+        /**
+         * Only the account's custom headers, never the token: a download that went without
+         * the token before, from a server behind a proxy that needs the headers.
+         */
+        HEADERS_ONLY
+    }
+
+    /**
+     * THE decision what a download sends (#381): with the token when it's asked for and the
+     * address is on the account's server, as before; else only the custom headers, when the
+     * account has any and the address is on its server; else nothing, as before.
+     */
+    public static Sending sendingFor(boolean withToken, boolean onServer,
+            boolean hasCustomHeaders) {
+        if (!onServer) return Sending.NOTHING;
+        if (withToken) return Sending.TOKEN_AND_HEADERS;
+        return hasCustomHeaders ? Sending.HEADERS_ONLY : Sending.NOTHING;
     }
 
     /** Sends one hop's request (the account's grant already on it); its answer's headers. */
@@ -73,6 +104,16 @@ public final class DownloadAddress {
      */
     @WorkerThread
     public static Resolved resolve(String url, @Nullable String login) throws IOException {
+        return resolve(url, login, true);
+    }
+
+    /**
+     * {@link #resolve(String, String)}, with the token or, for a download that never had it,
+     * with the account's custom headers only (#381).
+     */
+    @WorkerThread
+    public static Resolved resolve(String url, @Nullable String login, boolean withToken)
+            throws IOException {
         if (AccountScope.isNone(login)) {
             // A screen whose account is gone: nothing is sent for it
             throw new IOException("The screen's account was removed");
@@ -81,9 +122,13 @@ public final class DownloadAddress {
         Gl4Application app = Gl4Application.get();
         String server = ServiceFactory.serverOf(login);
         Grant grant = builder -> AccountAuth.grant(builder, server,
-                AccountAuth.accessToken(login), app.getTokenTypeForLogin(login));
+                withToken ? AccountAuth.accessToken(login) : null,
+                app.getTokenTypeForLogin(login),
+                // Its custom headers too (#381), on its server only
+                AccountAuth.customHeaders(login));
         Resolved resolved = resolve(url, server, grant, request -> client().newCall(request));
         resolved.login = login;
+        resolved.withToken = withToken;
         return resolved;
     }
 

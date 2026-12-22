@@ -160,15 +160,8 @@ public class CommentViewHolder
         mPopupMenu.getMenuInflater().inflate(R.menu.comment_menu, mPopupMenu.getMenu());
         mPopupMenu.setOnMenuItemClickListener(this);
 
-        MenuItem reactItem = mPopupMenu.getMenu().findItem(R.id.react);
-        if (Gl4Application.get().isAuthorized() && callback.canAddReaction()) {
-            mPopupMenu.getMenuInflater().inflate(R.menu.reaction_menu, reactItem.getSubMenu());
-            mReactionMenuHelper = new ReactionBar.AddReactionMenuHelper(view.getContext(),
-                    reactItem.getSubMenu(), this, this, reactionDetailsCache);
-        } else {
-            reactItem.setVisible(false);
-            mReactionMenuHelper = null;
-        }
+        mReactionMenuHelper = setUpReactMenu(view.getContext(), mPopupMenu, callback, this,
+                this, reactionDetailsCache);
 
         mQuoteActionModeCallback = new UiUtils.QuoteActionModeCallback(tvDesc) {
             @Override
@@ -196,6 +189,16 @@ public class CommentViewHolder
         view.setText(context.getString(R.string.comment_edited_by,
                 StringUtils.formatRelativeTime(context, editedAt, true), name));
         view.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * The author's name a comment card shows (in bold): the display name, like GitLab web on
+     * mobile, which shows no @username (#179); the card in a web view too (WebCommentCards,
+     * #392).
+     */
+    public static CharSequence authorName(Context context, @Nullable GitLabUser user) {
+        return user != null && !StringUtils.isBlank(user.name()) ? user.name()
+                : ApiHelpers.getUserNameWithType(context, user, true);
     }
 
     @Override
@@ -247,12 +250,16 @@ public class CommentViewHolder
         // GitLab's stored rendering when loaded, as GitLab web shows it (#199)
         mImageGetter.bindMarkdown(tvDesc, item.comment().body(), item.comment().id(),
                 item.comment().storedHtml());
+        // Debug log only: a comment with text shown blank noted (#376)
+        if (com.gl4a.utils.BlankTextLog.on()) {
+            com.gl4a.utils.BlankTextLog.watch(tvDesc, "comment", item.comment().id(),
+                    com.gl4a.utils.BlankTextLog.sourceLength(item.comment().storedHtml(),
+                            item.comment().body()), true, mImageGetter);
+        }
 
         // Extra view
         // Display name in bold, like GitLab web on mobile, which shows no @username (#179).
-        SpannableStringBuilder userName = new SpannableStringBuilder(
-                user != null && !StringUtils.isBlank(user.name()) ? user.name()
-                        : ApiHelpers.getUserNameWithType(mContext, user, true));
+        SpannableStringBuilder userName = new SpannableStringBuilder(authorName(mContext, user));
         userName.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
                 0, userName.length(), 0);
 
@@ -319,32 +326,71 @@ public class CommentViewHolder
                     }, error -> { /* non-fatal */ });
         }
 
+        bindMenu(mPopupMenu.getMenu(), item, mCallback, mRepoOwner,
+                mReactionMenuHelper != null);
+        reactions.refreshReactButton();
+    }
+
+    /**
+     * THE comment's ⋯ menu (comment_menu) as the Discussion tab offers it for {@code item}
+     * and the user's role: React where reactions can be added ({@code hasReactMenu}: its
+     * submenu set up, {@link #setUpReactMenu}), Edit and Delete for the author (or where
+     * GitLab said, #377), Reply, Resolve / Unresolve thread, View in file. For every card of
+     * a comment, e.g. the diff viewer's (#392).
+     */
+    public static void bindMenu(Menu menu, TimelineItem.TimelineComment item, Callback callback,
+            String repoOwner, boolean hasReactMenu) {
+        GitLabUser user = item.getUser();
         String ourLogin = com.gl4a.utils.Accounts.myUsername();
         // GitLab's own word where it gave it (a group's work item, #377), else the author's
         Boolean canAdmin = item.comment().userCanAdmin;
-        boolean canEdit = mCallback.canEditComments()
+        boolean canEdit = callback.canEditComments()
                 && (canAdmin != null ? canAdmin : (ApiHelpers.loginEquals(user, ourLogin)
-                || ApiHelpers.loginEquals(mRepoOwner, ourLogin)));
+                || ApiHelpers.loginEquals(repoOwner, ourLogin)));
 
         int position = item.getReviewComment() != null && item.getReviewComment().position() != null
                 ? item.getReviewComment().position() : -1;
 
-        Menu menu = mPopupMenu.getMenu();
         // Reactions only where GitLab's data allows them now, e.g. not on a locked epic (#378)
-        menu.findItem(R.id.react).setVisible(mReactionMenuHelper != null
-                && mCallback.canAddReaction());
-        reactions.refreshReactButton();
+        menu.findItem(R.id.react).setVisible(hasReactMenu && callback.canAddReaction());
         menu.findItem(R.id.edit).setVisible(canEdit);
         menu.findItem(R.id.delete).setVisible(canEdit);
         menu.findItem(R.id.view_in_file).setVisible(item.hasFilePatch() && position != -1);
         MenuItem replyItem = menu.findItem(R.id.reply);
-        replyItem.setVisible(mCallback.canReplyToThread(item));
-        replyItem.setTitle(mCallback.isReplyThreadSelected(item)
+        replyItem.setVisible(callback.canReplyToThread(item));
+        replyItem.setTitle(callback.isReplyThreadSelected(item)
                 ? R.string.reply_selected : R.string.reply);
         MenuItem resolveItem = menu.findItem(R.id.resolve_thread);
-        resolveItem.setVisible(mCallback.canResolveThread(item));
-        resolveItem.setTitle(mCallback.isThreadResolved(item)
+        resolveItem.setVisible(callback.canResolveThread(item));
+        resolveItem.setTitle(callback.isThreadResolved(item)
                 ? R.string.unresolve_thread : R.string.resolve_thread);
+    }
+
+    /**
+     * THE ⋯ menu's React submenu (reaction_menu), through the shared reaction code
+     * (ReactionBar.AddReactionMenuHelper), when signed in and reactions can be added; else
+     * hidden, and null.
+     */
+    @Nullable
+    public static ReactionBar.AddReactionMenuHelper setUpReactMenu(Context context,
+            PopupMenu popupMenu, Callback callback, ReactionBar.Callback reactionCallback,
+            ReactionBar.Item item, ReactionBar.ReactionDetailsCache reactionDetailsCache) {
+        MenuItem reactItem = popupMenu.getMenu().findItem(R.id.react);
+        if (Gl4Application.get().isAuthorized() && callback.canAddReaction()) {
+            popupMenu.getMenuInflater().inflate(R.menu.reaction_menu, reactItem.getSubMenu());
+            return new ReactionBar.AddReactionMenuHelper(context, reactItem.getSubMenu(),
+                    reactionCallback, item, reactionDetailsCache);
+        }
+        reactItem.setVisible(false);
+        return null;
+    }
+
+    /** THE author tap: a comment's avatar opens its author's profile (#252). */
+    public static void openAuthor(Context context, @Nullable GitLabUser user) {
+        Intent intent = UserActivity.makeIntent(context, user);
+        if (intent != null) {
+            context.startActivity(intent);
+        }
     }
 
     private void setRowShown(boolean shown) {
@@ -373,45 +419,72 @@ public class CommentViewHolder
         if (collapsed) {
             int size = Math.round(18 * mContext.getResources().getDisplayMetrics().density);
             int overlap = Math.round(-4 * mContext.getResources().getDisplayMetrics().density);
-            for (int i = 0; i < Math.min(3, summary.replyAuthors.size()); i++) {
+            List<GitLabUser> authors = toggleAvatars(summary);
+            for (int i = 0; i < authors.size(); i++) {
                 ImageView avatar = new ImageView(mContext);
                 android.widget.LinearLayout.LayoutParams lp =
                         new android.widget.LinearLayout.LayoutParams(size, size);
                 if (i > 0) lp.leftMargin = overlap;
                 mThreadAvatars.addView(avatar, lp);
-                AvatarHandler.assignAvatar(avatar, summary.replyAuthors.get(i));
+                AvatarHandler.assignAvatar(avatar, authors.get(i));
             }
-            StringBuilder text = new StringBuilder(mContext.getResources().getQuantityString(
-                    R.plurals.thread_replies, summary.replyCount, summary.replyCount));
-            if (summary.lastReplyAuthor != null) {
-                text.append(" · ").append(mContext.getString(R.string.thread_last_reply,
-                        displayName(summary.lastReplyAuthor)));
-            }
-            GitLabComment probe = new GitLabComment();
-            probe.createdAt = summary.lastReplyAt;
-            if (probe.createdAtDate() != null) {
-                text.append(" · ").append(StringUtils.formatRelativeTime(
-                        mContext, probe.createdAtDate(), true));
-            }
-            mThreadToggleText.setText(text);
-        } else {
-            mThreadToggleText.setText(R.string.thread_collapse_replies);
         }
+        mThreadToggleText.setText(threadToggleText(mContext, summary, collapsed));
+    }
+
+    /** The reply authors whose avatars a collapsed thread's toggle shows: the first three. */
+    public static List<GitLabUser> toggleAvatars(GitLabComment.ThreadSummary summary) {
+        return summary.replyAuthors.subList(0, Math.min(3, summary.replyAuthors.size()));
+    }
+
+    /**
+     * THE thread toggle's text, like GitLab web: "7 replies · Last reply by Jay B · 3 weeks
+     * ago" while collapsed, "Collapse replies" while expanded (#179).
+     */
+    public static CharSequence threadToggleText(Context context,
+            GitLabComment.ThreadSummary summary, boolean collapsed) {
+        if (!collapsed) {
+            return context.getString(R.string.thread_collapse_replies);
+        }
+        StringBuilder text = new StringBuilder(context.getResources().getQuantityString(
+                R.plurals.thread_replies, summary.replyCount, summary.replyCount));
+        if (summary.lastReplyAuthor != null) {
+            text.append(" · ").append(context.getString(R.string.thread_last_reply,
+                    ApiHelpers.getUserDisplayName(context, summary.lastReplyAuthor)));
+        }
+        GitLabComment probe = new GitLabComment();
+        probe.createdAt = summary.lastReplyAt;
+        if (probe.createdAtDate() != null) {
+            text.append(" · ").append(StringUtils.formatRelativeTime(
+                    context, probe.createdAtDate(), true));
+        }
+        return text;
     }
 
     /** "Resolved 1 day ago by linsui" on a resolved thread, like GitLab web. */
     private void bindResolved(GitLabComment comment) {
+        CharSequence text = resolvedText(mContext, comment);
+        mResolved.setVisibility(text != null ? View.VISIBLE : View.GONE);
+        if (text != null) {
+            mResolved.setText(text);
+        }
+    }
+
+    /**
+     * THE "Resolved 1 day ago by linsui" line of a resolved thread, on its first note, like
+     * GitLab web; null where none shows.
+     */
+    @Nullable
+    public static CharSequence resolvedText(Context context, GitLabComment comment) {
         boolean show = comment.resolved && comment.resolvedBy != null
                 && comment.threadPosition() != GitLabComment.THREAD_MIDDLE
                 && comment.threadPosition() != GitLabComment.THREAD_LAST;
-        mResolved.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (show) {
-            CharSequence when = comment.resolvedAtDate() != null
-                    ? StringUtils.formatRelativeTime(mContext, comment.resolvedAtDate(), true) : "";
-            mResolved.setText(mContext.getString(comment.resolvedByPush
-                    ? R.string.thread_resolved_by_push : R.string.thread_resolved_by, when,
-                    displayName(comment.resolvedBy)));
-        }
+        if (!show) return null;
+        CharSequence when = comment.resolvedAtDate() != null
+                ? StringUtils.formatRelativeTime(context, comment.resolvedAtDate(), true) : "";
+        return context.getString(comment.resolvedByPush
+                ? R.string.thread_resolved_by_push : R.string.thread_resolved_by, when,
+                ApiHelpers.getUserDisplayName(context, comment.resolvedBy));
     }
 
     /**
@@ -549,14 +622,9 @@ public class CommentViewHolder
                 mPopupMenu.show();
                 break;
             case R.id.iv_gravatar:
-            case R.id.iv_reply_avatar: {
-                GitLabUser user = (GitLabUser) v.getTag();
-                Intent intent = UserActivity.makeIntent(mContext, user);
-                if (intent != null) {
-                    mContext.startActivity(intent);
-                }
+            case R.id.iv_reply_avatar:
+                openAuthor(mContext, (GitLabUser) v.getTag());
                 break;
-            }
             case R.id.tv_extra: {
                 GitLabUser user = (GitLabUser) v.getTag();
                 mCallback.addText(StringUtils.formatMention(mContext, user));
