@@ -51,7 +51,10 @@ secret_detection:
     # release.sh is deleted, but a revoked token from it is still in the old
     # v1.0.x-beta tags; without this, secret detection reports it and the
     # security gate blocks releases. Remove once those tags are gone.
-    SECRET_DETECTION_EXCLUDED_PATHS: "release.sh"
+    # SecureTokenStoreCustomHeadersTest.java: a made-up "glpat-…" test value in older commits of
+    # the 1.6.8 test line (7c24d831, gone in 8034ca9b); not a token, but the full-history scan
+    # still finds it there.
+    SECRET_DETECTION_EXCLUDED_PATHS: "release.sh, app/src/test/java/com/gl4a/utils/SecureTokenStoreCustomHeadersTest.java"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
 
