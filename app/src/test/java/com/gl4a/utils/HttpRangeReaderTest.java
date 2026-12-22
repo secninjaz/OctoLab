@@ -544,7 +544,7 @@ public class HttpRangeReaderTest {
     @Test
     public void realRedirects_tokenOnlyOnTheServersHops_notOnTheStoreNorFollowUps()
             throws Exception {
-        for (String[] grant : new String[][] { { "PRIVATE-TOKEN", "glpat-x" },
+        for (String[] grant : new String[][] { { "PRIVATE-TOKEN", "fake-token" },
                 { "Authorization", "Bearer oauth-x" } }) {
             try (LocalServer gitlab = new LocalServer(); LocalServer store = new LocalServer()) {
                 String server = gitlab.origin() + "/gitlab";
@@ -588,13 +588,13 @@ public class HttpRangeReaderTest {
             host.redirect("/gitlab/", host.origin() + "/minio/bucket/clip.mp4?sig=s");
             host.serve("/minio/");
             HttpRangeReader reader = new HttpRangeReader(
-                    clientFor(server, "PRIVATE-TOKEN", "glpat-x"),
+                    clientFor(server, "PRIVATE-TOKEN", "fake-token"),
                     server + "/-/project/1/uploads/a/clip.mp4");
             assertEquals(10, reader.readAt(0, new byte[10], 0, 10));
             reader.close();
             assertEquals(2, host.seen.size());
             assertEquals("/gitlab/-/project/1/uploads/a/clip.mp4", host.seen.get(0)[0]);
-            assertEquals("glpat-x", host.seen.get(0)[1]);
+            assertEquals("fake-token", host.seen.get(0)[1]);
             assertEquals("/minio/bucket/clip.mp4", host.seen.get(1)[0]);
             assertNull(host.seen.get(1)[1]);
             assertNull(host.seen.get(1)[2]);

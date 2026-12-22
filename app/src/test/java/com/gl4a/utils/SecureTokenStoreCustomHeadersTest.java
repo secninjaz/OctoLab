@@ -27,7 +27,7 @@ public class SecureTokenStoreCustomHeadersTest {
     public void account_roundTrip_perAccount() {
         MemoryPrefs prefs = new MemoryPrefs();
         SecureTokenStore store = new SecureTokenStore(prefs);
-        store.putToken("alice", "glpat-x", "pat");
+        store.putToken("alice", "fake-token", "pat");
         store.putCustomHeaders("alice", SERVER, CF);
         // Read back as a new store would, from what was written
         SecureTokenStore again = new SecureTokenStore(prefs);
@@ -49,7 +49,7 @@ public class SecureTokenStoreCustomHeadersTest {
         assertFalse(prefs.map.containsKey("custom_headers_alice"));
         assertFalse(prefs.map.containsKey("custom_headers_server_alice"));
         store.putCustomHeaders("alice", SERVER, CF);
-        store.putToken("alice", "glpat-x", "pat");
+        store.putToken("alice", "fake-token", "pat");
         store.removeToken("alice");
         assertFalse(prefs.map.containsKey("custom_headers_alice"));
         assertFalse(prefs.map.containsKey("custom_headers_server_alice"));
