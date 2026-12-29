@@ -1,0 +1,4 @@
+Fixed:
+• The login form showed “Authenticating…” behind it and an empty-field error on the token field as soon as it opened; both now appear only while a sign-in is being checked, or the field was edited (GitHub #11)
+• Coming back from the browser without finishing the gitlab.com sign-in left the welcome screen on “Authenticating…” until Back was pressed; it is idle again, and a later answer still signs in (GitHub #11)
+All changes: github.com/secninjaz/OctoLab/releases

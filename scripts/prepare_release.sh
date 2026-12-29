@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Prepares a release (#349): from the repository's root, scripts/prepare_release.sh X.Y.Z
+# (or a hotfix's X.Y.Z.W, as in 1.6.8.1, #438)
 # - app/build.gradle: versionName "X.Y.Z", versionCode one more
 # - CHANGELOG.md: "## [Unreleased]" becomes "## [X.Y.Z] - <today>", a new empty one above it
 # - metadata/en-US/changelogs/<versionCode>.txt: F-Droid's "What's new" (at most 500 characters)
 # Commits, tags and pushes nothing: review the changes, then release as usual.
 set -euo pipefail
 
-usage() { echo "Usage: scripts/prepare_release.sh X.Y.Z" >&2; exit 1; }
+usage() { echo "Usage: scripts/prepare_release.sh X.Y.Z (or X.Y.Z.W)" >&2; exit 1; }
 die() { echo "prepare_release: $*" >&2; exit 1; }
 
 [ $# -eq 1 ] || usage
 VERSION=$1
-[[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "'$VERSION' isn't X.Y.Z"
+[[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || die "'$VERSION' isn't X.Y.Z or X.Y.Z.W"
 [ -f CHANGELOG.md ] && [ -f app/build.gradle ] && [ -f scripts/fdroid_changelog.py ] \
   || die "run it from the repository's root"
 

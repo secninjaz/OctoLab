@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Checks that a release tag has what a release needs (#349), before anything is built.
 
-For a release tag vX.Y.Z:
-- app/build.gradle's versionName is X.Y.Z;
-- CHANGELOG.md has a "## [X.Y.Z]" section with items;
+For a release tag vX.Y.Z, or a hotfix's vX.Y.Z.W (#438):
+- app/build.gradle's versionName is X.Y.Z (X.Y.Z.W);
+- CHANGELOG.md has a "## [X.Y.Z]" (or "## [X.Y.Z.W]") section with items;
 - metadata/en-US/changelogs/<versionCode>.txt (F-Droid's "What's new") is there and is what
   fdroid_changelog.py makes from that section;
-- versionCode is greater than the previous release's (the previous vX.Y.Z tag's build.gradle,
-  read with git; skipped when there's none or git can't show it).
+- versionCode is greater than the previous release's (the previous vX.Y.Z or vX.Y.Z.W tag's
+  build.gradle, read with git; v1.6.8.1's previous is v1.6.8; skipped when there's none or
+  git can't show it).
 
 Changes nothing. Exits 1 on any failure, after listing them all.
 
-Usage: check_release.py vX.Y.Z
+Usage: check_release.py vX.Y.Z | vX.Y.Z.W
 """
 import os
 import re
@@ -23,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fdroid_changelog  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")  # a hotfix's fourth part (#438)
 CODE = re.compile(r"versionCode (\d+)")
 NAME = re.compile(r'versionName "([^"]*)"')
 
@@ -37,16 +38,21 @@ def git(*args):
         return None
 
 
+def version_of(match):
+    """A TAG match as a 4-number tuple; X.Y.Z is X.Y.Z.0, so v1.6.8 < v1.6.8.1 < v1.6.9."""
+    return tuple(int(part or 0) for part in match.groups())
+
+
 def previous_release(version):
-    """The highest vX.Y.Z tag below this version, or None."""
+    """The highest vX.Y.Z or vX.Y.Z.W tag below this version, or None."""
     tags = git("tag", "--list", "v*")
     if tags is None:
         return None
     older = []
     for tag in tags.split():
         m = TAG.match(tag)
-        if m and tuple(map(int, m.groups())) < version:
-            older.append((tuple(map(int, m.groups())), tag))
+        if m and version_of(m) < version:
+            older.append((version_of(m), tag))
     return max(older)[1] if older else None
 
 
@@ -97,7 +103,7 @@ def main():
             fail("%s differs from CHANGELOG.md's section; regenerate it: "
                  "python3 scripts/fdroid_changelog.py %s %d" % (path, version, code))
 
-    previous = previous_release(tuple(map(int, TAG.match(tag).groups())))
+    previous = previous_release(version_of(TAG.match(tag)))
     old = git("show", "%s:app/build.gradle" % previous) if previous else None
     old_code = CODE.search(old) if old else None
     if not previous:

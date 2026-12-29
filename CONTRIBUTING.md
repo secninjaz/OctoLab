@@ -99,6 +99,8 @@ It sets `versionName` and the next `versionCode` in `app/build.gradle`, turns `#
 
 On a `vX.Y.Z` tag, CI's `check:release` job (`scripts/check_release.py`) fails within a minute if the version, the changelog section or the F-Droid text doesn't match, or the `versionCode` isn't above the previous release's; nothing is published then.
 
+A hotfix takes a fourth version part (`scripts/prepare_release.sh 1.6.8.1`, tag `v1.6.8.1`): its tag runs the same jobs as a `vX.Y.Z` one, and its previous release is `v1.6.8`.
+
 ## Code Style
 
 - Java, Android conventions

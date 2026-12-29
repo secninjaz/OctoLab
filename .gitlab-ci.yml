@@ -22,6 +22,10 @@ include:
 variables:
   ANDROID_HOME: /opt/android-sdk
   GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx1536m"
+  # Maven Central rate-limits the runner (429, #438): every Gradle run here passes
+  # --init-script ci/maven-mirror.init.gradle, which puts Google's Maven Central mirror first.
+  # CI only; build.gradle and settings.gradle (what F-Droid builds from) are unchanged.
+  MAVEN_CENTRAL_MIRROR: "https://maven-central.storage-download.googleapis.com/maven2"
   # SAST: semgrep only (source-level Java analysis, no compilation needed)
   SAST_EXCLUDED_ANALYZERS: "bandit,brakeman,eslint,flawfinder,gosec,kubesec,nodejsscan,phpcs-security-audit,pmd-apex,security-code-scan,sobelow,spotbugs"
   # Exclude bundled third-party JS assets (prettify, showdown) from SAST —
@@ -130,6 +134,9 @@ gemnasium-maven-dependency_scanning:
   tags:
     - docker
   interruptible: true
+  variables:
+    # The analyzer runs ./gradlew itself: the same Maven Central mirror as the other jobs (#438)
+    GRADLE_CLI_OPTS: "--init-script $CI_PROJECT_DIR/ci/maven-mirror.init.gradle"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
 
@@ -178,7 +185,7 @@ build:debug:
     - BASE_VERSION=$(echo "${CI_COMMIT_TAG}" | sed 's/^v//' | sed 's/-.*//')
     - sed -i "s/versionName \"[^\"]*\"/versionName \"${BASE_VERSION}\"/" app/build.gradle
     - sed -i "s/versionCode [0-9]*/versionCode ${CI_PIPELINE_ID}/" app/build.gradle
-    - ./gradlew assembleInternalDebug --no-daemon
+    - ./gradlew assembleInternalDebug --no-daemon --init-script ci/maven-mirror.init.gradle
   after_script:
     - rm -f octolab-release.jks signing.properties app/client.properties
   cache:
@@ -210,7 +217,7 @@ build:release:
     - chmod +x ./gradlew
     - BASE_VERSION=$(echo "${CI_COMMIT_TAG}" | sed 's/^v//' | sed 's/-.*//')
     - sed -i "s/versionName \"[^\"]*\"/versionName \"${BASE_VERSION}\"/" app/build.gradle
-    - ./gradlew assembleInternalRelease --no-daemon
+    - ./gradlew assembleInternalRelease --no-daemon --init-script ci/maven-mirror.init.gradle
   after_script:
     - rm -f octolab-release.jks signing.properties app/client.properties
   cache:
@@ -268,7 +275,7 @@ check:release:
     - git fetch --quiet --tags --depth=1 origin || echo "Couldn't fetch tags"
     - python3 scripts/check_release.py "$CI_COMMIT_TAG"
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(\.\d+)?$/'
 
 test:redaction:
   image: eclipse-temurin:21-jdk-jammy
@@ -280,8 +287,9 @@ test:redaction:
   script:
     - command -v curl >/dev/null || (apt-get update -q && apt-get install -y -q curl)
     - mkdir -p /tmp/junit /tmp/redaction
-    - curl -sSfL -o /tmp/junit/junit.jar https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar
-    - curl -sSfL -o /tmp/junit/hamcrest.jar https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
+    - curl -sSfL -o /tmp/junit/junit.jar "${MAVEN_CENTRAL_MIRROR}/junit/junit/4.13.2/junit-4.13.2.jar"
+    - curl -sSfL -o /tmp/junit/hamcrest.jar "${MAVEN_CENTRAL_MIRROR}/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar"
+    - printf '%s  %s\n' 8ac9e16d933b6fb43bc7f576336b8f4d7eb5ba12 /tmp/junit/junit.jar 42a25dc3219429f0e5d060061f71acb49bf010a0 /tmp/junit/hamcrest.jar | sha1sum -c -
     - javac -encoding UTF-8 -d /tmp/redaction -cp /tmp/junit/junit.jar
         app/src/main/java/com/gl4a/utils/LogRedactor.java
         app/src/test/java/com/gl4a/utils/LogRedactorTest.java
@@ -306,7 +314,7 @@ test:unit:
     - !reference [.android_sdk_setup, before_script]
   script:
     - chmod +x ./gradlew
-    - ./gradlew :app:testCommunityDebugUnitTest --no-daemon
+    - ./gradlew :app:testCommunityDebugUnitTest --no-daemon --init-script ci/maven-mirror.init.gradle
   # Read only: the build jobs keep writing the shared cache as before
   cache:
     key: android-gradle-v1
@@ -344,7 +352,7 @@ verify:reproducible:
     - BASE_VERSION=$(echo "${CI_COMMIT_TAG}" | sed 's/^v//' | sed 's/-.*//')
     - sed -i "s/versionName \"[^\"]*\"/versionName \"${BASE_VERSION}\"/" app/build.gradle
     - mv app/build/outputs/apk/internal/release/app-internal-release.apk /tmp/published.apk
-    - ./gradlew clean assembleInternalRelease --no-daemon --no-build-cache
+    - ./gradlew clean assembleInternalRelease --no-daemon --init-script ci/maven-mirror.init.gradle --no-build-cache
     - |
       mkdir -p /tmp/a /tmp/b
       unzip -q /tmp/published.apk -d /tmp/a && rm -rf /tmp/a/META-INF
@@ -545,7 +553,7 @@ security:gate:
       echo "Reproducible build verified ✓"
       echo "All security checks passed — release is safe to publish."
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(\.\d+)?$/'
 
 # ─────────────────────────────────────────────
 # PUBLISH — GitLab release (automatic) + GitHub push (manual)
@@ -608,7 +616,7 @@ release:gitlab:
           url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/octolab/$CI_COMMIT_TAG/OctoLab-$CI_COMMIT_TAG-internal-release.apk"
           link_type: package
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(\.\d+)?$/'
 
 release:test:
   stage: publish
@@ -650,7 +658,7 @@ release:test:
           url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/octolab/$CI_COMMIT_TAG/OctoLab-$CI_COMMIT_TAG-debug.apk"
           link_type: package
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+-.+/'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(\.\d+)?-.+/'
 
 publish:github:
   stage: publish
@@ -662,7 +670,7 @@ publish:github:
   variables:
     GIT_DEPTH: 0
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(\.\d+)?$/'
       when: manual
       allow_failure: false
   needs:

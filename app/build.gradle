@@ -39,8 +39,8 @@ android {
         // PRIORITY_OVERLAY, hiding them and going back (PlayerControls.backToScreen, #395), or
         // Back only hides them again, before #259's leaving full screen and closing
         targetSdkVersion 35
-        versionCode 233
-        versionName "1.6.8"
+        versionCode 234
+        versionName "1.6.8.1"
         applicationId "com.secninjaz.octolab"
         resourceConfigurations += ['en']
 

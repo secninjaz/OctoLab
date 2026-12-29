@@ -1,0 +1,71 @@
+// CI only (#438): Maven Central answers 429 Too Many Requests for the runner's egress IP, so
+// every Gradle run in .gitlab-ci.yml passes this file with --init-script. It puts Google's
+// Maven Central mirror (the same artifacts, byte for byte) at the front of every repository
+// list Gradle uses, with the repositories from build.gradle kept after it, Maven Central
+// included as the fallback. Ahead of the mirror goes google() limited to Google's own Android
+// groups, so those never ask the rate-limited Maven Central first; every other coordinate
+// resolves in the same order as before. build.gradle and settings.gradle stay as they are:
+// F-Droid builds from them and doesn't see this file. The repository a jar comes from doesn't
+// change the jar, and no repository URL is written into the APK, so verify:reproducible still
+// compares like with like.
+
+// One source of truth: MAVEN_CENTRAL_MIRROR from .gitlab-ci.yml, this URL when it isn't set
+def mirrorUrl = (System.getenv('MAVEN_CENTRAL_MIRROR') ?: 'https://maven-central.storage-download.googleapis.com/maven2').replaceAll('/+$', '')
+def mirrorName = 'MavenCentralGoogleMirror'
+def googleName = 'GoogleAndroidGroupsFirst'
+
+def mirrorFirst = { RepositoryHandler repos ->
+    if (repos.findByName(mirrorName) == null) {
+        def mirror = repos.maven {
+            name = mirrorName
+            url = mirrorUrl
+        }
+        repos.remove(mirror)
+        repos.addFirst(mirror)
+    }
+    if (repos.findByName(googleName) == null) {
+        def google = repos.google {
+            name = googleName
+            content {
+                includeGroupByRegex 'androidx\\..*'
+                includeGroupByRegex 'com\\.android.*'
+                includeGroupByRegex 'com\\.google\\.android.*'
+            }
+        }
+        repos.remove(google)
+        repos.addFirst(google)
+    }
+}
+
+beforeSettings { settings ->
+    // Plugins: the same front, then Gradle's default (the Plugin Portal), as before.
+    settings.pluginManagement.repositories { repos ->
+        mirrorFirst(repos)
+        if (repos.findByName('Gradle Central Plugin Repository') == null) {
+            repos.gradlePluginPortal()
+        }
+    }
+}
+
+settingsEvaluated { settings ->
+    // Only when settings.gradle declares project repositories itself: adding one otherwise
+    // would change nothing (project repositories take precedence) but noise.
+    def repos = settings.dependencyResolutionManagement.repositories
+    if (!repos.isEmpty()) {
+        mirrorFirst(repos)
+    }
+}
+
+allprojects { project ->
+    // Runs as each project is created, before its build script: the front goes in first and
+    // the build script's own repositories (buildscript and project) follow it.
+    mirrorFirst(project.buildscript.repositories)
+    mirrorFirst(project.repositories)
+
+    // Robolectric downloads android-all-instrumented at test time with its own resolver,
+    // outside Gradle's repositories (default https://repo1.maven.org/maven2): the mirror too.
+    project.tasks.withType(Test).configureEach {
+        systemProperty 'robolectric.dependency.repo.url', mirrorUrl
+        systemProperty 'robolectric.dependency.repo.id', mirrorName
+    }
+}

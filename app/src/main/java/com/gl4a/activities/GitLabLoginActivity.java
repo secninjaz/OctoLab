@@ -38,6 +38,13 @@ public class GitLabLoginActivity extends BaseActivity implements
         View.OnClickListener, LoginModeChooserFragment.ParentCallback {
     private View mContent;
     private View mProgress;
+    // An OAuth sign-in was started here (#438): once the screen was left for the browser and
+    // comes back without its answer, the welcome screen waits no more. The sign-in itself is
+    // kept, so its answer still signs in if it comes later.
+    private boolean mOauthStarted;
+    private boolean mOauthInBrowser;
+    // An answer's code exchange is running: its progress stays until it ends (#438)
+    private boolean mOauthExchanging;
 
     private final ActivityResultLauncher<Void> mSettingsLauncher = registerForActivityResult(
             new ActivityResultHelpers.StartSettingsContract(),
@@ -91,6 +98,9 @@ public class GitLabLoginActivity extends BaseActivity implements
         if (!OAuthLogin.isCallback(data)) {
             return false;
         }
+        // The browser answered: nothing waits for it to come back any more (#438)
+        mOauthStarted = false;
+        mOauthInBrowser = false;
         if (OAuthLogin.isCanceled(data)) {
             // Nothing of the cancelled sign-in is kept, its custom headers included (#381)
             OAuthLogin.cancel(this);
@@ -99,9 +109,11 @@ public class GitLabLoginActivity extends BaseActivity implements
             return true;
         }
         setProgressShown(true);
+        mOauthExchanging = true;
         OAuthLogin.complete(this, data)
                 .compose(RxUtils::doInBackground)
                 .subscribe(result -> {
+                    mOauthExchanging = false;
                     boolean adding = Gl4Application.get().isAuthorized();
                     String key = OAuthLogin.addAccount(result);
                     if (adding) {
@@ -113,6 +125,7 @@ public class GitLabLoginActivity extends BaseActivity implements
                     }
                     finish();
                 }, error -> {
+                    mOauthExchanging = false;
                     // The sign-in is over: its custom headers aren't kept (#381)
                     Gl4Application.get().setSignInHeaders(null, null);
                     setProgressShown(false);
@@ -134,6 +147,27 @@ public class GitLabLoginActivity extends BaseActivity implements
         if (Gl4Application.get().isAuthorized()) {
             goToToplevelActivity();
             finish();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // Leaving for the sign-in page (#438)
+        if (mOauthStarted) {
+            mOauthInBrowser = true;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Back from the browser without its answer (#438): an answer comes in onNewIntent,
+        // always before onResume, so none is pending or running here
+        if (mOauthInBrowser && !mOauthExchanging) {
+            mOauthStarted = false;
+            mOauthInBrowser = false;
+            setProgressShown(false);
         }
     }
 
@@ -175,8 +209,8 @@ public class GitLabLoginActivity extends BaseActivity implements
     @Override
     public void onClick(View view) {
         if (view.getId() == R.id.login_button) {
+            // "Authenticating…" only once a sign-in is submitted (#438): onLoginSubmitted
             LoginModeChooserFragment.newInstance().show(getSupportFragmentManager(), "login");
-            setProgressShown(true);
         }
     }
 
@@ -190,7 +224,19 @@ public class GitLabLoginActivity extends BaseActivity implements
     }
 
     @Override
+    public void onLoginSubmitted() {
+        setProgressShown(true);
+    }
+
+    @Override
+    public void onLoginSubmitFailed() {
+        // The dialog says why; nothing is being checked any more (#438)
+        setProgressShown(false);
+    }
+
+    @Override
     public void onLoginStartOauth(String instanceUrl) {
+        mOauthStarted = true;
         OAuthLogin.start(this, instanceUrl);
     }
 

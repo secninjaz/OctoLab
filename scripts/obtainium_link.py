@@ -29,7 +29,9 @@ def link(obtainium_address):
 def internal(debug):
     settings = {
         "fallbackToOlderReleases": True, "trackOnly": False,
-        "versionExtractionRegEx": r"v(\d+\.\d+\.\d+-.+)" if debug else r"v(\d+\.\d+\.\d+)$",
+        # A hotfix's fourth part too, as in v1.6.8.1 and v1.6.8.1-test-438 (#438)
+        "versionExtractionRegEx": (r"v(\d+\.\d+\.\d+(?:\.\d+)?-.+)" if debug
+                                   else r"v(\d+\.\d+\.\d+(?:\.\d+)?)$"),
         "matchGroupToUse": "1", "versionDetection": True, "releaseDateAsVersion": debug,
         "useVersionCodeAsOSVersion": False, "apkFilterRegEx": "debug" if debug else "",
         "invertAPKFilter": False, "autoApkFilterByArch": True, "appName": "", "appAuthor": "",

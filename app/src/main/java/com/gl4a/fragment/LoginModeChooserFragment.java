@@ -39,6 +39,16 @@ public class LoginModeChooserFragment extends DialogFragment implements
     public interface ParentCallback {
         /** Signing in with OAuth on {@code instanceUrl}, one OctoLab is registered on (#70). */
         void onLoginStartOauth(String instanceUrl);
+        /**
+         * A sign-in was submitted: OAuth is starting, or a token is being checked (#438).
+         * Opening the dialog, or closing it without submitting, doesn't count.
+         */
+        default void onLoginSubmitted() {}
+        /**
+         * The submitted token's check failed (#438): the dialog stays open and says why, the
+         * sign-in is no longer being checked.
+         */
+        default void onLoginSubmitFailed() {}
         /** @param server the server the token was checked against, the account's (#378) */
         void onLoginFinished(String token, GitLabUser user, String server);
         void onLoginFailed(Throwable error);
@@ -285,8 +295,15 @@ public class LoginModeChooserFragment extends DialogFragment implements
             // made with (#381); the browser step itself can't send them
             keepSignInHeaders(com.gl4a.utils.OAuthLogin.instanceFor(enteredInstanceUrl()));
             mOauthStarted = true;
+            mCallback.onLoginSubmitted();
             mCallback.onLoginStartOauth(enteredInstanceUrl());
             dismissAllowingStateLoss();
+            return;
+        }
+        // Not with a token that can't be one (the Login button is disabled then): its field
+        // says why, also before it was edited (#438)
+        if (mToken.isInvalid()) {
+            mToken.showValidationError();
             return;
         }
         // Checked against the server typed, kept with the check: no setting shared with the
@@ -295,6 +312,7 @@ public class LoginModeChooserFragment extends DialogFragment implements
         // The token check, the first request, already goes with them (#381)
         keepSignInHeaders(server);
         updateContainerVisibility(true);
+        mCallback.onLoginSubmitted();
         // Deferred so a malformed instance URL (Retrofit rejects the base URL) is reported
         // like any other login error instead of crashing (#168).
         handleTokenCheck(server,
@@ -312,6 +330,7 @@ public class LoginModeChooserFragment extends DialogFragment implements
             // Keep the dialog open and say what went wrong, instead of closing it silently.
             updateContainerVisibility(false);
             mToken.showError(describeLoginError(error, server));
+            mCallback.onLoginSubmitFailed();
         });
     }
 
@@ -366,7 +385,8 @@ public class LoginModeChooserFragment extends DialogFragment implements
         if (mProgressContainer != null && mProgressContainer.getVisibility() == View.VISIBLE) {
             enable = false;
         } else if (mModeGroup.getCheckedRadioButtonId() == R.id.token_button) {
-            enable = mToken == null || !mToken.hasError();
+            // Also while its error isn't shown yet, before the field was edited (#438)
+            enable = mToken == null || (!mToken.hasError() && !mToken.isInvalid());
         } else {
             enable = true;
         }
@@ -385,13 +405,22 @@ public class LoginModeChooserFragment extends DialogFragment implements
     private class WrappedEditor implements TextWatcher {
         private final TextInputEditText mEditor;
         private final TextInputLayout mWrapper;
+        // The field's error shows once its text was changed, or a submit was tried; not when
+        // the dialog opens (#438). Text restored unchanged (turning the phone) doesn't count:
+        // the field shows the error it had then, which it keeps itself.
+        private boolean mEdited;
+        private boolean mSettingUp;
+        private String mLastText;
+        private boolean mInvalid;
 
         public WrappedEditor(View parent, @IdRes int editorResId, @IdRes int wrapperResId) {
             mEditor = parent.findViewById(editorResId);
             mWrapper = parent.findViewById(wrapperResId);
             if (mEditor != null) {
                 mEditor.addTextChangedListener(this);
+                mSettingUp = true;
                 afterTextChanged(mEditor.getText());
+                mSettingUp = false;
             }
         }
 
@@ -402,6 +431,21 @@ public class LoginModeChooserFragment extends DialogFragment implements
 
         public boolean hasError() {
             return mWrapper != null && mWrapper.isErrorEnabled();
+        }
+
+        /** Whether the text isn't valid, its error shown or not yet (#438). */
+        public boolean isInvalid() {
+            return mInvalid;
+        }
+
+        /** A submit was tried: the text's error shows, as once edited (#438). */
+        public void showValidationError() {
+            mEdited = true;
+            Editable text = mEditor != null ? mEditor.getText() : null;
+            int errorResId = getTextErrorResId(text);
+            mInvalid = errorResId != 0;
+            applyTextError(errorResId);
+            updateOkButtonState();
         }
 
         /** Shows an error that clears once the text is edited. */
@@ -418,6 +462,19 @@ public class LoginModeChooserFragment extends DialogFragment implements
         @Override
         public void afterTextChanged(Editable s) {
             int errorResId = getTextErrorResId(s);
+            mInvalid = errorResId != 0;
+            String text = s != null ? s.toString() : "";
+            if (!mSettingUp && !text.equals(mLastText)) {
+                mEdited = true;
+            }
+            mLastText = text;
+            if (mEdited) {
+                applyTextError(errorResId);
+            }
+            updateOkButtonState();
+        }
+
+        private void applyTextError(int errorResId) {
             if (mWrapper != null) {
                 if (errorResId != 0) {
                     mWrapper.setError(getString(errorResId));
@@ -425,7 +482,6 @@ public class LoginModeChooserFragment extends DialogFragment implements
                     mWrapper.setErrorEnabled(false);
                 }
             }
-            updateOkButtonState();
         }
 
         protected int getTextErrorResId(Editable s) {

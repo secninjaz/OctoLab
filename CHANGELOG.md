@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.8.1] - 2026-12-29
+
+### Fixed
+- The login form showed “Authenticating…” behind it and an empty-field error on the token field as soon as it opened; both now appear only while a sign-in is being checked, or the field was edited (#438, [GitHub #11](https://github.com/secninjaz/OctoLab/issues/11))
+- Coming back from the browser without finishing the gitlab.com sign-in left the welcome screen on “Authenticating…” until Back was pressed; it is idle again, and a later answer still signs in (#438, [GitHub #11](https://github.com/secninjaz/OctoLab/issues/11))
+
 ## [1.6.8] - 2026-12-22
 
 ### Added
